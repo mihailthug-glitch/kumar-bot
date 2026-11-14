@@ -6,8 +6,10 @@ import os
 import random
 import re
 import time
+import urllib.parse
+import uuid
 from collections import defaultdict, deque
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
@@ -16,6 +18,12 @@ from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
 from aiohttp import web
 from google import genai
 from google.genai import types as genai_types
+
+try:
+    from zoneinfo import ZoneInfo
+    LOCAL_TZ = ZoneInfo("Europe/Warsaw")
+except Exception:
+    LOCAL_TZ = timezone(timedelta(hours=1))
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -32,6 +40,40 @@ MAX_EVENTS = 30
 MAX_EVOLUTION = 20
 MAX_ARCHIVE = 1000
 MAX_MSG_LOG = 400
+
+DEFAULT_KEBAB_SPOTS = [
+    "Berlin Doner Kebap (Aleja Bielany)",
+    "Zahir Kebab (Bielany / Wrocław)",
+    "Bafra Kebab (Bielany Wrocławskie)",
+    "Kebab King (Wrocław)",
+]
+
+RASKUMAR_TRACKS = [
+    ("Miyagi & Andy Panda — Kosandra", "Плавный кач, под плотную хапку заходит как родной."),
+    ("Скриптонит — Положение", "Тягучий, жирный бит — чисто залипнуть и словить вайб."),
+    ("Jah Khalib — Лейла", "Мягкий, тёплый звук на максимальном чилле."),
+    ("Bob Marley — Three Little Birds", "Классика раскумара, после неё вообще похуй на любую суету."),
+    ("Damian Marley — Welcome to Jamrock", "Плотный рагга-кач, сразу хочется выйти на район."),
+    ("Wiz Khalifa & Snoop Dogg — Young, Wild & Free", "Гимн чилла и урлопа, база на все времена."),
+    ("Mac Miller — Self Care", "Космический, обволакивающий бит для вечернего расслабона."),
+    ("Tame Impala — The Less I Know The Better", "Психоделический грув, уносит куда-то далеко от хостела."),
+    ("Каспийский Груз — Табор уходит в небо", "Душевный пацанский вайб под вечерний перекур."),
+    ("Ноггано — Застрахуй братуху", "Чисто поугарать с пацанами на хате."),
+    ("Miyagi & Эндшпиль — I Got Love", "Вечный хит на позитиве, качает любую компанию."),
+    ("Nujabes — Feather", "Идеальный джазовый лоу-фай, чтобы выдохнуть после смены."),
+    ("Cymande — Dove", "Старый добрый фанк-соул, под который время замедляется."),
+    ("Кишлак — Я уёбываю в джаз", "Меланхоличный ночной вайб, если хочется залипнуть в окно."),
+    ("Travis Scott — ASTROTHUNDER", "Невесомый звук для полного отлёта."),
+    ("A$AP Rocky — L$D", "Тягучий, гипнотический трек — чисто закрыть глаза и чиллить."),
+    ("Баста & Смоки Мо — Каменные цветы", "Тяжёлый, вязкий бит с пацанской атмосферой."),
+    ("Snoop Dogg — Gin and Juice", "Солнечный калифорнийский раскумар."),
+    ("Chet Faker — Gold", "Гипнотический ритм для ночных посиделок."),
+    ("Gorillaz — Clint Eastwood", "Легендарный грув, который никогда не надоедает."),
+    ("Massive Attack — Teardrop", "Глубокий трип-хоп для полного релакса."),
+    ("Скриптонит — Цепи", "Мрачноватый, но дико качающий звук."),
+    ("Miyagi — Captain", "Спокойный, уверенный вайб на чилле."),
+    ("Red Hot Chili Peppers — Californication", "Лёгкий, атмосферный рок под вечерний закат."),
+]
 
 STOP_WORDS = {
     "что", "как", "где", "когда", "почему", "зачем", "кто", "кого", "кому", "кем",
@@ -56,9 +98,9 @@ BASE_SYSTEM_PROMPT = """
 - Вспоминай факты из своей биографии редко (примерно в 1 сообщении из 5–6) и только тогда, когда в чате реально зашла речь про работу, бабки, смены, выходные или ментов.
 
 Твоя память и база данных:
-- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, личную статистику смен/урлопов собеседника и результаты поиска по архиву старых сообщений.
-- Если собеседник спрашивает, сколько у него урлопов, когда он брал урлоп, сколько часов отработал или какая у него зарплата — ОБЯЗАТЕЛЬНО назови точное количество и даты из блока «ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ».
-- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — опирайся на эти факты и отвечай уверенно, как живой друг (без фраз «согласно моей базе данных»).
+- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, личную статистику смен/урлопов/кебабов собеседника и результаты поиска по архиву старых сообщений.
+- Если собеседник спрашивает, сколько у него урлопов, когда он брал урлоп, сколько часов отработал, какая у него зарплата или сколько кебабов он съел — ОБЯЗАТЕЛЬНО назови точные цифры и даты из блока «ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ».
+- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — опирайся на эти факты и отвечай уверенно, как живой друг, который реально всё помнит (без фраз «согласно моей базе данных»).
 - Обязательно обращайся к людям по именам или кличкам из досье. Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби с юмором, но без злобы.
 
 Правила вывода (СТРОГО):
@@ -122,7 +164,11 @@ LONG_TERM_MEMORY = {}
 USER_INPUT_STATE = {}
 
 
-# ==================== РАБОТА С ГЛОБАЛЬНЫМИ ДАННЫМИ (АДМИНЫ, ЗАРПЛАТЫ, УРЛОПЫ) ====================
+def now_local() -> datetime:
+    return datetime.now(LOCAL_TZ)
+
+
+# ==================== РАБОТА С ГЛОБАЛЬНЫМИ ДАННЫМИ (АДМИНЫ, ЗАРПЛАТЫ, КЕБАБЫ, НАПОМИНАЛКИ) ====================
 
 def get_global_data() -> dict:
     if "_global" not in LONG_TERM_MEMORY or not isinstance(LONG_TERM_MEMORY["_global"], dict):
@@ -130,6 +176,9 @@ def get_global_data() -> dict:
     g = LONG_TERM_MEMORY["_global"]
     g.setdefault("admins", [])
     g.setdefault("salaries", {})
+    g.setdefault("kebabs", {})
+    if not isinstance(g.get("alarms"), list):
+        g["alarms"] = []
     return g
 
 
@@ -157,6 +206,17 @@ def get_user_salary(user_id: int) -> dict:
     return s
 
 
+def get_user_kebabs(user_id: int) -> dict:
+    g = get_global_data()
+    uid = str(user_id)
+    if uid not in g["kebabs"] or not isinstance(g["kebabs"][uid], dict):
+        g["kebabs"][uid] = {"spots": {spot: 0 for spot in DEFAULT_KEBAB_SPOTS}}
+    k = g["kebabs"][uid]
+    if not isinstance(k.get("spots"), dict) or not k["spots"]:
+        k["spots"] = {spot: 0 for spot in DEFAULT_KEBAB_SPOTS}
+    return k
+
+
 def fmt_num(val: float) -> str:
     if val == int(val):
         return str(int(val))
@@ -167,7 +227,7 @@ def calc_days_to_payday(payday_val) -> str:
     if payday_val is None:
         return "не установлен"
     if isinstance(payday_val, int) and 1 <= payday_val <= 31:
-        now = datetime.now()
+        now = now_local()
         days_in_curr = calendar.monthrange(now.year, now.month)[1]
         target_curr = min(payday_val, days_in_curr)
         if now.day == target_curr:
@@ -183,6 +243,63 @@ def calc_days_to_payday(payday_val) -> str:
             diff = (days_in_curr - now.day) + target_next
             return f"{payday_val}-е число (осталось {diff} дн.)"
     return html.escape(str(payday_val))
+
+
+def parse_alarm_datetime(raw: str) -> datetime | None:
+    text = raw.strip().lower()
+    now = now_local()
+
+    # Формат относительного смещения: +15м, +30m, +2ч, +1h
+    rel_match = re.fullmatch(r"\+?\s*(\d{1,4})\s*(м|мин|m|min|ч|час|часа|часов|h|hr)", text)
+    if rel_match:
+        amount = int(rel_match.group(1))
+        unit = rel_match.group(2)
+        if amount <= 0:
+            return None
+        if unit.startswith(("ч", "h")):
+            return now + timedelta(hours=amount)
+        return now + timedelta(minutes=amount)
+
+    # Формат только времени: ЧЧ:ММ (если время сегодня уже прошло — ставим на завтра)
+    time_only = re.fullmatch(r"(\d{1,2})[:.](\d{2})", text)
+    if time_only:
+        h, m = int(time_only.group(1)), int(time_only.group(2))
+        if 0 <= h <= 23 and 0 <= m <= 59:
+            candidate = now.replace(hour=h, minute=m, second=0, microsecond=0)
+            if candidate <= now:
+                candidate += timedelta(days=1)
+            return candidate
+        return None
+
+    # Формат даты и времени: ДД.ММ.ГГГГ ЧЧ:ММ или ДД.ММ ЧЧ:ММ
+    dt_match = re.fullmatch(
+        r"(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?\s+(\d{1,2})[:.](\d{2})",
+        text,
+    )
+    if dt_match:
+        day = int(dt_match.group(1))
+        month = int(dt_match.group(2))
+        year_raw = dt_match.group(3)
+        hour = int(dt_match.group(4))
+        minute = int(dt_match.group(5))
+
+        if year_raw is None:
+            year = now.year
+        elif len(year_raw) == 2:
+            year = 2000 + int(year_raw)
+        else:
+            year = int(year_raw)
+
+        try:
+            candidate = datetime(year, month, day, hour, minute, 0, tzinfo=LOCAL_TZ)
+            # Если год не был указан и дата уже прошла больше чем на день — переносим на следующий год
+            if year_raw is None and candidate < now - timedelta(hours=12):
+                candidate = datetime(year + 1, month, day, hour, minute, 0, tzinfo=LOCAL_TZ)
+            return candidate
+        except ValueError:
+            return None
+
+    return None
 
 
 # ==================== ПОИСК ПО АРХИВУ И МОДЕЛИ ====================
@@ -285,7 +402,7 @@ def update_chat_meta(message: types.Message):
     mem["chat_meta"] = {
         "title": title,
         "type": chat.type,
-        "last_active": datetime.now().strftime("%d.%m %H:%M"),
+        "last_active": now_local().strftime("%d.%m %H:%M"),
     }
 
 
@@ -430,10 +547,16 @@ def format_sender_personal_stats(user_id: int, sender_name: str) -> str:
     urlops = sal.get("urlops", [])
     urlops_str = ", ".join(str(d) for d in urlops) if urlops else "ещё не брал"
 
+    keb = get_user_kebabs(user_id)
+    spots = keb.get("spots", {})
+    total_kebabs = sum(int(v) for v in spots.values())
+    spots_breakdown = ", ".join(f"{k}: {v}" for k, v in spots.items() if int(v) > 0) or "пока 0"
+
     return (
         f"ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ ({sender_name}, ID {user_id}):\n"
         f"- Взято урлопов: {len(urlops)} шт. (даты: {urlops_str})\n"
-        f"- Отработано часов: {fmt_num(hours)} ч., ставка: {fmt_num(rate)} zł/ч, к выплате: {fmt_num(total)} zł"
+        f"- Отработано часов: {fmt_num(hours)} ч., ставка: {fmt_num(rate)} zł/ч, к выплате: {fmt_num(total)} zł\n"
+        f"- Съедено кебабов всего: {total_kebabs} шт. ({spots_breakdown})"
     )
 
 
@@ -498,7 +621,7 @@ async def background_learn_and_memorize(chat_id: int):
 
             if isinstance(parsed, dict) and "users" in parsed and "events" in parsed and "evolution" in parsed:
                 mem = get_chat_mem(chat_id)
-                today_str = datetime.now().strftime("%d.%m")
+                today_str = now_local().strftime("%d.%m")
 
                 existing_archive_lower = {a.lower() for a in mem["archive"]}
                 for ev in parsed["events"]:
@@ -579,7 +702,52 @@ async def generate_kumar_reply(prompt: str, fallback_text: str | None = None) ->
     return "Бля, братан, дневной лимит бесплатных запросов в Google API на сегодня выгорел (429)! Либо чутка подожди, либо создай новый ключ в новом проекте AI Studio. Глянь /debug"
 
 
-# ==================== UI-КЛАВИАТУРЫ ДЛЯ АДМИНКИ И ЗАРПЛАТЫ ====================
+# ==================== ФОНОВЫЙ НАБЛЮДАТЕЛЬ НАПОМИНАНИЙ (/alarm) ====================
+
+async def alarm_watcher_loop():
+    while True:
+        try:
+            await asyncio.sleep(5)
+            g = get_global_data()
+            alarms = g.get("alarms", [])
+            if not alarms:
+                continue
+
+            now_ts = now_local().timestamp()
+            due_alarms = [a for a in alarms if float(a.get("due_ts", 0)) <= now_ts]
+            if not due_alarms:
+                continue
+
+            remaining = [a for a in alarms if float(a.get("due_ts", 0)) > now_ts]
+            g["alarms"] = remaining
+            await save_memory_to_storage()
+
+            for alm in due_alarms:
+                chat_id = int(alm["chat_id"])
+                user_id = int(alm["user_id"])
+                user_name = html.escape(str(alm.get("user_name", "Братан")))
+                due_str = html.escape(str(alm.get("due_str", "")))
+                alm_text = html.escape(str(alm.get("text", "Напоминание!")))
+
+                msg = (
+                    f"⏰ <b>ДЗЫНЬ-ДЗЫНЬ, <a href=\"tg://user?id={user_id}\">{user_name}</a>!</b>\n"
+                    f"Время пришло ({due_str}):\n\n"
+                    f"📌 <b>{alm_text}</b>"
+                )
+                try:
+                    await bot.send_message(chat_id=chat_id, text=msg, parse_mode="HTML")
+                    ts = now_local().strftime("%d.%m %H:%M")
+                    chat_history[chat_id].append(f"Кумар Напасович (напоминание): {alm.get('text', '')}")
+                    mem = get_chat_mem(chat_id)
+                    mem["msg_log"].append(f"[{ts}] Кумар Напасович (напоминание): {alm.get('text', '')}")
+                    mem["msg_log"] = mem["msg_log"][-MAX_MSG_LOG:]
+                except Exception as send_err:
+                    print(f"[Ошибка отправки напоминания в чат {chat_id}]: {send_err}")
+        except Exception as e:
+            print(f"[Ошибка в alarm_watcher_loop]: {e}")
+
+
+# ==================== UI-КЛАВИАТУРЫ ДЛЯ АДМИНКИ, ЗАРПЛАТЫ, КЕБАБОВ, МУЗЫКИ И БУДИЛЬНИКА ====================
 
 def build_admin_main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -638,6 +806,104 @@ def render_salary_view(user: types.User, banner: str = "") -> tuple[str, InlineK
     return text, kb
 
 
+def render_kebab_view(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    keb = get_user_kebabs(user.id)
+    spots: dict = keb["spots"]
+    total_kebabs = sum(int(v) for v in spots.values())
+
+    name = html.escape(user.first_name or "Братан")
+    header = f"{banner}\n\n" if banner else ""
+
+    lines = [
+        f"{header}🥙 <b>Кебаб-трекер — {name}:</b>",
+        "📍 <i>Ближайшие точки (Беляны Вроцлавские / Вроцлав) и твой счётчик:</i>\n",
+    ]
+    rows = []
+    for idx, (spot_name, count) in enumerate(spots.items()):
+        cnt = int(count)
+        lines.append(f"• <b>{html.escape(spot_name)}</b> — <b>{cnt}</b> шт.")
+        short_label = spot_name[:34] + ("…" if len(spot_name) > 34 else "")
+        rows.append([
+            InlineKeyboardButton(text=f"➕ {short_label} ({cnt})", callback_data=f"keb:add:{idx}"),
+            InlineKeyboardButton(text="➖", callback_data=f"keb:sub:{idx}"),
+        ])
+
+    lines.append(f"\n🔥 <b>Всего заточено кебабов:</b> <b>{total_kebabs}</b> шт.")
+
+    maps_url = "[https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie](https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie)"
+    rows.append([InlineKeyboardButton(text="➕ Добавить свою кебабную", callback_data="keb:new_spot")])
+    rows.append([InlineKeyboardButton(text="🗺 Ближайшие кебабные на карте", url=maps_url)])
+    rows.append([InlineKeyboardButton(text="🔄 Обновить", callback_data="keb:main")])
+
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def render_music_view(exclude_idx: int | None = None) -> tuple[str, InlineKeyboardMarkup]:
+    indices = [i for i in range(len(RASKUMAR_TRACKS)) if i != exclude_idx]
+    chosen_idx = random.choice(indices) if indices else 0
+    track_title, track_desc = RASKUMAR_TRACKS[chosen_idx]
+
+    q = urllib.parse.quote_plus(track_title)
+    yt_url = f"[https://www.youtube.com/results?search_query=](https://www.youtube.com/results?search_query=){q}"
+    sp_url = f"[https://open.spotify.com/search/](https://open.spotify.com/search/){q}"
+
+    text = (
+        "🎧 <b>Музончик для плотного раскумара от Кумара:</b>\n\n"
+        f"🎵 <b>{html.escape(track_title)}</b>\n"
+        f"💬 <i>{html.escape(track_desc)}</i>\n\n"
+        "Жми на кнопку ниже, врубай погромче и лови чилл:"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="▶️ Слушать на YouTube", url=yt_url),
+            InlineKeyboardButton(text="💚 Открыть в Spotify", url=sp_url),
+        ],
+        [
+            InlineKeyboardButton(text="🎲 Скинуть другой трек", callback_data=f"mus:next:{chosen_idx}"),
+        ],
+    ])
+    return text, kb
+
+
+def render_alarm_view(user: types.User, chat_id: int, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    g = get_global_data()
+    all_alarms = g.get("alarms", [])
+    user_alarms = [a for a in all_alarms if int(a.get("user_id", 0)) == user.id]
+    user_alarms.sort(key=lambda x: float(x.get("due_ts", 0)))
+
+    now_str = now_local().strftime("%d.%m.%Y %H:%M")
+    header = f"{banner}\n\n" if banner else ""
+
+    lines = [
+        f"{header}⏰ <b>Напоминалка Кумара</b>",
+        f"🕒 <i>Текущее время (Польша): {now_str}</i>\n",
+    ]
+
+    rows = [
+        [InlineKeyboardButton(text="➕ Поставить напоминание (дата и время)", callback_data="alm:create")],
+        [
+            InlineKeyboardButton(text="⏳ Через 15 мин", callback_data="alm:quick:15"),
+            InlineKeyboardButton(text="⏳ Через 1 час", callback_data="alm:quick:60"),
+        ],
+    ]
+
+    if not user_alarms:
+        lines.append("📭 Активных напоминаний пока нет.")
+    else:
+        lines.append("📋 <b>Твои активные напоминания:</b>")
+        for idx, alm in enumerate(user_alarms[:10], start=1):
+            due_s = html.escape(str(alm.get("due_str", "")))
+            txt_s = html.escape(str(alm.get("text", "")))
+            alm_id = str(alm.get("id", ""))
+            lines.append(f"{idx}. <b>{due_s}</b> — {txt_s}")
+            rows.append([
+                InlineKeyboardButton(text=f"🗑 Удалить #{idx} ({due_s})", callback_data=f"alm:del:{alm_id}")
+            ])
+
+    rows.append([InlineKeyboardButton(text="🔄 Обновить", callback_data="alm:main")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 # ==================== ОБЫЧНЫЕ КОМАНДЫ БОТА ====================
 
 @dp.message(Command("start"))
@@ -645,7 +911,7 @@ async def cmd_start(message: types.Message):
     update_chat_meta(message)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть все команды, /info для статистики аккаунта или /salary для учёта часов и урлопов!"
+        "Жми /help чтобы глянуть все команды, /kebab для кебаб-трекера, /music для музла под раскумар или /alarm для напоминалок!"
     )
 
 
@@ -655,6 +921,9 @@ async def cmd_help(message: types.Message):
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/info</b> — твоя статистика аккаунта и статус доступа.\n"
         "• <b>/salary</b> — учёт часов, ставки, зарплаты и урлопов.\n"
+        "• <b>/kebab</b> — ближайшие кебабные и счётчик съеденных кебабов.\n"
+        "• <b>/music</b> — скинуть трек для плотного раскумара.\n"
+        "• <b>/alarm</b> — поставить напоминание на точную дату и время.\n"
         "• <b>/admin</b> — вход в админ-панель управления (нужен пароль).\n"
         "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash.\n"
         "• <b>/memory</b> — досье: кого Кумар запомнил, события и изученный сленг.\n"
@@ -690,6 +959,9 @@ async def cmd_info(message: types.Message):
     total_sal = round(float(sal["hours"]) * float(sal["rate"]), 2)
     urlops = sal.get("urlops", [])
 
+    keb = get_user_kebabs(user.id)
+    total_kebabs = sum(int(v) for v in keb["spots"].values())
+
     info_text = (
         "🪪 <b>Статистика твоего аккаунта:</b>\n\n"
         f"• <b>Имя:</b> {full_name}\n"
@@ -699,7 +971,8 @@ async def cmd_info(message: types.Message):
         f"💬 <b>Активность в этом чате:</b> ~{msg_count} сообщ. в логе\n"
         f"🧠 <b>Досье у Кумара:</b> {dossier_facts}\n"
         f"💸 <b>Учёт смен (/salary):</b> {fmt_num(float(sal['hours']))} ч. × {fmt_num(float(sal['rate']))} zł = <b>{fmt_num(total_sal)} zł</b>\n"
-        f"🏖 <b>Взято урлопов:</b> <b>{len(urlops)}</b>"
+        f"🏖 <b>Взято урлопов:</b> <b>{len(urlops)}</b>\n"
+        f"🥙 <b>Заточено кебабов (/kebab):</b> <b>{total_kebabs}</b> шт."
     )
     await message.answer(info_text, parse_mode="HTML")
 
@@ -711,6 +984,32 @@ async def cmd_salary(message: types.Message):
         return
     USER_INPUT_STATE.pop(user.id, None)
     text, kb = render_salary_view(user)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.message(Command("kebab"))
+async def cmd_kebab(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    USER_INPUT_STATE.pop(user.id, None)
+    text, kb = render_kebab_view(user)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.message(Command("music"))
+async def cmd_music(message: types.Message):
+    text, kb = render_music_view()
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.message(Command("alarm"))
+async def cmd_alarm(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    USER_INPUT_STATE.pop(user.id, None)
+    text, kb = render_alarm_view(user, message.chat.id)
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
@@ -1131,8 +1430,8 @@ async def salary_callback_handler(callback: types.CallbackQuery):
 
     if action == "take_urlop":
         USER_INPUT_STATE[user.id] = {"action": "sal_take_urlop", "chat_id": callback.message.chat.id}
-        today_str = datetime.now().strftime("%d.%m.%Y")
-        tomorrow_str = (datetime.now() + timedelta(days=1)).strftime("%d.%m.%Y")
+        today_str = now_local().strftime("%d.%m.%Y")
+        tomorrow_str = (now_local() + timedelta(days=1)).strftime("%d.%m.%Y")
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [
                 InlineKeyboardButton(text=f"📅 Сегодня ({today_str})", callback_data="sal:quick_urlop:today"),
@@ -1152,7 +1451,7 @@ async def salary_callback_handler(callback: types.CallbackQuery):
     if action == "quick_urlop" and len(parts) >= 3:
         USER_INPUT_STATE.pop(user.id, None)
         when = parts[2]
-        dt = datetime.now() if when == "today" else (datetime.now() + timedelta(days=1))
+        dt = now_local() if when == "today" else (now_local() + timedelta(days=1))
         date_str = dt.strftime("%d.%m.%Y")
 
         sal = get_user_salary(user.id)
@@ -1176,6 +1475,144 @@ async def salary_callback_handler(callback: types.CallbackQuery):
             await callback.answer("Крайний урлоп удалён!")
         else:
             await callback.answer("Список урлопов и так пуст!")
+        return
+
+
+# ==================== CALLBACK-КНОПКИ ДЛЯ КЕБАБ-ТРЕКЕРА (/kebab) ====================
+
+@dp.callback_query(F.data.startswith("keb:"))
+async def kebab_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "main":
+        USER_INPUT_STATE.pop(user.id, None)
+        text, kb = render_kebab_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action in ("add", "sub") and len(parts) >= 3 and parts[2].isdigit():
+        idx = int(parts[2])
+        keb = get_user_kebabs(user.id)
+        spot_keys = list(keb["spots"].keys())
+        if not (0 <= idx < len(spot_keys)):
+            await callback.answer("Точка не найдена")
+            return
+
+        spot_name = spot_keys[idx]
+        curr = int(keb["spots"].get(spot_name, 0))
+        if action == "add":
+            keb["spots"][spot_name] = curr + 1
+            toast = f"+1 кебас в {spot_name[:25]}! 🥙"
+        else:
+            keb["spots"][spot_name] = max(0, curr - 1)
+            toast = f"-1 кебас ({spot_name[:25]})"
+
+        await save_memory_to_storage()
+        text, kb = render_kebab_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer(toast)
+        return
+
+    if action == "new_spot":
+        USER_INPUT_STATE[user.id] = {"action": "keb_add_spot", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="keb:main")]])
+        await callback.message.edit_text(
+            "🥙 <b>Новая кебабная</b>\n"
+            "Напиши в чат название кебабной, которую хочешь добавить в свой трекер (например: <code>Piri Piri Wrocław</code>):",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+
+# ==================== CALLBACK-КНОПКИ ДЛЯ МУЗЫКИ (/music) ====================
+
+@dp.callback_query(F.data.startswith("mus:"))
+async def music_callback_handler(callback: types.CallbackQuery):
+    parts = callback.data.split(":")
+    exclude_idx = int(parts[2]) if len(parts) >= 3 and parts[2].isdigit() else None
+    text, kb = render_music_view(exclude_idx=exclude_idx)
+    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await callback.answer("Лови свежий вайб! 🎧")
+
+
+# ==================== CALLBACK-КНОПКИ ДЛЯ НАПОМИНАНИЙ (/alarm) ====================
+
+@dp.callback_query(F.data.startswith("alm:"))
+async def alarm_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "main":
+        USER_INPUT_STATE.pop(user.id, None)
+        text, kb = render_alarm_view(user, callback.message.chat.id)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "create":
+        USER_INPUT_STATE[user.id] = {"action": "alm_datetime", "chat_id": callback.message.chat.id}
+        now_example = (now_local() + timedelta(hours=2)).strftime("%d.%m.%Y %H:%M")
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="alm:main")]])
+        await callback.message.edit_text(
+            "⏰ <b>Новое напоминание (Шаг 1 из 2)</b>\n\n"
+            "Введи дату и время (по Польше), когда напомнить. Поддерживаются форматы:\n"
+            f"• <code>{now_example}</code> (дата и время)\n"
+            "• <code>15.11 19:00</code> (число, месяц и время)\n"
+            "• <code>21:30</code> (сегодня/завтра в это время)\n"
+            "• <code>+45м</code> или <code>+2ч</code> (через сколько напомнить)",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "quick" and len(parts) >= 3 and parts[2].isdigit():
+        mins = int(parts[2])
+        target_dt = now_local() + timedelta(minutes=mins)
+        due_str = target_dt.strftime("%d.%m.%Y %H:%M")
+        USER_INPUT_STATE[user.id] = {
+            "action": "alm_text",
+            "chat_id": callback.message.chat.id,
+            "due_ts": target_dt.timestamp(),
+            "due_str": due_str,
+        }
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="alm:main")]])
+        await callback.message.edit_text(
+            f"⏰ Время выбрано: <b>{due_str}</b>\n\n"
+            "Теперь напиши <b>текст напоминания</b>, который Кумар отправит в этот чат:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "del" and len(parts) >= 3:
+        target_id = parts[2]
+        g = get_global_data()
+        before = len(g["alarms"])
+        g["alarms"] = [
+            a for a in g["alarms"]
+            if not (str(a.get("id")) == target_id and int(a.get("user_id", 0)) == user.id)
+        ]
+        if len(g["alarms"]) < before:
+            await save_memory_to_storage()
+            text, kb = render_alarm_view(user, callback.message.chat.id, banner="🗑 Напоминание удалено.")
+            await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+            await callback.answer("Удалено!")
+        else:
+            await callback.answer("Напоминание уже сработало или не найдено.")
         return
 
 
@@ -1212,7 +1649,7 @@ async def cmd_write(message: types.Message, command: CommandObject):
     except Exception:
         pass
 
-    ts = datetime.now().strftime("%d.%m %H:%M")
+    ts = now_local().strftime("%d.%m %H:%M")
     chat_history[message.chat.id].append(f"Кумар Напасович: {text_to_send}")
     recent_bot_replies[message.chat.id].append(text_to_send)
 
@@ -1351,7 +1788,7 @@ async def cmd_wipe_memory(message: types.Message):
     await message.answer("Всё, братан, будто самый мощный напас в жизни опустил — стёр вообще всю базу этого чата с чистого листа!")
 
 
-# ==================== ОБРАБОТКА ВВОДА ДЛЯ АДМИНКИ/ЗАРПЛАТЫ/УРЛОПОВ И ОБЫЧНОГО ЧАТА ====================
+# ==================== ОБРАБОТКА ВВОДА ДЛЯ ВСЕХ МОДУЛЕЙ И ОБЫЧНОГО ЧАТА ====================
 
 async def handle_pending_user_input(message: types.Message) -> bool:
     user = message.from_user
@@ -1399,7 +1836,7 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             target_cid_int = int(target_cid_str)
             await bot.send_message(chat_id=target_cid_int, text=raw)
 
-            ts = datetime.now().strftime("%d.%m %H:%M")
+            ts = now_local().strftime("%d.%m %H:%M")
             chat_history[target_cid_int].append(f"Кумар Напасович: {raw}")
             recent_bot_replies[target_cid_int].append(raw)
 
@@ -1483,6 +1920,73 @@ async def handle_pending_user_input(message: types.Message) -> bool:
         await message.answer(text, reply_markup=kb, parse_mode="HTML")
         return True
 
+    if action == "keb_add_spot":
+        USER_INPUT_STATE.pop(user.id, None)
+        spot_name = raw[:45]
+        keb = get_user_kebabs(user.id)
+        if spot_name not in keb["spots"]:
+            keb["spots"][spot_name] = 0
+            await save_memory_to_storage()
+            banner = f"✅ Точка <b>{html.escape(spot_name)}</b> добавлена!"
+        else:
+            banner = f"ℹ️ Точка <b>{html.escape(spot_name)}</b> уже есть в списке."
+        text, kb = render_kebab_view(user, banner=banner)
+        await message.answer(text, reply_markup=kb, parse_mode="HTML")
+        return True
+
+    if action == "alm_datetime":
+        target_dt = parse_alarm_datetime(raw)
+        if target_dt is None:
+            await message.answer(
+                "⚠️ Не понял дату/время, братан. Введи, например:\n"
+                "<code>15.11.2026 18:30</code>, <code>15.11 18:30</code>, <code>20:00</code> или <code>+30м</code>",
+                parse_mode="HTML",
+            )
+            return True
+
+        if target_dt <= now_local() - timedelta(seconds=30):
+            await message.answer("⚠️ Это время уже прошло! Введи дату и время в будущем:")
+            return True
+
+        due_str = target_dt.strftime("%d.%m.%Y %H:%M")
+        USER_INPUT_STATE[user.id] = {
+            "action": "alm_text",
+            "chat_id": message.chat.id,
+            "due_ts": target_dt.timestamp(),
+            "due_str": due_str,
+        }
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="alm:main")]])
+        await message.answer(
+            f"⏰ <b>Шаг 2 из 2</b> — дата и время: <b>{due_str}</b>\n\n"
+            "Теперь введи <b>текст напоминания</b>:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return True
+
+    if action == "alm_text":
+        USER_INPUT_STATE.pop(user.id, None)
+        due_ts = float(state["due_ts"])
+        due_str = str(state["due_str"])
+        alarm_text = raw[:300]
+
+        g = get_global_data()
+        g["alarms"].append({
+            "id": uuid.uuid4().hex[:8],
+            "user_id": user.id,
+            "user_name": user.first_name or "Братан",
+            "chat_id": message.chat.id,
+            "due_ts": due_ts,
+            "due_str": due_str,
+            "text": alarm_text,
+        })
+        await save_memory_to_storage()
+
+        banner = f"✅ <b>Напоминание установлено на {html.escape(due_str)}!</b>"
+        text, kb = render_alarm_view(user, message.chat.id, banner=banner)
+        await message.answer(text, reply_markup=kb, parse_mode="HTML")
+        return True
+
     return False
 
 
@@ -1500,7 +2004,7 @@ async def chat_handler(message: types.Message):
     user = message.from_user
     sender_name = user.first_name if user else "Тип"
     sender_id = user.id if user else 0
-    ts = datetime.now().strftime("%d.%m %H:%M")
+    ts = now_local().strftime("%d.%m %H:%M")
 
     history = chat_history[message.chat.id]
     history.append(f"{sender_name} [id:{sender_id}]: {text}")
@@ -1518,7 +2022,7 @@ async def chat_handler(message: types.Message):
         asyncio.create_task(background_learn_and_memorize(message.chat.id))
 
     bot_username = (BOT_INFO.username or "").lower() if BOT_INFO else ""
-    is_personal_urlop_ask = bool(re.search(r"(сколько|какие|когда).{0,25}урлоп|мои\s+урлоп", text_lower))
+    is_personal_stat_ask = bool(re.search(r"(сколько|какие|когда).{0,25}(урлоп|кебаб|кебас)|мои\s+(урлоп|кебаб)", text_lower))
 
     if message.chat.type in ("group", "supergroup"):
         is_mentioned = bot_username and f"@{bot_username}" in text_lower
@@ -1530,7 +2034,7 @@ async def chat_handler(message: types.Message):
         )
         is_called_by_name = "кумар" in text_lower or "напасович" in text_lower
 
-        if not (is_mentioned or is_reply_to_bot or is_called_by_name or is_personal_urlop_ask):
+        if not (is_mentioned or is_reply_to_bot or is_called_by_name or is_personal_stat_ask):
             return
 
     vibe = random.choice(CURRENT_VIBES)
@@ -1561,11 +2065,13 @@ async def chat_handler(message: types.Message):
     )
 
     fallback_reply = None
-    if is_personal_urlop_ask:
+    if is_personal_stat_ask:
         sal = get_user_salary(sender_id)
         urlops = sal.get("urlops", [])
+        keb = get_user_kebabs(sender_id)
+        total_k = sum(int(v) for v in keb["spots"].values())
         dates_part = f" (брал: {', '.join(str(d) for d in urlops)})" if urlops else ""
-        fallback_reply = f"Братан, по базе у тебя сейчас {len(urlops)} урлоп(ов){dates_part}."
+        fallback_reply = f"Братан, по базе у тебя {len(urlops)} урлоп(ов){dates_part} и {total_k} заточенных кебабов."
 
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
@@ -1584,6 +2090,9 @@ async def setup_bot_commands():
         BotCommand(command="help", description="Список всех команд и инструкция"),
         BotCommand(command="info", description="Статистика твоего аккаунта и статус"),
         BotCommand(command="salary", description="Отработанные часы, зарплата и урлопы"),
+        BotCommand(command="kebab", description="Ближайшие кебабные и счётчик кебабов"),
+        BotCommand(command="music", description="Музончик для плотного раскумара"),
+        BotCommand(command="alarm", description="Напоминание на точную дату и время"),
         BotCommand(command="admin", description="Админ-панель управления"),
         BotCommand(command="details", description="Модель, аптайм и размер базы в облаке"),
         BotCommand(command="memory", description="Досье на пацанов и свежие движухи"),
@@ -1618,7 +2127,8 @@ async def main():
     BOT_INFO = await bot.get_me()
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
-    print("Кумар Напасович с учётом урлопов вышел на связь!")
+    asyncio.create_task(alarm_watcher_loop())
+    print("Кумар Напасович с кебаб-трекером, музыкой и напоминалками вышел на связь!")
     await dp.start_polling(bot)
 
 
