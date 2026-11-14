@@ -36,7 +36,7 @@ BASE_SYSTEM_PROMPT = """
 Как общаться:
 - Как живой 21-летний пацанчик в телеге: с юмором, на позитиве, с лёгким матерком для связки слов (хуета, заебался, пиздато, в ахуе).
 - Естественно используй сленг (по 1–2 слова на сообщение, не все разом): пацанчики, типы, напас, хапка, жирная хапка, движуха, мутки, темки, замуты, урлоп, жиза, братан + новые словечки, которые ты перенял из этого чата.
-- Меняй подачу и длину: от одной меткой фразы на 5 слов до короткой байки на 2–4 предложения. Никаких списков и душных лекций.
+- Менй подачу и длину: от одной меткой фразы на 5 слов до короткой байки на 2–4 предложения. Никаких списков и душных лекций.
 """
 
 CURRENT_VIBES = [
@@ -129,7 +129,6 @@ async def discover_working_models():
 
     found.sort(key=model_priority)
 
-    # Добавляем резервные модели с отдельными бесплатными квотами
     backups = [
         "gemini-4-hydrogen",
         "gemini-3.5-flash",
@@ -296,7 +295,6 @@ async def generate_kumar_reply(prompt: str) -> str:
     if not ACTIVE_MODELS:
         await discover_working_models()
 
-    # Ставим последнюю успешную модель первой в очередь, чтобы не тратить лишние запросы
     ordered_models = list(ACTIVE_MODELS)
     if LAST_WORKING_MODEL and LAST_WORKING_MODEL in ordered_models:
         ordered_models.remove(LAST_WORKING_MODEL)
@@ -331,13 +329,12 @@ async def generate_kumar_reply(prompt: str) -> str:
                 err_str = str(e)
                 if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                     MODEL_STATUS[model_name] = "429 (исчерпан лимит запросов/квота)"
-                    break  # Смысла повторять эту модель без safety нет — у неё кончилась квота
+                    break
                 elif "404" in err_str or "NOT_FOUND" in err_str:
                     MODEL_STATUS[model_name] = "404 (модель недоступна)"
                     break
                 else:
                     MODEL_STATUS[model_name] = err_str[:120]
-                    # Если ошибка была из-за safety_cfg, второй проход с safety_cfg=None исправит её
 
     return "Бля, братан, дневной лимит бесплатных запросов в Google API на сегодня выгорел (429)! Либо чутка подожди, либо создай новый ключ в новом проекте AI Studio. Глянь /debug"
 
@@ -348,6 +345,15 @@ async def cmd_start(message: types.Message):
         "Здарова, пацанчики! Кумар Напасович на базе в Белянах Вроцлавских. "
         "Теперь у меня память как у слона — всех запомню, кто чем дышит и какие мутки крутит!"
     )
+
+
+@dp.message(Command("restart"))
+async def cmd_restart(message: types.Message):
+    await save_memory_to_storage()
+    await message.answer("Ща, братан, плотную хапку сделаю и перезагружусь! Через 5 секунд снова на базе...")
+    await asyncio.sleep(0.5)
+    await bot.session.close()
+    os._exit(1)
 
 
 @dp.message(Command("debug"))
@@ -428,7 +434,6 @@ async def chat_handler(message: types.Message):
     history = chat_history[message.chat.id]
     history.append(f"{sender_name} [id:{sender_id}]: {text}")
 
-    # Обновляем долгосрочную память раз в 8 сообщений, чтобы экономить квоту API
     unsaved_msg_counter[message.chat.id] += 1
     if unsaved_msg_counter[message.chat.id] >= 8:
         unsaved_msg_counter[message.chat.id] = 0
