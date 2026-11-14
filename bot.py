@@ -155,6 +155,7 @@ USER_INPUT_STATE = {}
 GEN_CACHE: dict[str, str] = {}
 ACTIVE_DUELS: dict[str, dict] = {}
 ACTIVE_ZAMUTS: set[int] = set()
+POLICE_ENCOUNTERS: dict[str, dict] = {}
 CASINO_BETS: dict[int, int] = defaultdict(lambda: 50)
 
 
@@ -366,6 +367,8 @@ def format_items_list(items: list, econ: dict | None = None) -> str:
         labels.append("🖤 Бумер (замут 0 сек.)")
     if "bmw_e39" in items:
         labels.append("🚘 BMW E39 (замут 5 сек.)")
+    if "glock" in items:
+        labels.append("🔫 Пистолет Glock (отстрел от копов)")
     if "flashlight" in items:
         labels.append("🔦 Фонарик (89% на замуте)")
     if "bulik" in items:
@@ -385,6 +388,8 @@ def format_items_badges(items: list, econ: dict | None = None) -> str:
         badges += "🖤"
     elif "bmw_e39" in items:
         badges += "🚘"
+    if "glock" in items:
+        badges += "🔫"
     if "flashlight" in items:
         badges += "🔦"
     elif "bulik" in items:
@@ -1346,6 +1351,7 @@ def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKey
     has_bulik = "bulik" in items
     has_flashlight = "flashlight" in items
     has_bat = "bat" in items
+    has_glock = "glock" in items
     has_e39 = "bmw_e39" in items
     has_boomer = "boomer" in items
     has_house = "house" in items
@@ -1363,11 +1369,12 @@ def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKey
         f"🛒 <b>Районный Магазин у Кумара — {name}</b>\n"
         f"🚬 <b>Баланс:</b> <b>{bal}</b> напасов | 📖 <i>О бонусах: /instruction</i>\n\n"
         f"🌯 <b>Кебаб (15)</b> — +1 кебаб, +5 авторитета\n"
-        f"🎲 <b>Замут (60)</b> — шанс: <b>{zamut_chance}%</b>, ожидание: <b>{wait_label}</b>\n"
+        f"🎲 <b>Замут (60)</b> — шанс находа: <b>{zamut_chance}%</b>, ожидание: <b>{wait_label}</b>, риск копов: <b>10%</b>\n"
         f"🎰 <b>Казино</b> — рулетка (Красный / Чёрный / Зелёный x100)\n\n"
         f"🏏 <b>Складная бита (500)</b> — {'✅' if has_bat else '+1% к победе в дуэли'}\n"
         f"🌬 <b>Булик (1 000)</b> — {'✅' if has_bulik else 'шанс на замуте 85%'}\n"
         f"🔦 <b>Фонарик (6 500)</b> — {'✅' if has_flashlight else 'шанс на замуте 89%'}\n"
+        f"🔫 <b>Пистолет Glock (20 000)</b> — {'✅' if has_glock else 'отстрел от полиции при облаве (60%)'}\n"
         f"🚘 <b>BMW E39 (30 000)</b> — {'✅' if has_e39 else 'замут за 5 сек.'}\n"
         f"🖤 <b>Бумер (50 000)</b> — {'✅' if has_boomer else 'моментальный замут (0 сек.)'}\n"
         f"🏡 <b>Дом (50 000)</b> — {'✅' if has_house else '+5 000 к авторитету'}\n"
@@ -1387,7 +1394,8 @@ def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKey
             InlineKeyboardButton(text="✅ Булик" if has_bulik else "🌬 Булик (1000)", callback_data="shop:buy_bulik"),
         ],
         [
-            InlineKeyboardButton(text="✅ Фонарик (89%)" if has_flashlight else "🔦 Фонарик (6500)", callback_data="shop:buy_flashlight"),
+            InlineKeyboardButton(text="✅ Фонарик" if has_flashlight else "🔦 Фонарик (6500)", callback_data="shop:buy_flashlight"),
+            InlineKeyboardButton(text="✅ Glock" if has_glock else "🔫 Glock (20 000)", callback_data="shop:buy_glock"),
         ],
         [
             InlineKeyboardButton(text="✅ BMW E39" if has_e39 else "🚘 BMW E39 (30k)", callback_data="shop:buy_e39"),
@@ -1520,15 +1528,17 @@ def build_instruction_text() -> str:
         "• 🏏 <b>Складная бита (500 напасов)</b> — повышает твой шанс победы в <code>/duel</code> на <b>+1%</b> (51% против 49%).\n"
         "• 🌬 <b>Булик (1 000 напасов)</b> — повышает шанс успешного находа в <b>«Пойти на замут»</b> с 75% до <b>85%</b>.\n"
         "• 🔦 <b>Фонарик (6 500 напасов)</b> — повышает шанс находа на замуте до <b>89%</b>!\n"
+        "• 🔫 <b>Пистолет Glock (20 000 напасов)</b> — открывает кнопку <b>«Начать стрелять»</b> при облаве полиции на замуте (60% успеха).\n"
         "• 🚘 <b>BMW E39 (30 000 напасов)</b> — сокращает ожидание на замуте с 10 секунд до <b>5 секунд</b>.\n"
         "• 🖤 <b>Бумер (50 000 напасов)</b> — делает замут <b>моментальным (0 сек.)</b>!\n"
         "• 🏡 <b>Дом (50 000 напасов)</b> — сразу даёт <b>+5 000 к авторитету</b> и отображается в <code>/info</code>.\n"
         "• 🥙 <b>Кебабная (100 000 напасов)</b> — приносит <b>1 000 напасов</b> и <b>100 авторитета</b> в час! Можно нанять <b>1 любого игрока</b> и выставить ему зарплату в час (максимум до <b>500 напасов</b> и <b>30 авторитета</b> в час). Управление через <code>/mykebab</code> или <code>/shop</code>.\n\n"
+        "🚨 <b>Облава полиции на замуте (шанс 10%):</b>\n"
+        "• 🏃‍♂️ <b>Убежать (55% успеха)</b> — при неудаче теряешь <b>5% авторитета</b> и <b>6% напасов</b>.\n"
+        "• 🔫 <b>Начать стрелять (60% успеха, нужен Glock)</b> — при успехе получаешь <b>+5% авторитета</b> и <b>+3% напасов</b> на счету; при неудаче — вяжут (-5% авторитета и -6% напасов).\n"
+        "• 🐀 <b>Сдать кентов</b> — получаешь <b>+2% напасов</b>, но теряешь <b>80% авторитета</b>.\n\n"
         "⚔️ <b>Дуэли (/duel):</b>\n"
         "• Победитель забирает ставку напасов и <b>5% авторитета</b> проигравшего!\n\n"
-        "🎲 <b>Как работает «Пойти на замут» (60 напасов):</b>\n"
-        "• Без тачки — <b>10 сек.</b>, BMW E39 — <b>5 сек.</b>, Бумер — <b>0 сек.</b>\n"
-        "• При успехе поднимаешь от <b>45 до 120 напасов</b> и <b>+10 авторитета</b>.\n\n"
         "🎰 <b>Казино (внутри /shop или /casino):</b>\n"
         "• 🔴 <b>Красный (48,65%)</b> и ⚫️ <b>Чёрный (48,65%)</b> — выплата <b>+100%</b> сверху.\n"
         "• 🟢 <b>Зелёный (2,70%)</b> — джекпот <b>x100</b> от ставки!"
@@ -1592,9 +1602,9 @@ async def cmd_help(message: types.Message):
     help_text = (
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/free</b> — забрать ежедневный бонус (от 1 до 35 напасов).\n"
-        "• <b>/shop</b> — магазин (кебаб, замут, казино, ништяки, тачки, дом, кебабная).\n"
+        "• <b>/shop</b> — магазин (кебаб, замут, казино, Glock, ништяки, тачки, дом, кебабная).\n"
         "• <b>/mykebab</b> — управление твоей кебабной, найм и зарплата работника.\n"
-        "• <b>/instruction</b> — подробная инфа про все плюшки из магазина.\n"
+        "• <b>/instruction</b> — подробная инфа про все плюшки из магазина и облавы полиции.\n"
         "• <b>/casino</b> — быстро открыть рулетку казино.\n"
         "• <b>/name</b> <i>ник</i> — установить свой игровой никнейм.\n"
         "• <b>/rate</b> — топ лучших игроков по очкам авторитета.\n"
@@ -2044,7 +2054,7 @@ async def cmd_givenapas(message: types.Message, command: CommandObject):
     )
 
 
-# ==================== МАГАЗИН (/shop), КЕБАБНАЯ (/mykebab) И КАЗИНО (/casino) ====================
+# ==================== МАГАЗИН (/shop), ОБЛАВА КОПОВ, КЕБАБНАЯ (/mykebab) И КАЗИНО ====================
 
 @dp.message(Command("shop"))
 async def cmd_shop(message: types.Message):
@@ -2078,6 +2088,123 @@ async def cmd_casino(message: types.Message):
     USER_INPUT_STATE.pop(user.id, None)
     text, kb = render_casino_view(user)
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.callback_query(F.data.startswith("police:"))
+async def police_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    if len(parts) < 3:
+        return
+
+    action = parts[1]
+    enc_id = parts[2]
+    enc = POLICE_ENCOUNTERS.get(enc_id)
+
+    if not enc:
+        await callback.answer("Эта облава уже закончилась, братан.", show_alert=True)
+        return
+
+    if user.id != enc["user_id"]:
+        await callback.answer("⛔ Это не тебя копы приняли, не лезь в чужую облаву!", show_alert=True)
+        return
+
+    econ = get_user_economy(user.id, user.first_name)
+    init_auth = int(econ.get("authority", 0))
+    init_bal = int(econ.get("balance", 0))
+
+    if action == "shoot":
+        if "glock" not in econ.get("items", []):
+            await callback.answer(
+                "❌ У тебя нет пистолета Glock! Купи его в /shop за 20 000 напасов, чтобы отстреливаться.",
+                show_alert=True,
+            )
+            return
+
+        POLICE_ENCOUNTERS.pop(enc_id, None)
+
+        if random.random() < 0.60:
+            gain_auth = max(1, int(round(init_auth * 0.05))) if init_auth > 0 else 0
+            gain_napas = max(1, int(round(init_bal * 0.03))) if init_bal > 0 else 0
+            econ["authority"] = init_auth + gain_auth
+            econ["balance"] = init_bal + gain_napas
+            await save_memory_to_storage()
+
+            banner = (
+                "🔫 <b>ПЕРЕСТРЕЛКА ВЫИГРАНА! ТЫ ОТБИЛСЯ ОТ КОПОВ С GLOCK!</b>\n"
+                f"🔥 Авторитет вырос на <b>+5%</b> (<b>+{gain_auth} pts</b>, всего: <b>{econ['authority']}</b>)\n"
+                f"🚬 Поднял сверху <b>+3%</b> к счёту (<b>+{gain_napas} напасов</b>, баланс: <b>{econ['balance']}</b>)"
+            )
+            toast = f"Красава! +{gain_auth} авторитета и +{gain_napas} напасов!"
+        else:
+            lost_auth = max(1, int(round(init_auth * 0.05))) if init_auth > 0 else 0
+            lost_napas = max(1, int(round(init_bal * 0.06))) if init_bal > 0 else 0
+            econ["authority"] = max(0, init_auth - lost_auth)
+            econ["balance"] = max(0, init_bal - lost_napas)
+            await save_memory_to_storage()
+
+            banner = (
+                "🚔 <b>НЕ ПОВЕЗЛО В ПЕРЕСТРЕЛКЕ... КОПЫ СКРУТИЛИ ТЕБЯ!</b>\n"
+                f"📉 Потеряно 5% авторитета: <b>-{lost_auth} pts</b> (осталось: <b>{econ['authority']}</b>)\n"
+                f"💸 Конфисковано 6% напасов: <b>-{lost_napas} шт.</b> (осталось: <b>{econ['balance']}</b>)"
+            )
+            toast = f"Повязали! -{lost_auth} авторитета, -{lost_napas} напасов"
+
+        text, kb = render_shop_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer(toast, show_alert=True)
+        return
+
+    if action == "run":
+        POLICE_ENCOUNTERS.pop(enc_id, None)
+
+        if random.random() < 0.55:
+            await save_memory_to_storage()
+            banner = (
+                "🏃‍♂️💨 <b>КРАСАВА, УШЁЛ ДВОРАМИ!</b>\n"
+                "Ты оторвался от патруля и сохранил свой авторитет и напасы!"
+            )
+            toast = "Успешно сбежал от полиции!"
+        else:
+            lost_auth = max(1, int(round(init_auth * 0.05))) if init_auth > 0 else 0
+            lost_napas = max(1, int(round(init_bal * 0.06))) if init_bal > 0 else 0
+            econ["authority"] = max(0, init_auth - lost_auth)
+            econ["balance"] = max(0, init_bal - lost_napas)
+            await save_memory_to_storage()
+
+            banner = (
+                "🚔 <b>НЕ УБЕЖАЛ... МУСОРА ДОГНАЛИ И ПРИНЯЛИ ТЕБЯ!</b>\n"
+                f"📉 Потеряно 5% авторитета: <b>-{lost_auth} pts</b> (осталось: <b>{econ['authority']}</b>)\n"
+                f"💸 Забрали 6% напасов: <b>-{lost_napas} шт.</b> (осталось: <b>{econ['balance']}</b>)"
+            )
+            toast = f"Догнали! -{lost_auth} авторитета, -{lost_napas} напасов"
+
+        text, kb = render_shop_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer(toast, show_alert=True)
+        return
+
+    if action == "snitch":
+        POLICE_ENCOUNTERS.pop(enc_id, None)
+
+        gain_napas = max(1, int(round(init_bal * 0.02))) if init_bal > 0 else 0
+        lost_auth = max(1, int(round(init_auth * 0.80))) if init_auth > 0 else 0
+        econ["balance"] = init_bal + gain_napas
+        econ["authority"] = max(0, init_auth - lost_auth)
+        await save_memory_to_storage()
+
+        banner = (
+            "🐀 <b>ТЫ СДАЛ КЕНТОВ В ОТДЕЛЕ...</b>\n"
+            f"💰 Копы отсыпали долю (+2%): <b>+{gain_napas} напасов</b> (баланс: <b>{econ['balance']}</b>)\n"
+            f"💀 На районе узнали о крысятничестве — списано <b>80% авторитета</b>: <b>-{lost_auth} pts</b> (осталось: <b>{econ['authority']}</b>)"
+        )
+        text, kb = render_shop_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer(f"+{gain_napas} напасов, но -{lost_auth} авторитета!", show_alert=True)
+        return
 
 
 @dp.callback_query(F.data.startswith("kbiz:"))
@@ -2467,6 +2594,29 @@ async def shop_callback_handler(callback: types.CallbackQuery):
         await callback.answer("Складная бита куплена! +1% к дуэли 🏏")
         return
 
+    if action == "buy_glock":
+        if "glock" in econ["items"]:
+            await callback.answer("✅ У тебя уже есть пистолет Glock, братан!", show_alert=True)
+            return
+
+        cost = 20000
+        if econ["balance"] < cost:
+            await callback.answer(f"❌ Мало напасов! Пистолет Glock стоит {cost}, а у тебя {econ['balance']}.", show_alert=True)
+            return
+
+        econ["balance"] -= cost
+        econ["items"].append("glock")
+        await save_memory_to_storage()
+
+        banner = (
+            "🔫 <b>СТЫК В КОБУРЕ! ТЫ КУПИЛ ПИСТОЛЕТ GLOCK!</b>\n"
+            "Теперь если на замуте примут копы, ты сможешь начать перестрелку (шанс успеха <b>60%</b>)!"
+        )
+        text, kb = render_shop_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer("Пистолет Glock куплен! 🔫")
+        return
+
     if action == "buy_e39":
         if "bmw_e39" in econ["items"]:
             await callback.answer("✅ У тебя уже есть BMW E39, братан!", show_alert=True)
@@ -2565,6 +2715,10 @@ async def shop_callback_handler(callback: types.CallbackQuery):
             await callback.answer("⏳ Ты уже на замуте, братан! Дождись конца движа.", show_alert=True)
             return
 
+        if any(e.get("user_id") == user.id for e in POLICE_ENCOUNTERS.values()):
+            await callback.answer("🚨 Тебя уже приняли копы на прошлом замуте! Сначала разберись с ними.", show_alert=True)
+            return
+
         cost = 60
         if econ["balance"] < cost:
             await callback.answer(f"❌ Для замута нужно минимум {cost} напасов (у тебя {econ['balance']}).", show_alert=True)
@@ -2598,6 +2752,44 @@ async def shop_callback_handler(callback: types.CallbackQuery):
                     pass
                 await asyncio.sleep(wait_sec)
 
+            # Шанс 10% что примет полиция
+            if random.random() < 0.10:
+                enc_id = uuid.uuid4().hex[:8]
+                POLICE_ENCOUNTERS[enc_id] = {
+                    "user_id": user.id,
+                    "created_ts": time.time(),
+                }
+                if len(POLICE_ENCOUNTERS) > 150:
+                    oldest_enc = next(iter(POLICE_ENCOUNTERS))
+                    POLICE_ENCOUNTERS.pop(oldest_enc, None)
+
+                has_glock = "glock" in items
+                shoot_btn_text = (
+                    "🔫 Начать стрелять в них (60%)"
+                    if has_glock
+                    else "🔒 Начать стрелять (нужен Glock)"
+                )
+
+                kb = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🏃‍♂️ Убежать (55%)", callback_data=f"police:run:{enc_id}")],
+                    [InlineKeyboardButton(text=shoot_btn_text, callback_data=f"police:shoot:{enc_id}")],
+                    [InlineKeyboardButton(text="🐀 Сдать кентов (+2% напасов / -80% авторитета)", callback_data=f"police:snitch:{enc_id}")],
+                ])
+
+                player_name = html.escape(get_player_name(user))
+                police_text = (
+                    f"🚨🚔 <b>ОБЛАВА! ТЕБЯ ПОЙМАЛА ПОЛИЦИЯ НА ЗАМУТЕ, {player_name}!</b>\n\n"
+                    f"🚬 На счету: <b>{econ['balance']}</b> напасов | 🔥 Авторитет: <b>{econ['authority']}</b> pts\n\n"
+                    "Выбирай, как будешь выкручиваться:\n"
+                    "• 🏃‍♂️ <b>Убежать (55% успеха)</b> — при неудаче заберут <b>5% авторитета</b> и <b>6% напасов</b>.\n"
+                    "• 🔫 <b>Начать стрелять в них (60% успеха)</b> — нужен <b>Glock</b> (20 000 в /shop). При успехе: <b>+5% авторитета</b> и <b>+3% напасов</b>.\n"
+                    "• 🐀 <b>Сдать кентов</b> — дадут <b>+2% напасов</b>, но заберут <b>80% авторитета</b>."
+                )
+                await callback.message.edit_text(police_text, reply_markup=kb, parse_mode="HTML")
+                if wait_sec == 0:
+                    await callback.answer("🚨 ОБЛАВА! Тебя приняла полиция!", show_alert=True)
+                return
+
             roll = random.random()
             gear_tag = " 🔦" if "flashlight" in items else (" 🌬" if "bulik" in items else "")
             car_tag = " (моментально на Бумере 🖤)" if wait_sec == 0 else ""
@@ -2606,7 +2798,7 @@ async def shop_callback_handler(callback: types.CallbackQuery):
                 await save_memory_to_storage()
                 banner = (
                     f"❌ <b>Брат, невезуха... У тебя ненаход{car_tag}!</b> "
-                    "Менты прижали или тема сорвалась, 60 напасов улетели в трубу."
+                    "Закладку уже сняли или тема сорвалась, 60 напасов улетели в трубу."
                 )
                 text, kb = render_shop_view(user, banner=banner)
                 await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
@@ -4084,9 +4276,9 @@ async def setup_bot_commands():
     commands = [
         BotCommand(command="help", description="Список всех команд и инструкция"),
         BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
-        BotCommand(command="shop", description="Магазин, казино, кебабная, тачки и дом"),
+        BotCommand(command="shop", description="Магазин, казино, Glock, кебабная и тачки"),
         BotCommand(command="mykebab", description="Управление своей кебабной и работником"),
-        BotCommand(command="instruction", description="Инструкция по плюшкам из магазина"),
+        BotCommand(command="instruction", description="Инструкция по плюшкам магазина и облавам"),
         BotCommand(command="casino", description="Рулетка казино (Красный/Чёрный/Зелёный)"),
         BotCommand(command="name", description="Изменить свой игровой никнейм"),
         BotCommand(command="rate", description="Топ лучших игроков по авторитету"),
@@ -4134,7 +4326,7 @@ async def main():
     await bot.delete_webhook(drop_pending_updates=True)
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
-    print("Кумар Напасович с кебабными, наймом работников и обновленными дуэлями на связи!")
+    print("Кумар Напасович с Glock, облавами полиции, кебабными и дуэлями на связи!")
     await dp.start_polling(bot)
 
 
