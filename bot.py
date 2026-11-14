@@ -280,6 +280,23 @@ def has_kebab_shop(econ: dict) -> bool:
     return isinstance(biz, dict) and bool(biz.get("owned"))
 
 
+def get_kebab_shop_bonus_pct(biz: dict) -> int:
+    bonus = 0
+    if biz.get("repaired"):
+        bonus += 15
+    if biz.get("ads"):
+        bonus += 30
+    return bonus
+
+
+def get_kebab_shop_hourly_yield(biz: dict) -> tuple[int, int]:
+    bonus_pct = get_kebab_shop_bonus_pct(biz)
+    mult = 1.0 + (bonus_pct / 100.0)
+    gross_napas = int(round(1000 * mult))
+    gross_auth = int(round(100 * mult))
+    return gross_napas, gross_auth
+
+
 def find_employer_for_worker(worker_uid: int) -> tuple[str, dict] | None:
     g = get_global_data()
     for owner_uid, econ in g.get("economy", {}).items():
@@ -315,6 +332,8 @@ def accrue_kebab_shops() -> bool:
             full_hours = int(elapsed // 3600)
             biz["last_tick_ts"] = last_ts + full_hours * 3600
 
+            gross_napas, gross_auth = get_kebab_shop_hourly_yield(biz)
+
             worker_id = biz.get("worker_id")
             w_napas = 0
             w_auth = 0
@@ -332,8 +351,8 @@ def accrue_kebab_shops() -> bool:
                     biz["wage_napas"] = 0
                     biz["wage_auth"] = 0
 
-            owner_napas = max(0, 1000 - w_napas) * full_hours
-            owner_auth = max(0, 100 - w_auth) * full_hours
+            owner_napas = max(0, gross_napas - w_napas) * full_hours
+            owner_auth = max(0, gross_auth - w_auth) * full_hours
             econ["balance"] = int(econ.get("balance", 50)) + owner_napas
             econ["authority"] = int(econ.get("authority", 10)) + owner_auth
             changed = True
@@ -360,7 +379,10 @@ def get_zamut_wait_seconds(items: list) -> int:
 def format_items_list(items: list, econ: dict | None = None) -> str:
     labels = []
     if econ and has_kebab_shop(econ):
-        labels.append("🥙 Своя кебабная")
+        biz = econ["kebab_shop"]
+        bonus = get_kebab_shop_bonus_pct(biz)
+        b_tag = f" (+{bonus}%)" if bonus > 0 else ""
+        labels.append(f"🥙 Своя кебабная{b_tag}")
     if "house" in items:
         labels.append("🏡 Дом на районе")
     if "boomer" in items:
@@ -851,14 +873,21 @@ def format_sender_personal_stats(user_id: int, sender_name: str) -> str:
     biz_str = "нет"
     if has_kebab_shop(econ):
         biz = econ["kebab_shop"]
+        gross_n, gross_a = get_kebab_shop_hourly_yield(biz)
+        bonus_pct = get_kebab_shop_bonus_pct(biz)
+        upg_note = f", бонус +{bonus_pct}%" if bonus_pct > 0 else ""
         w_id = biz.get("worker_id")
         if w_id is not None:
             w_name = resolve_user_display_name(str(w_id))
             w_n = int(biz.get("wage_napas", 0))
             w_a = int(biz.get("wage_auth", 0))
-            biz_str = f"владелец кебабной (работник: {w_name}, зарплата: {w_n} напасов/ч и {w_a} авторитета/ч, чистый доход: {1000 - w_n} напасов/ч и {100 - w_a} авторитета/ч)"
+            biz_str = (
+                f"владелец кебабной (выручка: {gross_n}🚬/{gross_a}🔥 в ч.{upg_note}, "
+                f"работник: {w_name}, зарплата: {w_n}🚬/{w_a}🔥 в ч., "
+                f"чистый доход: {max(0, gross_n - w_n)}🚬/{max(0, gross_a - w_a)}🔥 в ч.)"
+            )
         else:
-            biz_str = "владелец кебабной (1000 напасов/ч и 100 авторитета/ч, работник не нанят)"
+            biz_str = f"владелец кебабной ({gross_n} напасов/ч и {gross_a} авторитета/ч{upg_note}, работник не нанят)"
     else:
         emp = find_employer_for_worker(user_id)
         if emp:
@@ -1124,6 +1153,207 @@ async def kebab_shop_watcher_loop():
             print(f"[Ошибка в kebab_shop_watcher_loop]: {e}")
 
 
+# ==================== ОБЩЕЕ МЕНЮ (/menu), ДОМ, ИНВЕНТАРЬ И БИЗНЕСЫ ====================
+
+def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    econ = get_user_economy(user.id, user.first_name)
+    name = html.escape(get_player_name(user))
+    header = f"{banner}\n\n" if banner else ""
+
+    text = (
+        f"{header}"
+        f"📱 <b>Главное меню района — {name}</b>\n\n"
+        f"🚬 <b>Баланс:</b> <b>{econ['balance']}</b> напасов\n"
+        f"🔥 <b>Авторитет:</b> <b>{econ['authority']}</b> pts\n\n"
+        "👇 <i>Выбирай нужный раздел:</i>"
+    )
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🏡 Дом", callback_data="menu:house"),
+            InlineKeyboardButton(text="💼 Бизнесы", callback_data="menu:businesses"),
+        ],
+        [
+            InlineKeyboardButton(text="🎒 Инвентарь", callback_data="menu:inventory"),
+            InlineKeyboardButton(text="📊 Статистика", callback_data="menu:stats"),
+        ],
+        [
+            InlineKeyboardButton(text="🎰 Казино", callback_data="casino:main"),
+            InlineKeyboardButton(text="ℹ️ Информация", callback_data="menu:info"),
+        ],
+        [
+            InlineKeyboardButton(text="🛒 Магазин (/shop)", callback_data="shop:main"),
+            InlineKeyboardButton(text="🏆 Топ (/rate)", callback_data="rate:main"),
+        ],
+    ])
+    return text, kb
+
+
+def render_house_view(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    econ = get_user_economy(user.id, user.first_name)
+    items = econ.get("items", [])
+    has_house = "house" in items
+    name = html.escape(get_player_name(user))
+    header = f"{banner}\n\n" if banner else ""
+
+    if has_house:
+        cars = []
+        if "boomer" in items:
+            cars.append("🖤 Чёрный Бумер")
+        if "bmw_e39" in items:
+            cars.append("🚘 BMW E39")
+        garage_str = ", ".join(cars) if cars else "пуст (можно припарковать тачку из /shop)"
+
+        text = (
+            f"{header}"
+            f"🏡 <b>Твой Дом на районе — {name}</b>\n\n"
+            "📋 <b>Характеристики недвижимости:</b>\n"
+            "• <b>Статус:</b> Собственный особняк в Белянах ✅\n"
+            "• <b>Бонус к статусу:</b> <b>+5 000 pts</b> к авторитету\n"
+            "• <b>Уровень комфорта:</b> Максимальный пацанский чилл\n"
+            f"• <b>Гараж:</b> {garage_str}\n"
+            "• <b>Охрана:</b> Высокий забор и камеры по периметру\n\n"
+            "<i>Дом закреплён за тобой навсегда и отображается в твоей статистике.</i>"
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
+        ])
+    else:
+        text = (
+            f"{header}"
+            f"🛏 <b>Текущее жильё — {name}</b>\n\n"
+            "📋 <b>Характеристики:</b>\n"
+            "• <b>Статус:</b> Койка в шумном хостеле (Беляны Вроцлавские)\n"
+            "• <b>Бонус авторитета:</b> 0 pts\n"
+            "• <b>Гараж:</b> Нет (тачки стоят под окнами)\n\n"
+            "🏡 <b>Собственный Дом на районе (50 000 напасов):</b>\n"
+            "• Сразу даёт <b>+5 000 к авторитету</b>\n"
+            "• Личный гараж и статус уважаемого пацана в профиле\n\n"
+            f"🚬 <b>Твой баланс:</b> <b>{econ['balance']}</b> напасов"
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🏡 Купить дом (50 000 напасов)", callback_data="menu:buy_house")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
+        ])
+
+    return text, kb
+
+
+def render_inventory_view(user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+    econ = get_user_economy(user.id, user.first_name)
+    items = econ.get("items", [])
+    name = html.escape(get_player_name(user))
+
+    owned_lines = []
+
+    if has_kebab_shop(econ):
+        biz = econ["kebab_shop"]
+        bonus = get_kebab_shop_bonus_pct(biz)
+        upg_parts = []
+        if biz.get("repaired"):
+            upg_parts.append("Ремонт +15%")
+        if biz.get("ads"):
+            upg_parts.append("Реклама +30%")
+        upg_txt = f" ({', '.join(upg_parts)} = +{bonus}%)" if upg_parts else " (без улучшений)"
+        owned_lines.append(f"🥙 <b>Своя кебабная</b>{upg_txt}")
+
+    if "house" in items:
+        owned_lines.append("🏡 <b>Дом на районе</b> (+5 000 к авторитету)")
+
+    if "boomer" in items:
+        owned_lines.append("🖤 <b>Чёрный Бумер</b> (моментальный замут за 0 сек.)")
+
+    if "bmw_e39" in items:
+        owned_lines.append("🚘 <b>BMW E39</b> (ускоренный замут за 5 сек.)")
+
+    if "glock" in items:
+        owned_lines.append("🔫 <b>Пистолет Glock</b> (отстрел от полиции с шансом 60%)")
+
+    if "flashlight" in items:
+        owned_lines.append("🔦 <b>Тактический фонарик</b> (шанс находа на замуте 89%)")
+
+    if "bulik" in items:
+        owned_lines.append("🌬 <b>Булик</b> (шанс находа на замуте 85%)")
+
+    if "bat" in items:
+        owned_lines.append("🏏 <b>Складная бита</b> (+1% к победе в дуэлях — 51%)")
+
+    if owned_lines:
+        body = "\n".join(f"• {line}" for line in owned_lines)
+    else:
+        body = "📭 <i>В инвентаре пока пусто, братан. Загляни в /shop, чтобы прикупить ништяков!</i>"
+
+    text = (
+        f"🎒 <b>Инвентарь и улучшения — {name}</b>\n\n"
+        f"{body}\n\n"
+        f"🌯 <b>Съедено кебабов:</b> <b>{econ['kebabs']}</b> шт."
+    )
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🛒 Закупиться в магазине (/shop)", callback_data="shop:main")],
+        [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
+    ])
+    return text, kb
+
+
+def render_businesses_view(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    econ = get_user_economy(user.id, user.first_name)
+    name = html.escape(get_player_name(user))
+    header = f"{banner}\n\n" if banner else ""
+
+    if has_kebab_shop(econ):
+        biz = econ["kebab_shop"]
+        gross_n, gross_a = get_kebab_shop_hourly_yield(biz)
+        bonus_pct = get_kebab_shop_bonus_pct(biz)
+        w_id = biz.get("worker_id")
+        w_n = int(biz.get("wage_napas", 0)) if w_id is not None else 0
+        w_a = int(biz.get("wage_auth", 0)) if w_id is not None else 0
+
+        net_n = max(0, gross_n - w_n)
+        net_a = max(0, gross_a - w_a)
+        bonus_str = f" (бонус улучшений: <b>+{bonus_pct}%</b>)" if bonus_pct > 0 else ""
+
+        text = (
+            f"{header}"
+            f"💼 <b>Бизнесы — {name}</b>\n\n"
+            f"🥙 <b>Твоя Кебабная</b> ✅{bonus_str}\n"
+            f"• Выручка точки: <b>{gross_n}</b> напасов и <b>{gross_a}</b> авторитета в час\n"
+            f"• Твой чистый доход: <b>+{net_n}</b> напасов и <b>+{net_a}</b> авторитета в час\n\n"
+            "👇 <i>Нажми на кебабную, чтобы сделать ремонт, купить рекламу или нанять работника:</i>"
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🥙 Моя кебабная (управление и апгрейды)", callback_data="kbiz:main")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
+        ])
+    else:
+        emp = find_employer_for_worker(user.id)
+        emp_line = ""
+        if emp:
+            owner_name = html.escape(resolve_user_display_name(emp[0]))
+            emp_line = (
+                f"\n👷 <i>Сейчас ты работаешь по найму в кебабной у <b>{owner_name}</b> "
+                f"(+{emp[1].get('wage_napas', 0)}🚬 / +{emp[1].get('wage_auth', 0)}🔥 в ч.).</i>\n"
+            )
+
+        text = (
+            f"{header}"
+            f"💼 <b>Бизнесы — {name}</b>\n\n"
+            "У тебя пока нет собственного бизнеса.\n"
+            f"{emp_line}\n"
+            "🥙 <b>Своя Кебабная (100 000 напасов):</b>\n"
+            "• Базовый доход: <b>1 000 напасов</b> и <b>100 авторитета</b> в час\n"
+            "• Доступны улучшения: <b>Ремонт (+15%)</b> и <b>Реклама (+30%)</b>\n"
+            "• Возможность нанять любого игрока работником\n\n"
+            f"🚬 <b>Твой баланс:</b> <b>{econ['balance']}</b> напасов"
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🥙 Купить кебабную (100 000 напасов)", callback_data="shop:buy_kebab_shop")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
+        ])
+
+    return text, kb
+
+
 # ==================== UI-КЛАВИАТУРЫ И КАРТОЧКИ ====================
 
 def build_admin_main_kb() -> InlineKeyboardMarkup:
@@ -1161,14 +1391,20 @@ def build_user_info_text(target_user: types.User, chat_id: int, is_self: bool = 
 
     if has_kebab_shop(econ):
         biz = econ["kebab_shop"]
+        gross_n, gross_a = get_kebab_shop_hourly_yield(biz)
+        bonus_pct = get_kebab_shop_bonus_pct(biz)
+        b_tag = f" [+{bonus_pct}%]" if bonus_pct > 0 else ""
         w_id = biz.get("worker_id")
         if w_id is not None:
             w_name = html.escape(resolve_user_display_name(str(w_id)))
             w_n = int(biz.get("wage_napas", 0))
             w_a = int(biz.get("wage_auth", 0))
-            biz_display = f"🥙 <b>Своя кебабная</b> (работник: {w_name}, чистыми: +{1000 - w_n}🚬 / +{100 - w_a}🔥 в ч.)"
+            biz_display = (
+                f"🥙 <b>Своя кебабная{b_tag}</b> (работник: {w_name}, "
+                f"чистыми: +{max(0, gross_n - w_n)}🚬 / +{max(0, gross_a - w_a)}🔥 в ч.)"
+            )
         else:
-            biz_display = "🥙 <b>Своя кебабная</b> (+1000🚬 / +100🔥 в ч., без работника)"
+            biz_display = f"🥙 <b>Своя кебабная{b_tag}</b> (+{gross_n}🚬 / +{gross_a}🔥 в ч., без работника)"
     else:
         emp = find_employer_for_worker(target_user.id)
         if emp:
@@ -1257,7 +1493,10 @@ def render_rate_view(caller_id: int) -> tuple[str, InlineKeyboardMarkup]:
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🔄 Обновить топ", callback_data="rate:main")],
-        [InlineKeyboardButton(text="🛒 Поднять авторитет в /shop", callback_data="shop:main")],
+        [
+            InlineKeyboardButton(text="🛒 Магазин (/shop)", callback_data="shop:main"),
+            InlineKeyboardButton(text="📱 Меню (/menu)", callback_data="menu:main"),
+        ],
     ])
     return "\n".join(lines), kb
 
@@ -1330,7 +1569,7 @@ def render_kebab_view(user: types.User, banner: str = "") -> tuple[str, InlineKe
         "• Zahir Kebab (Bielany / Wrocław)\n"
         "• Bafra Kebab (Bielany Wrocławskie)\n"
         "• Kebab King (Wrocław)\n\n"
-        "🛒 <b>Хочешь открыть свою кебабную, поднять авторитет или купить ништяки? Загляни в /shop!</b>"
+        "🛒 <b>Хочешь открыть свою кебабную, поднять авторитет или купить ништяки? Загляни в /shop или /menu!</b>"
     )
     maps_link = "[https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie](https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie)"
     rows = []
@@ -1364,10 +1603,16 @@ def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKey
     name = html.escape(get_player_name(user))
     header = f"{banner}\n\n" if banner else ""
 
+    kebab_shop_desc = (
+        f"✅ приносит +{get_kebab_shop_hourly_yield(econ['kebab_shop'])[0]}🚬 и +{get_kebab_shop_hourly_yield(econ['kebab_shop'])[1]}🔥/ч"
+        if owns_kebab_shop
+        else "+1 000 напасов и +100 авторитета/ч"
+    )
+
     text = (
         f"{header}"
         f"🛒 <b>Районный Магазин у Кумара — {name}</b>\n"
-        f"🚬 <b>Баланс:</b> <b>{bal}</b> напасов | 📖 <i>О бонусах: /instruction</i>\n\n"
+        f"🚬 <b>Баланс:</b> <b>{bal}</b> напасов | 📖 <i>О бонусах: /information</i>\n\n"
         f"🌯 <b>Кебаб (15)</b> — +1 кебаб, +5 авторитета\n"
         f"🎲 <b>Замут (60)</b> — шанс находа: <b>{zamut_chance}%</b>, ожидание: <b>{wait_label}</b>, риск копов: <b>10%</b>\n"
         f"🎰 <b>Казино</b> — рулетка (Красный / Чёрный / Зелёный x100)\n\n"
@@ -1378,7 +1623,7 @@ def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKey
         f"🚘 <b>BMW E39 (30 000)</b> — {'✅' if has_e39 else 'замут за 5 сек.'}\n"
         f"🖤 <b>Бумер (50 000)</b> — {'✅' if has_boomer else 'моментальный замут (0 сек.)'}\n"
         f"🏡 <b>Дом (50 000)</b> — {'✅' if has_house else '+5 000 к авторитету'}\n"
-        f"🥙 <b>Кебабная (100 000)</b> — {'✅ приносит +1000🚬 и +100🔥/ч' if owns_kebab_shop else '+1 000 напасов и +100 авторитета/ч'}"
+        f"🥙 <b>Кебабная (100 000)</b> — {kebab_shop_desc}"
     )
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -1411,8 +1656,8 @@ def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKey
             ),
         ],
         [
-            InlineKeyboardButton(text="📖 Инструкция", callback_data="shop:instruction"),
-            InlineKeyboardButton(text="🏆 Топ (/rate)", callback_data="rate:main"),
+            InlineKeyboardButton(text="📱 Меню (/menu)", callback_data="menu:main"),
+            InlineKeyboardButton(text="ℹ️ Информация", callback_data="shop:instruction"),
         ],
     ])
     return text, kb
@@ -1422,12 +1667,17 @@ def render_kebab_shop_view(user: types.User, banner: str = "") -> tuple[str, Inl
     econ = get_user_economy(user.id, user.first_name)
     biz = econ.get("kebab_shop")
     if not isinstance(biz, dict) or not biz.get("owned"):
-        return render_shop_view(user, banner="⚠️ У тебя пока нет своей кебабной! Купи её в магазине за 100 000 напасов.")
+        return render_businesses_view(user, banner="⚠️ У тебя пока нет своей кебабной! Купи её за 100 000 напасов.")
 
     now_ts = now_local().timestamp()
     last_ts = float(biz.get("last_tick_ts", now_ts))
     sec_left = max(1, int(3600 - (now_ts - last_ts) % 3600))
     mins_left = max(1, (sec_left + 59) // 60)
+
+    has_repair = bool(biz.get("repaired"))
+    has_ads = bool(biz.get("ads"))
+    bonus_pct = get_kebab_shop_bonus_pct(biz)
+    gross_napas, gross_auth = get_kebab_shop_hourly_yield(biz)
 
     worker_id = biz.get("worker_id")
     w_napas = max(0, min(500, int(biz.get("wage_napas", 0))))
@@ -1439,29 +1689,50 @@ def render_kebab_shop_view(user: types.User, banner: str = "") -> tuple[str, Inl
             f"👷 <b>Наёмный работник:</b> <b>{w_name}</b> (<code>{worker_id}</code>)\n"
             f"💵 <b>Зарплата работника в час:</b> <b>{w_napas}</b> напасов и <b>{w_auth}</b> авторитета\n"
         )
-        owner_napas = 1000 - w_napas
-        owner_auth = 100 - w_auth
+        owner_napas = max(0, gross_napas - w_napas)
+        owner_auth = max(0, gross_auth - w_auth)
     else:
         worker_block = "👷 <b>Наёмный работник:</b> <i>никто не нанят</i>\n"
-        owner_napas = 1000
-        owner_auth = 100
+        owner_napas = gross_napas
+        owner_auth = gross_auth
+
+    upg_status = (
+        f"🔨 Ремонт: {'✅ (+15%)' if has_repair else '❌ (50 000)'} | "
+        f"📢 Реклама: {'✅ (+30%)' if has_ads else '❌ (150 000)'}\n"
+    )
+    bonus_line = f"🚀 <b>Суммарный бонус улучшений:</b> <b>+{bonus_pct}%</b>\n" if bonus_pct > 0 else ""
 
     name = html.escape(get_player_name(user))
     header = f"{banner}\n\n" if banner else ""
 
     text = (
         f"{header}"
-        f"🥙 <b>Моя Кебабная — {name}</b>\n\n"
-        f"📈 <b>Базовая выручка точки:</b> <b>1 000</b> напасов и <b>100</b> авторитета в час\n"
+        f"🥙 <b>Моя Кебабная — {name}</b>\n"
+        f"🚬 <b>Баланс:</b> <b>{econ['balance']}</b> напасов\n\n"
+        f"{upg_status}"
+        f"{bonus_line}"
+        f"📈 <b>Выручка точки:</b> <b>{gross_napas}</b> напасов и <b>{gross_auth}</b> авторитета в час\n"
         f"{worker_block}"
         f"💰 <b>Твой чистый доход в час:</b> <b>+{owner_napas}</b> напасов и <b>+{owner_auth}</b> авторитета\n"
         f"⏳ <b>Следующее начисление через:</b> ~{mins_left} мин.\n\n"
         "<i>Лимиты зарплаты работника: до 500 напасов/ч и до 30 авторитета/ч.</i>"
     )
 
-    rows = [
-        [InlineKeyboardButton(text="👷 Нанять / сменить работника", callback_data="kbiz:hire_menu")],
-    ]
+    rows = []
+    upgrade_buttons = []
+    if not has_repair:
+        upgrade_buttons.append(InlineKeyboardButton(text="🔨 Ремонт (50k) +15%", callback_data="kbiz:buy_repair"))
+    else:
+        upgrade_buttons.append(InlineKeyboardButton(text="✅ Ремонт (+15%)", callback_data="kbiz:buy_repair"))
+
+    if not has_ads:
+        upgrade_buttons.append(InlineKeyboardButton(text="📢 Реклама (150k) +30%", callback_data="kbiz:buy_ads"))
+    else:
+        upgrade_buttons.append(InlineKeyboardButton(text="✅ Реклама (+30%)", callback_data="kbiz:buy_ads"))
+
+    rows.append(upgrade_buttons)
+    rows.append([InlineKeyboardButton(text="👷 Нанять / сменить работника", callback_data="kbiz:hire_menu")])
+
     if worker_id is not None:
         rows.append([
             InlineKeyboardButton(text=f"💰 Зарплата напасами ({w_napas}/500)", callback_data="kbiz:wage_napas"),
@@ -1471,7 +1742,10 @@ def render_kebab_shop_view(user: types.User, banner: str = "") -> tuple[str, Inl
             InlineKeyboardButton(text="🚪 Уволить работника", callback_data="kbiz:fire"),
         ])
     rows.append([InlineKeyboardButton(text="🔄 Обновить", callback_data="kbiz:main")])
-    rows.append([InlineKeyboardButton(text="⬅️ Назад в магазин (/shop)", callback_data="shop:main")])
+    rows.append([
+        InlineKeyboardButton(text="⬅️ К бизнесам", callback_data="menu:businesses"),
+        InlineKeyboardButton(text="📱 Меню (/menu)", callback_data="menu:main"),
+    ])
 
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -1514,7 +1788,8 @@ def render_casino_view(user: types.User, banner: str = "") -> tuple[str, InlineK
             InlineKeyboardButton(text="✏️ Ввести свою ставку", callback_data="casino:ask_bet"),
         ],
         [
-            InlineKeyboardButton(text="⬅️ Назад в магазин (/shop)", callback_data="shop:main"),
+            InlineKeyboardButton(text="📱 В меню (/menu)", callback_data="menu:main"),
+            InlineKeyboardButton(text="🛒 В магазин (/shop)", callback_data="shop:main"),
         ],
     ])
     return text, kb
@@ -1522,7 +1797,13 @@ def render_casino_view(user: types.User, banner: str = "") -> tuple[str, InlineK
 
 def build_instruction_text() -> str:
     return (
-        "📖 <b>Инструкция по плюшкам магазина, казино и боям:</b>\n\n"
+        "ℹ️ <b>Информация о механике бота, плюшках и бизнесе:</b>\n\n"
+        "📱 <b>Главное меню (/menu):</b>\n"
+        "• <b>🏡 Дом</b> — характеристики твоего жилья и покупка особняка.\n"
+        "• <b>💼 Бизнесы</b> — управление кебабной, ремонт, реклама и найм работников.\n"
+        "• <b>🎒 Инвентарь</b> — список всех твоих купленных предметов и улучшений.\n"
+        "• <b>📊 Статистика</b> — полный профиль аккаунта.\n"
+        "• <b>🎰 Казино</b> — рулетка на напасы.\n\n"
         "🛒 <b>Товары и ништяки из /shop (покупаются навсегда):</b>\n"
         "• 🌯 <b>Кебаб (15 напасов)</b> — мгновенно утоляет голод, добавляет <b>+1</b> к счётчику кебабов и <b>+5</b> к авторитету.\n"
         "• 🏏 <b>Складная бита (500 напасов)</b> — повышает твой шанс победы в <code>/duel</code> на <b>+1%</b> (51% против 49%).\n"
@@ -1531,15 +1812,15 @@ def build_instruction_text() -> str:
         "• 🔫 <b>Пистолет Glock (20 000 напасов)</b> — открывает кнопку <b>«Начать стрелять»</b> при облаве полиции на замуте (60% успеха).\n"
         "• 🚘 <b>BMW E39 (30 000 напасов)</b> — сокращает ожидание на замуте с 10 секунд до <b>5 секунд</b>.\n"
         "• 🖤 <b>Бумер (50 000 напасов)</b> — делает замут <b>моментальным (0 сек.)</b>!\n"
-        "• 🏡 <b>Дом (50 000 напасов)</b> — сразу даёт <b>+5 000 к авторитету</b> и отображается в <code>/info</code>.\n"
-        "• 🥙 <b>Кебабная (100 000 напасов)</b> — приносит <b>1 000 напасов</b> и <b>100 авторитета</b> в час! Можно нанять <b>1 любого игрока</b> и выставить ему зарплату в час (максимум до <b>500 напасов</b> и <b>30 авторитета</b> в час). Управление через <code>/mykebab</code> или <code>/shop</code>.\n\n"
+        "• 🏡 <b>Дом (50 000 напасов)</b> — сразу даёт <b>+5 000 к авторитету</b> и отображается в разделе «Дом».\n"
+        "• 🥙 <b>Кебабная (100 000 напасов)</b> — базово приносит <b>1 000 напасов</b> и <b>100 авторитета</b> в час! Внутри раздела «Бизнесы» можно сделать <b>Ремонт за 50 000 (+15% к доходу)</b> и купить <b>Рекламу за 150 000 (+30% к доходу)</b> — оба бонуса суммируются (<b>+45%</b> = 1 450 напасов и 145 авторитета в час). Также можно нанять 1 игрока и выставить ему зарплату (до 500 напасов и 30 авторитета в час).\n\n"
         "🚨 <b>Облава полиции на замуте (шанс 10%):</b>\n"
         "• 🏃‍♂️ <b>Убежать (55% успеха)</b> — при неудаче теряешь <b>5% авторитета</b> и <b>6% напасов</b>.\n"
         "• 🔫 <b>Начать стрелять (60% успеха, нужен Glock)</b> — при успехе получаешь <b>+5% авторитета</b> и <b>+3% напасов</b> на счету; при неудаче — вяжут (-5% авторитета и -6% напасов).\n"
         "• 🐀 <b>Сдать кентов</b> — получаешь <b>+2% напасов</b>, но теряешь <b>80% авторитета</b>.\n\n"
         "⚔️ <b>Дуэли (/duel):</b>\n"
         "• Победитель забирает ставку напасов и <b>5% авторитета</b> проигравшего!\n\n"
-        "🎰 <b>Казино (внутри /shop или /casino):</b>\n"
+        "🎰 <b>Казино (рулетка):</b>\n"
         "• 🔴 <b>Красный (48,65%)</b> и ⚫️ <b>Чёрный (48,65%)</b> — выплата <b>+100%</b> сверху.\n"
         "• 🟢 <b>Зелёный (2,70%)</b> — джекпот <b>x100</b> от ставки!"
     )
@@ -1584,6 +1865,117 @@ def render_alarm_view(user: types.User, chat_id: int, banner: str = "") -> tuple
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+# ==================== КОМАНДЫ /menu И /information ====================
+
+@dp.message(Command("menu"))
+async def cmd_menu(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+    USER_INPUT_STATE.pop(user.id, None)
+    if accrue_kebab_shops():
+        await save_memory_to_storage()
+    text, kb = render_main_menu(user)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.message(Command("information", "instruction"))
+async def cmd_information(message: types.Message):
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="📱 Главное меню (/menu)", callback_data="menu:main"),
+            InlineKeyboardButton(text="🛒 Магазин (/shop)", callback_data="shop:main"),
+        ],
+    ])
+    await message.answer(build_instruction_text(), reply_markup=kb, parse_mode="HTML")
+
+
+@dp.callback_query(F.data.startswith("menu:"))
+async def menu_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    if accrue_kebab_shops():
+        await save_memory_to_storage()
+
+    USER_INPUT_STATE.pop(user.id, None)
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "main":
+        text, kb = render_main_menu(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "house":
+        text, kb = render_house_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "buy_house":
+        econ = get_user_economy(user.id, user.first_name)
+        if "house" in econ.get("items", []):
+            await callback.answer("✅ У тебя уже есть собственный дом!", show_alert=True)
+            return
+
+        cost = 50000
+        if econ["balance"] < cost:
+            await callback.answer(f"❌ Мало напасов! Дом стоит {cost}, а у тебя {econ['balance']}.", show_alert=True)
+            return
+
+        econ["balance"] -= cost
+        econ["items"].append("house")
+        econ["authority"] += 5000
+        await save_memory_to_storage()
+
+        banner = (
+            "🏡 <b>КРАСАВА, БРАТАН! ТЫ КУПИЛ СОБСТВЕННЫЙ ДОМ НА РАЙОНЕ!</b>\n"
+            f"🔥 Авторитет вырос на <b>+5 000 pts</b> (теперь: <b>{econ['authority']}</b>)!"
+        )
+        text, kb = render_house_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer("Дом куплен! +5000 авторитета 🏡", show_alert=True)
+        return
+
+    if action == "businesses":
+        text, kb = render_businesses_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "inventory":
+        text, kb = render_inventory_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "stats":
+        info_text = build_user_info_text(user, callback.message.chat.id, is_self=True)
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Обновить статистику", callback_data="menu:stats")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
+        ])
+        try:
+            await callback.message.edit_text(info_text, reply_markup=kb, parse_mode="HTML")
+        except Exception:
+            pass
+        await callback.answer()
+        return
+
+    if action == "info":
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🛒 Открыть магазин (/shop)", callback_data="shop:main")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
+        ])
+        await callback.message.edit_text(build_instruction_text(), reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+
 # ==================== ОСНОВНЫЕ КОМАНДЫ, НИКНЕЙМ, РЕЙТИНГ И ДУЭЛИ ====================
 
 @dp.message(Command("start"))
@@ -1593,7 +1985,8 @@ async def cmd_start(message: types.Message):
         get_user_economy(message.from_user.id, message.from_user.first_name)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть все команды, /free чтобы забрать ежедневные напасы, /shop для покупок, кебабной и казино, /mykebab чтобы управлять своей кебабной, или /name чтобы поставить свой игровой ник!"
+        "Жми /menu чтобы открыть общее меню (Дом, Бизнесы, Инвентарь, Казино, Статистика, Информация), "
+        "/free чтобы забрать ежедневные напасы, /shop для покупок или /help для списка всех команд!"
     )
 
 
@@ -1601,10 +1994,11 @@ async def cmd_start(message: types.Message):
 async def cmd_help(message: types.Message):
     help_text = (
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
+        "• <b>/menu</b> — общее меню (Дом, Бизнесы, Инвентарь, Статистика, Казино, Информация).\n"
+        "• <b>/information</b> — подробная инфа про все плюшки, апгрейды бизнеса и облавы полиции.\n"
         "• <b>/free</b> — забрать ежедневный бонус (от 1 до 35 напасов).\n"
         "• <b>/shop</b> — магазин (кебаб, замут, казино, Glock, ништяки, тачки, дом, кебабная).\n"
-        "• <b>/mykebab</b> — управление твоей кебабной, найм и зарплата работника.\n"
-        "• <b>/instruction</b> — подробная инфа про все плюшки из магазина и облавы полиции.\n"
+        "• <b>/mykebab</b> — быстрый переход к управлению своей кебабной.\n"
         "• <b>/casino</b> — быстро открыть рулетку казино.\n"
         "• <b>/name</b> <i>ник</i> — установить свой игровой никнейм.\n"
         "• <b>/rate</b> — топ лучших игроков по очкам авторитета.\n"
@@ -1626,15 +2020,6 @@ async def cmd_help(message: types.Message):
         "• <b>/clear</b> — очистить оперативку текущего диалога."
     )
     await message.answer(help_text, parse_mode="HTML")
-
-
-@dp.message(Command("instruction"))
-async def cmd_instruction(message: types.Message):
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🛒 Открыть магазин (/shop)", callback_data="shop:main")],
-        [InlineKeyboardButton(text="🎰 Перейти в казино", callback_data="casino:main")],
-    ])
-    await message.answer(build_instruction_text(), reply_markup=kb, parse_mode="HTML")
 
 
 @dp.message(Command("name"))
@@ -2228,10 +2613,59 @@ async def kebab_shop_callback_handler(callback: types.CallbackQuery):
         return
 
     if not has_kebab_shop(econ):
-        await callback.answer("⚠️ У тебя нет своей кебабной! Купи её в /shop за 100 000 напасов.", show_alert=True)
+        await callback.answer("⚠️ У тебя нет своей кебабной! Купи её за 100 000 напасов.", show_alert=True)
         return
 
     biz = econ["kebab_shop"]
+
+    if action == "buy_repair":
+        if biz.get("repaired"):
+            await callback.answer("✅ Ремонт в твоей кебабной уже сделан (+15% к доходу)!", show_alert=True)
+            return
+
+        cost = 50000
+        if econ["balance"] < cost:
+            await callback.answer(f"❌ Мало напасов! Ремонт стоит {cost}, а у тебя {econ['balance']}.", show_alert=True)
+            return
+
+        econ["balance"] -= cost
+        biz["repaired"] = True
+        await save_memory_to_storage()
+
+        gross_n, gross_a = get_kebab_shop_hourly_yield(biz)
+        banner = (
+            "🔨 <b>СВЕЖИЙ РЕМОНТ В КЕБАБНОЙ ЗАВЕРШЁН!</b>\n"
+            f"📈 Доход точки вырос на <b>+15%</b> (теперь: <b>{gross_n}</b> напасов и <b>{gross_a}</b> авторитета в час)!"
+        )
+        text, kb = render_kebab_shop_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer("Ремонт сделан! +15% к доходу 🔨", show_alert=True)
+        return
+
+    if action == "buy_ads":
+        if biz.get("ads"):
+            await callback.answer("✅ Реклама для твоей кебабной уже запущена (+30% к доходу)!", show_alert=True)
+            return
+
+        cost = 150000
+        if econ["balance"] < cost:
+            await callback.answer(f"❌ Мало напасов! Реклама стоит {cost}, а у тебя {econ['balance']}.", show_alert=True)
+            return
+
+        econ["balance"] -= cost
+        biz["ads"] = True
+        await save_memory_to_storage()
+
+        gross_n, gross_a = get_kebab_shop_hourly_yield(biz)
+        bonus_pct = get_kebab_shop_bonus_pct(biz)
+        banner = (
+            "📢 <b>МОЩНАЯ РЕКЛАМА ПО ВСЕМУ РАЙОНУ ЗАПУЩЕНА!</b>\n"
+            f"🚀 Доход точки вырос на <b>+30%</b> (общий бонус: <b>+{bonus_pct}%</b> — <b>{gross_n}</b> напасов и <b>{gross_a}</b> авторитета в час)!"
+        )
+        text, kb = render_kebab_shop_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer("Реклама запущена! +30% к доходу 📢", show_alert=True)
+        return
 
     if action == "hire_menu":
         USER_INPUT_STATE[user.id] = {"action": "kbiz_hire_target", "chat_id": callback.message.chat.id}
@@ -2674,7 +3108,7 @@ async def shop_callback_handler(callback: types.CallbackQuery):
 
         banner = (
             "🏡 <b>КРАСАВА, БРАТАН! ТЫ КУПИЛ СОБСТВЕННЫЙ ДОМ НА РАЙОНЕ!</b>\n"
-            "🔥 Авторитет вырос на <b>+5 000 pts</b> (теперь: <b>" + str(econ["authority"]) + "</b>), и хата записана в твой профиль <code>/info</code>!"
+            "🔥 Авторитет вырос на <b>+5 000 pts</b> (теперь: <b>" + str(econ["authority"]) + "</b>), и хата записана в раздел <b>«🏡 Дом»</b>!"
         )
         text, kb = render_shop_view(user, banner=banner)
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
@@ -2698,12 +3132,15 @@ async def shop_callback_handler(callback: types.CallbackQuery):
             "worker_id": None,
             "wage_napas": 0,
             "wage_auth": 0,
+            "repaired": False,
+            "ads": False,
         }
         await save_memory_to_storage()
 
         banner = (
             "🥙 <b>ПОЗДРАВЛЯЮ, БИЗНЕСМЕН! ТЫ ОТКРЫЛ СВОЮ КЕБАБНУЮ!</b>\n"
-            "Теперь точка приносит <b>1 000 напасов</b> и <b>100 авторитета</b> в час. Можешь нанять работника и настроить ему зарплату!"
+            "Теперь точка приносит <b>1 000 напасов</b> и <b>100 авторитета</b> в час. "
+            "Можешь сделать ремонт (+15%), запустить рекламу (+30%) или нанять работника!"
         )
         text, kb = render_kebab_shop_view(user, banner=banner)
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
@@ -2919,7 +3356,10 @@ async def cmd_info(message: types.Message):
     if accrue_kebab_shops():
         await save_memory_to_storage()
     info_text = build_user_info_text(user, message.chat.id, is_self=True)
-    await message.answer(info_text, parse_mode="HTML")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📱 Открыть общее меню (/menu)", callback_data="menu:main")],
+    ])
+    await message.answer(info_text, reply_markup=kb, parse_mode="HTML")
 
 
 @dp.message(Command("findi"))
@@ -4274,11 +4714,12 @@ async def chat_handler(message: types.Message):
 
 async def setup_bot_commands():
     commands = [
-        BotCommand(command="help", description="Список всех команд и инструкция"),
+        BotCommand(command="menu", description="Общее меню (Дом, Бизнесы, Инвентарь, Казино)"),
+        BotCommand(command="information", description="Подробная инфа о механике, бизнесе и плюшках"),
+        BotCommand(command="help", description="Список всех команд"),
         BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
         BotCommand(command="shop", description="Магазин, казино, Glock, кебабная и тачки"),
-        BotCommand(command="mykebab", description="Управление своей кебабной и работником"),
-        BotCommand(command="instruction", description="Инструкция по плюшкам магазина и облавам"),
+        BotCommand(command="mykebab", description="Управление своей кебабной и улучшениями"),
         BotCommand(command="casino", description="Рулетка казино (Красный/Чёрный/Зелёный)"),
         BotCommand(command="name", description="Изменить свой игровой никнейм"),
         BotCommand(command="rate", description="Топ лучших игроков по авторитету"),
@@ -4326,7 +4767,7 @@ async def main():
     await bot.delete_webhook(drop_pending_updates=True)
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
-    print("Кумар Напасович с Glock, облавами полиции, кебабными и дуэлями на связи!")
+    print("Кумар Напасович с /menu, апгрейдами кебабной, Glock и облавами на связи!")
     await dp.start_polling(bot)
 
 
