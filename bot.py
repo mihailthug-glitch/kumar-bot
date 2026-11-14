@@ -153,6 +153,7 @@ LONG_TERM_MEMORY = {}
 
 USER_INPUT_STATE = {}
 GEN_CACHE: dict[str, str] = {}
+ACTIVE_DUELS: dict[str, dict] = {}
 
 
 def now_local() -> datetime:
@@ -890,7 +891,7 @@ async def alarm_watcher_loop():
             print(f"[Ошибка в alarm_watcher_loop]: {e}")
 
 
-# ==================== UI-КЛАВИАТУРЫ ====================
+# ==================== UI-КЛАВИАТУРЫ И КАРТОЧКИ ====================
 
 def build_admin_main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -898,8 +899,47 @@ def build_admin_main_kb() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="💬 Чаты и переписки", callback_data="adm:chats")],
         [InlineKeyboardButton(text="💾 Бэкапы и откат (3 версии)", callback_data="adm:backups")],
         [InlineKeyboardButton(text="📡 Проверить пинг", callback_data="adm:ping")],
+        [
+            InlineKeyboardButton(text="🔄 Рестарт бота", callback_data="adm:restart_ask"),
+            InlineKeyboardButton(text="🗑 Стереть память чата", callback_data="adm:wipe_ask"),
+        ],
         [InlineKeyboardButton(text="❌ Закрыть панель", callback_data="adm:close")],
     ])
+
+
+def build_user_info_text(target_user: types.User, chat_id: int, is_self: bool = True) -> str:
+    status_label = "👑 Администратор" if is_admin(target_user.id) else "👤 Пользователь"
+    full_name = html.escape(" ".join(filter(None, [target_user.first_name, target_user.last_name])).strip() or "Без имени")
+    username_str = f"@{html.escape(target_user.username)}" if target_user.username else "нет"
+
+    mem = get_chat_mem(chat_id)
+    user_dossier = mem["users"].get(str(target_user.id))
+    dossier_facts = html.escape("; ".join(user_dossier.get("facts", []))) if user_dossier else "пока присматриваюсь"
+
+    prefix = f"] {target_user.first_name}:"
+    msg_count = sum(1 for line in mem["msg_log"] if prefix in line)
+
+    econ = get_user_economy(target_user.id)
+    sal = get_user_salary(target_user.id)
+    total_sal = round(float(sal["hours"]) * float(sal["rate"]), 2)
+    urlops = sal.get("urlops", [])
+
+    header = "🪪 <b>Статистика твоего аккаунта:</b>" if is_self else f"🔍 <b>Досье и статистика игрока {full_name}:</b>"
+
+    return (
+        f"{header}\n\n"
+        f"• <b>Имя:</b> {full_name}\n"
+        f"• <b>Юзернейм:</b> {username_str}\n"
+        f"• <b>Telegram ID:</b> <code>{target_user.id}</code>\n"
+        f"• <b>Статус аккаунта:</b> <b>{status_label}</b>\n\n"
+        f"🚬 <b>Напасы:</b> <b>{econ['balance']}</b> шт.\n"
+        f"🔥 <b>Авторитет:</b> <b>{econ['authority']}</b> pts\n"
+        f"🌯 <b>Съедено кебабов:</b> <b>{econ['kebabs']}</b> шт.\n\n"
+        f"💬 <b>Активность в чате:</b> ~{msg_count} сообщ. в логе\n"
+        f"🧠 <b>Досье у Кумара:</b> {dossier_facts}\n"
+        f"💸 <b>Учёт смен (/salary):</b> {fmt_num(float(sal['hours']))} ч. × {fmt_num(float(sal['rate']))} zł = <b>{fmt_num(total_sal)} zł</b>\n"
+        f"🏖 <b>Взято урлопов:</b> <b>{len(urlops)}</b>"
+    )
 
 
 def render_salary_view(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
@@ -1043,14 +1083,14 @@ def render_alarm_view(user: types.User, chat_id: int, banner: str = "") -> tuple
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-# ==================== ОВЕРДФРАФ И ОСНОВНЫЕ КОМАНДЫ ====================
+# ==================== ОСНОВНЫЕ КОМАНДЫ И ДУЭЛИ ====================
 
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     update_chat_meta(message)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть все команды, /free чтобы забрать ежедневные напасы, /shop для покупок или /kebab для трекера!"
+        "Жми /help чтобы глянуть все команды, /free чтобы забрать ежедневные напасы, /shop для покупок или /duel чтобы вызвать пацана на баттл!"
     )
 
 
@@ -1060,22 +1100,22 @@ async def cmd_help(message: types.Message):
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/free</b> — забрать ежедневный бонус (от 1 до 35 напасов).\n"
         "• <b>/shop</b> — районный магазин (купить кебаб за 15 или пойти на замут за 60).\n"
-        "• <b>/pay [кол-во]</b> — передать напасы пацану (ответом на его сообщение).\n"
-        "• <b>/givenapas [кол-во]</b> — админская выдача напасов пацану (ответом на сообщение).\n"
+        "• <b>/duel [ставка]</b> — вызвать пацана на дуэль 50/50 (ответом на сообщение).\n"
+        "• <b>/pay [кол-во]</b> — передать напасы пацану (ответом на сообщение).\n"
+        "• <b>/givenapas [кол-во]</b> — админская выдача напасов пацану (ответом).\n"
         "• <b>/kebab</b> — кебаб-трекер и твоя статистика.\n"
-        "• <b>/info</b> — баланс напасов, авторитет, кебабы и статус.\n"
+        "• <b>/info</b> — твой баланс напасов, авторитет и кебабы.\n"
+        "• <b>/findi</b> — посмотреть статистику пацана (ответом на его сообщение).\n"
         "• <b>/gen</b> <i>ситуация</i> — генератор железных отмазок.\n"
         "• <b>/alarm</b> — поставить напоминание на точную дату и время.\n"
         "• <b>/salary</b> — учёт часов, ставки, зарплаты и урлопов.\n"
-        "• <b>/admin</b> — админ-панель управления и бэкапы.\n"
+        "• <b>/admin</b> — админ-панель (бэкапы, рестарт, очистка базы, выдача напасов).\n"
         "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash.\n"
         "• <b>/memory</b> — досье: кого Кумар запомнил и изученный сленг.\n"
         "• <b>/find</b> <i>слово</i> — поиск по вечному архиву переписки.\n"
         "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара.\n"
         "• <b>/debug</b> — диагностика моделей и ошибок.\n"
-        "• <b>/restart</b> — сохранить базу и перезапустить бота за 5 секунд.\n"
-        "• <b>/clear</b> — очистить оперативку текущего диалога.\n"
-        "• <b>/wipe_memory</b> — полностью стереть память этого чата с нуля."
+        "• <b>/clear</b> — очистить оперативку текущего диалога."
     )
     await message.answer(help_text, parse_mode="HTML")
 
@@ -1089,14 +1129,15 @@ async def cmd_free(message: types.Message):
 
     econ = get_user_economy(user.id)
     now_ts = now_local().timestamp()
-    cooldown = 24 * 3600  # 24 часа
+    cooldown = 24 * 3600
 
     if now_ts - econ["last_free_ts"] < cooldown:
         left_sec = int(cooldown - (now_ts - econ["last_free_ts"]))
         hours, rem = divmod(left_sec, 3600)
         mins = rem // 60
         await message.reply(
-            f"⏳ Братан, ты уже получал халявные напасы сегодня! Следующий подгон будет через <b>{hours} ч. {mins} мин.</b>"
+            f"⏳ Братан, ты уже получал халявные напасы сегодня! Следующий подгон будет через <b>{hours} ч. {mins} мин.</b>",
+            parse_mode="HTML",
         )
         return
 
@@ -1108,7 +1149,8 @@ async def cmd_free(message: types.Message):
     await message.reply(
         f"🎁 <b>Красава, братан!</b> Кумар выделил тебе ежедневный подгон.\n"
         f"➕ На твой счёт зачислено: <b>{reward} напасов</b>!\n"
-        f"💰 Текущий баланс: <b>{econ['balance']} напасов</b>."
+        f"💰 Текущий баланс: <b>{econ['balance']} напасов</b>.",
+        parse_mode="HTML",
     )
 
 
@@ -1120,7 +1162,10 @@ async def cmd_pay(message: types.Message, command: CommandObject):
     update_chat_meta(message)
 
     if not message.reply_to_message or not message.reply_to_message.from_user:
-        await message.reply("⚠️ Чтобы передать напасы, ответь командой <code>/pay 50</code> на сообщение того пацана, кому хочешь скинуть!")
+        await message.reply(
+            "⚠️ Чтобы передать напасы, ответь командой <code>/pay 50</code> на сообщение того пацана, кому хочешь скинуть!",
+            parse_mode="HTML",
+        )
         return
 
     target_user = message.reply_to_message.from_user
@@ -1140,7 +1185,10 @@ async def cmd_pay(message: types.Message, command: CommandObject):
 
     sender_econ = get_user_economy(user.id)
     if sender_econ["balance"] < amount:
-        await message.reply(f"❌ Не хватает напасов, братан! У тебя на балансе только <b>{sender_econ['balance']}</b> шт.", parse_mode="HTML")
+        await message.reply(
+            f"❌ Не хватает напасов, братан! У тебя на балансе только <b>{sender_econ['balance']}</b> шт.",
+            parse_mode="HTML",
+        )
         return
 
     target_econ = get_user_economy(target_user.id)
@@ -1154,8 +1202,184 @@ async def cmd_pay(message: types.Message, command: CommandObject):
     await message.reply(
         f"🤝 <b>Перевод успешно выполнен!</b>\n"
         f"👤 <b>{sender_name}</b> скинул <b>{amount} напасов</b> для <b>{target_name}</b>.\n"
-        f"💰 Твой баланс: {sender_econ['balance']} напасов."
+        f"💰 Твой баланс: <b>{sender_econ['balance']} напасов</b>.",
+        parse_mode="HTML",
     )
+
+
+@dp.message(Command("duel"))
+async def cmd_duel(message: types.Message, command: CommandObject):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    if not message.reply_to_message or not message.reply_to_message.from_user:
+        await message.reply(
+            "⚔️ Чтобы вызвать пацана на дуэль, ответь на его сообщение командой <code>/duel 50</code>!",
+            parse_mode="HTML",
+        )
+        return
+
+    target_user = message.reply_to_message.from_user
+    if target_user.id == user.id:
+        await message.reply("⚠️ Сам с собой на дуэли стреляться собрался? Выбери соперника в чате!")
+        return
+
+    if target_user.is_bot:
+        await message.reply("⚠️ С ботами дуэли не крутим, вызывай живого пацана!")
+        return
+
+    args = (command.args or "").strip()
+    if not args.isdigit():
+        await message.reply("⚠️ Укажи ставку числом, например: <code>/duel 50</code>", parse_mode="HTML")
+        return
+
+    bet = int(args)
+    if bet <= 0:
+        await message.reply("⚠️ Ставка должна быть больше нуля.")
+        return
+
+    challenger_econ = get_user_economy(user.id)
+    target_econ = get_user_economy(target_user.id)
+
+    if challenger_econ["balance"] < bet:
+        await message.reply(
+            f"❌ У тебя самого не хватает напасов на такую ставку! На балансе: <b>{challenger_econ['balance']}</b> шт.",
+            parse_mode="HTML",
+        )
+        return
+
+    if target_econ["balance"] < bet:
+        target_name_safe = html.escape(target_user.first_name or "Соперник")
+        await message.reply(
+            f"❌ У <b>{target_name_safe}</b> не хватает напасов для такой ставки (у него всего <b>{target_econ['balance']}</b> шт.).",
+            parse_mode="HTML",
+        )
+        return
+
+    duel_id = uuid.uuid4().hex[:8]
+    challenger_name = html.escape(user.first_name or "Пацан")
+    target_name = html.escape(target_user.first_name or "Соперник")
+
+    ACTIVE_DUELS[duel_id] = {
+        "challenger_id": user.id,
+        "challenger_name": challenger_name,
+        "target_id": target_user.id,
+        "target_name": target_name,
+        "bet": bet,
+        "chat_id": message.chat.id,
+        "created_ts": time.time(),
+    }
+
+    if len(ACTIVE_DUELS) > 150:
+        oldest_key = next(iter(ACTIVE_DUELS))
+        ACTIVE_DUELS.pop(oldest_key, None)
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text=f"⚔️ Принять дуэль ({bet} напасов)", callback_data=f"duel:accept:{duel_id}"),
+            InlineKeyboardButton(text="🏳️ Слиться", callback_data=f"duel:decline:{duel_id}"),
+        ]
+    ])
+
+    await message.reply(
+        f"⚔️ <b>ВЫЗОВ НА РАЙОННУЮ ДУЭЛЬ!</b>\n\n"
+        f"👤 <b>{challenger_name}</b> кидает вызов <b>{target_name}</b>!\n"
+        f"💰 <b>Ставка:</b> <b>{bet} напасов</b> (шанс 50 на 50)\n"
+        f"🏆 Победитель забирает <b>+{bet} напасов</b>, а проигравший теряет ставку и <b>5% авторитета</b>.\n\n"
+        f"👉 <b>{target_name}</b>, принимаешь вызов?",
+        reply_markup=kb,
+        parse_mode="HTML",
+    )
+
+
+@dp.callback_query(F.data.startswith("duel:"))
+async def duel_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    if len(parts) < 3:
+        return
+
+    action = parts[1]
+    duel_id = parts[2]
+    duel = ACTIVE_DUELS.get(duel_id)
+
+    if not duel:
+        await callback.answer("Эта дуэль уже завершена или устарела.", show_alert=True)
+        return
+
+    c_id = duel["challenger_id"]
+    t_id = duel["target_id"]
+    c_name = duel["challenger_name"]
+    t_name = duel["target_name"]
+    bet = duel["bet"]
+
+    if action == "decline":
+        if user.id not in (c_id, t_id):
+            await callback.answer("⛔ Это не твоя дуэль, не лезь!", show_alert=True)
+            return
+
+        ACTIVE_DUELS.pop(duel_id, None)
+        if user.id == t_id:
+            msg = f"🏳️ <b>{t_name}</b> дал заднюю и слился с дуэли против <b>{c_name}</b> (ставка {bet} напасов)."
+        else:
+            msg = f"❌ <b>{c_name}</b> передумал и отозвал вызов на дуэль."
+
+        await callback.message.edit_text(msg, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "accept":
+        if user.id != t_id:
+            await callback.answer("⛔ Принять дуэль может только тот, кому бросили вызов!", show_alert=True)
+            return
+
+        c_econ = get_user_economy(c_id)
+        t_econ = get_user_economy(t_id)
+
+        if c_econ["balance"] < bet or t_econ["balance"] < bet:
+            ACTIVE_DUELS.pop(duel_id, None)
+            await callback.message.edit_text(
+                f"❌ <b>Дуэль отменена!</b> У кого-то из пацанов уже не хватает <b>{bet} напасов</b> на балансе.",
+                parse_mode="HTML",
+            )
+            await callback.answer("Недостаточно напасов!", show_alert=True)
+            return
+
+        ACTIVE_DUELS.pop(duel_id, None)
+
+        challenger_wins = random.random() < 0.5
+        if challenger_wins:
+            w_name, w_econ = c_name, c_econ
+            l_name, l_econ = t_name, t_econ
+        else:
+            w_name, w_econ = t_name, t_econ
+            l_name, l_econ = c_name, c_econ
+
+        w_econ["balance"] += bet
+        l_econ["balance"] -= bet
+
+        old_auth = int(l_econ.get("authority", 0))
+        lost_auth = max(1, int(round(old_auth * 0.05))) if old_auth > 0 else 0
+        l_econ["authority"] = max(0, old_auth - lost_auth)
+
+        await save_memory_to_storage()
+
+        result_text = (
+            f"🔥 <b>ИТОГИ ДУЭЛИ ({c_name} vs {t_name})</b>\n\n"
+            f"🏆 <b>Победитель:</b> <b>{w_name}</b>!\n"
+            f"➕ Выигрыш: <b>+{bet} напасов</b> (теперь на балансе: <b>{w_econ['balance']}</b> шт.)\n\n"
+            f"💀 <b>Проигравший:</b> <b>{l_name}</b>\n"
+            f"➖ Потеряно: <b>-{bet} напасов</b> (осталось: <b>{l_econ['balance']}</b> шт.)\n"
+            f"📉 Потеря авторитета (5%): <b>-{lost_auth} pts</b> (осталось: <b>{l_econ['authority']} pts</b>)"
+        )
+        await callback.message.edit_text(result_text, parse_mode="HTML")
+        await callback.answer(f"Победил {w_name}!")
+        return
 
 
 @dp.message(Command("givenapas"))
@@ -1167,7 +1391,10 @@ async def cmd_givenapas(message: types.Message, command: CommandObject):
     update_chat_meta(message)
 
     if not message.reply_to_message or not message.reply_to_message.from_user:
-        await message.reply("⚠️ Чтобы выдать напасы админкой, ответь командой <code>/givenapas 100</code> на сообщение нужного пацана!")
+        await message.reply(
+            "⚠️ Чтобы выдать напасы админкой, ответь командой <code>/givenapas 100</code> на сообщение нужного пацана!",
+            parse_mode="HTML",
+        )
         return
 
     target_user = message.reply_to_message.from_user
@@ -1188,7 +1415,8 @@ async def cmd_givenapas(message: types.Message, command: CommandObject):
     await message.reply(
         f"👑 <b>Админ-подгон от {admin_name}!</b>\n"
         f"👤 Игроку <b>{target_name}</b> начислено: <b>{sign}{amount} напасов</b>.\n"
-        f"💰 Новый баланс пацана: <b>{target_econ['balance']} напасов</b>."
+        f"💰 Новый баланс пацана: <b>{target_econ['balance']} напасов</b>.",
+        parse_mode="HTML",
     )
 
 
@@ -1243,7 +1471,6 @@ async def shop_callback_handler(callback: types.CallbackQuery):
             return
 
         econ["balance"] -= cost
-        # 25% шанс ненахода, 75% шанс профита
         roll = random.random()
         if roll < 0.25:
             await save_memory_to_storage()
@@ -1350,38 +1577,27 @@ async def cmd_info(message: types.Message):
     if not user:
         return
     update_chat_meta(message)
-
-    status_label = "👑 Администратор" if is_admin(user.id) else "👤 Пользователь"
-    full_name = html.escape(" ".join(filter(None, [user.first_name, user.last_name])).strip() or "Без имени")
-    username_str = f"@{html.escape(user.username)}" if user.username else "нет"
-
-    mem = get_chat_mem(message.chat.id)
-    user_dossier = mem["users"].get(str(user.id))
-    dossier_facts = html.escape("; ".join(user_dossier.get("facts", []))) if user_dossier else "пока присматриваюсь"
-
-    prefix = f"] {user.first_name}:"
-    msg_count = sum(1 for line in mem["msg_log"] if prefix in line)
-
-    econ = get_user_economy(user.id)
-    sal = get_user_salary(user.id)
-    total_sal = round(float(sal["hours"]) * float(sal["rate"]), 2)
-    urlops = sal.get("urlops", [])
-
-    info_text = (
-        "🪪 <b>Статистика твоего аккаунта:</b>\n\n"
-        f"• <b>Имя:</b> {full_name}\n"
-        f"• <b>Юзернейм:</b> {username_str}\n"
-        f"• <b>Telegram ID:</b> <code>{user.id}</code>\n"
-        f"• <b>Статус аккаунта:</b> <b>{status_label}</b>\n\n"
-        f"🚬 <b>Напасы:</b> <b>{econ['balance']}</b> шт.\n"
-        f"🔥 <b>Авторитет:</b> <b>{econ['authority']}</b> pts\n"
-        f"🌯 <b>Съедено кебабов:</b> <b>{econ['kebabs']}</b> шт.\n\n"
-        f"💬 <b>Активность в чате:</b> ~{msg_count} сообщ. в логе\n"
-        f"🧠 <b>Досье у Кумара:</b> {dossier_facts}\n"
-        f"💸 <b>Учёт смен (/salary):</b> {fmt_num(float(sal['hours']))} ч. × {fmt_num(float(sal['rate']))} zł = <b>{fmt_num(total_sal)} zł</b>\n"
-        f"🏖 <b>Взято урлопов:</b> <b>{len(urlops)}</b>"
-    )
+    info_text = build_user_info_text(user, message.chat.id, is_self=True)
     await message.answer(info_text, parse_mode="HTML")
+
+
+@dp.message(Command("findi"))
+async def cmd_findi(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    if not message.reply_to_message or not message.reply_to_message.from_user:
+        await message.reply(
+            "⚠️ Чтобы глянуть статистику пацана, ответь командой <code>/findi</code> на любое его сообщение!",
+            parse_mode="HTML",
+        )
+        return
+
+    target_user = message.reply_to_message.from_user
+    info_text = build_user_info_text(target_user, message.chat.id, is_self=(target_user.id == user.id))
+    await message.reply(info_text, parse_mode="HTML")
 
 
 @dp.message(Command("salary"))
@@ -1404,7 +1620,7 @@ async def cmd_alarm(message: types.Message):
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
-# ==================== АДМИН-ПАНЕЛЬ И БЭКАПЫ (/admin) ====================
+# ==================== АДМИН-ПАНЕЛЬ, БЭКАПЫ, РЕСТАРТ И ОЧИСТКА (/admin) ====================
 
 @dp.message(Command("admin"))
 async def cmd_admin(message: types.Message, command: CommandObject):
@@ -1512,6 +1728,74 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             parse_mode="HTML",
         )
         await callback.answer()
+        return
+
+    if action == "restart_ask":
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Да, перезапустить бота", callback_data="adm:restart_do")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="adm:main")],
+        ])
+        await callback.message.edit_text(
+            "🔄 <b>Перезапуск бота</b>\n\n"
+            "База данных и страховочный бэкап автоматически сохранятся в облако, после чего бот перезапустится за ~5 секунд. Продолжаем?",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "restart_do":
+        await save_memory_to_storage()
+        await create_memory_backup(reason=f"Перед перезапуском из админки ({user.first_name or 'Админ'})")
+        await callback.message.edit_text(
+            "🔄 <b>Сохранил всю память и бэкап в облако, ща перезагружусь!</b> Через 5 секунд снова на связи...",
+            parse_mode="HTML",
+        )
+        await callback.answer("Перезапускаюсь...")
+        await asyncio.sleep(0.5)
+        await bot.session.close()
+        os._exit(1)
+        return
+
+    if action == "wipe_ask":
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⚠️ Да, стереть память этого чата", callback_data="adm:wipe_do")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="adm:main")],
+        ])
+        await callback.message.edit_text(
+            "🗑 <b>Полная очистка памяти текущего чата</b>\n\n"
+            "Будут удалены досье, события, архив и история сообщений <b>этого чата</b> (резервная копия сохранится в бэкапах, а балансы напасов останутся). Подтверждаешь?",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "wipe_do":
+        target_chat_id = callback.message.chat.id
+        await create_memory_backup(reason=f"Перед очисткой чата из админки ({user.first_name or 'Админ'})")
+        chat_history[target_chat_id].clear()
+        recent_bot_replies[target_chat_id].clear()
+        old_meta = get_chat_mem(target_chat_id).get("chat_meta", {})
+        LONG_TERM_MEMORY[str(target_chat_id)] = {
+            "users": {},
+            "events": [],
+            "evolution": [],
+            "archive": [],
+            "recent_msgs": [],
+            "msg_log": [],
+            "chat_meta": old_meta,
+        }
+        await save_memory_to_storage()
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ Назад в админку", callback_data="adm:main")]
+        ])
+        await callback.message.edit_text(
+            "✅ <b>Память этого чата полностью очищена!</b>\n<i>Страховочный бэкап сохранён в разделе «💾 Бэкапы и откат».</i>",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer("Память чата стёрта!")
         return
 
     if action == "give_prompt":
@@ -2122,13 +2406,13 @@ async def cmd_details(message: types.Message):
 
 
 @dp.message(Command("restart"))
-async def cmd_restart(message: types.Message):
-    await save_memory_to_storage()
-    await create_memory_backup(reason="Перед перезапуском (/restart)")
-    await message.answer("Сохранил всю память и бэкап в облако, ща перезагружусь! Через 5 секунд снова на связи...")
-    await asyncio.sleep(0.5)
-    await bot.session.close()
-    os._exit(1)
+async def cmd_restart_blocked(message: types.Message):
+    await message.reply("⛔ Команда перезапуска доступна только администраторам через админ-панель (/admin).")
+
+
+@dp.message(Command("wipe_memory"))
+async def cmd_wipe_memory_blocked(message: types.Message):
+    await message.reply("⛔ Очистка памяти доступна только администраторам через админ-панель (/admin).")
 
 
 @dp.message(Command("debug"))
@@ -2190,25 +2474,6 @@ async def cmd_clear(message: types.Message):
     mem["recent_msgs"] = []
     await save_memory_to_storage()
     await message.answer("Текущий базар обнулил, братан, но досье на пацанов и вечный архив в базе остались!")
-
-
-@dp.message(Command("wipe_memory"))
-async def cmd_wipe_memory(message: types.Message):
-    await create_memory_backup(reason="Перед очисткой (/wipe_memory)")
-    chat_history[message.chat.id].clear()
-    recent_bot_replies[message.chat.id].clear()
-    old_meta = get_chat_mem(message.chat.id).get("chat_meta", {})
-    LONG_TERM_MEMORY[str(message.chat.id)] = {
-        "users": {},
-        "events": [],
-        "evolution": [],
-        "archive": [],
-        "recent_msgs": [],
-        "msg_log": [],
-        "chat_meta": old_meta,
-    }
-    await save_memory_to_storage()
-    await message.answer("Всё, братан, будто самый мощный напас в жизни опустил — стёр базу этого чата (резервную копию на всякий случай сохранил в бэкапы)!")
 
 
 # ==================== ОБРАБОТКА ВВОДА ДЛЯ ВСЕХ МОДУЛЕЙ И ОБЫЧНОГО ЧАТА ====================
@@ -2568,22 +2833,22 @@ async def setup_bot_commands():
         BotCommand(command="help", description="Список всех команд и инструкция"),
         BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
         BotCommand(command="shop", description="Районный магазин (кебаб и замуты)"),
+        BotCommand(command="duel", description="Вызвать пацана на дуэль 50/50 (ответом)"),
         BotCommand(command="pay", description="Передать напасы пацану (ответом)"),
         BotCommand(command="givenapas", description="Выдать напасы админкой (ответом)"),
         BotCommand(command="kebab", description="Кебаб-трекер и статистика"),
         BotCommand(command="info", description="Твой баланс, авторитет и кебабы"),
+        BotCommand(command="findi", description="Статистика пацана (ответом на сообщение)"),
         BotCommand(command="gen", description="Генератор железных оправданий и отмазок"),
         BotCommand(command="alarm", description="Напоминание на точную дату и время"),
         BotCommand(command="salary", description="Отработанные часы, зарплата и урлопы"),
-        BotCommand(command="admin", description="Админ-панель управления и бэкапы"),
+        BotCommand(command="admin", description="Админ-панель (рестарт, память, бэкапы)"),
         BotCommand(command="details", description="Модель, аптайм и размер базы в облаке"),
         BotCommand(command="memory", description="Досье на пацанов и свежие движухи"),
         BotCommand(command="find", description="Найти факт в вечном архиве по слову"),
         BotCommand(command="write", description="Написать сообщение от имени Кумара"),
         BotCommand(command="debug", description="Диагностика моделей и ошибок"),
-        BotCommand(command="restart", description="Сохранить базу и перезапустить бота"),
         BotCommand(command="clear", description="Очистить только текущий диалог"),
-        BotCommand(command="wipe_memory", description="Стереть всю базу с нуля"),
     ]
     try:
         await bot.set_my_commands(commands)
@@ -2611,7 +2876,7 @@ async def main():
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
     asyncio.create_task(alarm_watcher_loop())
-    print("Кумар Напасович с экономикой напасов, магазином и замутами вышел на связь!")
+    print("Кумар Напасович с дуэлями, экономикой напасов и обновлённой админкой вышел на связь!")
     await dp.start_polling(bot)
 
 
