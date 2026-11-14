@@ -54,25 +54,6 @@ CURRENT_VIBES = [
     "На расслабоне, отвечаешь коротко, метко и с пацанским угаром.",
 ]
 
-SAFETY_NONE = [
-    genai_types.SafetySetting(
-        category=genai_types.HarmCategory.HARM_CATEGORY_HARASSMENT,
-        threshold=genai_types.HarmBlockThreshold.BLOCK_NONE,
-    ),
-    genai_types.SafetySetting(
-        category=genai_types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-        threshold=genai_types.HarmBlockThreshold.BLOCK_NONE,
-    ),
-    genai_types.SafetySetting(
-        category=genai_types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-        threshold=genai_types.HarmBlockThreshold.BLOCK_NONE,
-    ),
-    genai_types.SafetySetting(
-        category=genai_types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        threshold=genai_types.HarmBlockThreshold.BLOCK_NONE,
-    ),
-]
-
 SAFETY_RELAXED = [
     genai_types.SafetySetting(
         category=genai_types.HarmCategory.HARM_CATEGORY_HARASSMENT,
@@ -96,26 +77,29 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
-chat_history = defaultdict(lambda: deque(maxlen=16))
+chat_history = defaultdict(lambda: deque(maxlen=14))
 recent_bot_replies = defaultdict(lambda: deque(maxlen=4))
 unsaved_msg_counter = defaultdict(int)
 memory_locks = defaultdict(asyncio.Lock)
 BOT_INFO = None
 
 ACTIVE_MODELS = []
-LAST_ERROR = "Ошибок пока не было"
+MODEL_STATUS = {}
+LAST_WORKING_MODEL = None
 LONG_TERM_MEMORY = {}
 
 
 async def discover_working_models():
-    global ACTIVE_MODELS, LAST_ERROR
+    global ACTIVE_MODELS
     if not GEMINI_API_KEY:
-        LAST_ERROR = "Пустой GEMINI_API_KEY в настройках Render!"
-        print(LAST_ERROR)
+        MODEL_STATUS["key"] = "Пустой GEMINI_API_KEY"
         return
 
     found = []
-    skip_words = ("embedding", "imagen", "veo", "aqa", "tts", "audio", "live", "robotics", "computer-use", "deep-research")
+    skip_words = (
+        "embedding", "imagen", "veo", "aqa", "tts", "audio",
+        "live", "robotics", "computer-use", "deep-research", "image", "omni"
+    )
 
     try:
         pager = await ai_client.aio.models.list()
@@ -127,25 +111,32 @@ async def discover_working_models():
                 if not any(w in name.lower() for w in skip_words):
                     found.append(name)
     except Exception as e:
-        LAST_ERROR = f"Ошибка списка моделей (проверь GEMINI_API_KEY): {e}"
-        print(LAST_ERROR)
+        MODEL_STATUS["list_error"] = str(e)[:150]
 
     def model_priority(m_name: str) -> int:
         low = m_name.lower()
         if "hydrogen" in low:
             return 0
-        if "flash" in low and "lite" not in low:
+        if "3.5-flash" in low and "lite" not in low:
             return 1
-        if "flash" in low:
+        if "2.5-flash" in low and "lite" not in low:
             return 2
-        if "pro" in low:
+        if "lite" in low:
             return 3
-        return 4
+        if "flash" in low:
+            return 4
+        return 5
 
     found.sort(key=model_priority)
 
-    # Добавляем резервные имена на случай, если list() вернул не всё
-    backups = ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-pro"]
+    # Добавляем резервные модели с отдельными бесплатными квотами
+    backups = [
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash-lite",
+    ]
     for b in backups:
         if b not in found:
             found.append(b)
@@ -177,7 +168,7 @@ async def load_memory_from_storage():
                         raw = data.get("result")
                         if raw:
                             LONG_TERM_MEMORY = json.loads(raw)
-                            print("Долгосрочная память Кумара загружена из облака Upstash!")
+                            print("Долгосрочная память Кумара загружена из Upstash!")
                             return
         except Exception as e:
             print(f"[Ошибка загрузки памяти из Upstash]: {e}")
@@ -186,7 +177,6 @@ async def load_memory_from_storage():
         try:
             with open(MEMORY_FILE, "r", encoding="utf-8") as f:
                 LONG_TERM_MEMORY = json.load(f)
-                print("Долгосрочная память Кумара загружена из файла!")
         except Exception as e:
             print(f"[Ошибка чтения файла памяти]: {e}")
 
@@ -196,21 +186,19 @@ async def save_memory_to_storage():
     try:
         with open(MEMORY_FILE, "w", encoding="utf-8") as f:
             f.write(raw_json)
-    except Exception as e:
-        print(f"[Ошибка сохранения файла памяти]: {e}")
+    except Exception:
+        pass
 
     if UPSTASH_URL and UPSTASH_TOKEN:
         try:
             async with aiohttp.ClientSession() as session:
                 headers = {"Authorization": f"Bearer {UPSTASH_TOKEN}"}
-                async with session.post(
+                await session.post(
                     f"{UPSTASH_URL}/set/kumar_memory_v1",
                     headers=headers,
                     data=raw_json.encode("utf-8"),
                     timeout=10,
-                ) as resp:
-                    if resp.status != 200:
-                        print(f"[Upstash вернул статус {resp.status}]")
+                )
         except Exception as e:
             print(f"[Ошибка сохранения памяти в Upstash]: {e}")
 
@@ -241,8 +229,10 @@ def format_memory_for_prompt(chat_id: int) -> str:
 
 
 async def background_learn_and_memorize(chat_id: int):
-    if not ACTIVE_MODELS:
+    model_to_use = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
+    if not model_to_use:
         return
+
     async with memory_locks[chat_id]:
         history = list(chat_history[chat_id])
         if not history:
@@ -257,7 +247,7 @@ async def background_learn_and_memorize(chat_id: int):
 {json.dumps(current_mem, ensure_ascii=False)}
 
 НОВЫЕ СООБЩЕНИЯ В ЧАТЕ:
-{chr(10).join(history[-8:])}
+{chr(10).join(history[-10:])}
 
 ЗАДАЧА:
 1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, факты о них (работа, город, привычки, планы, приколы) и как к ним относится Кумар ("relation"). Максимум 8 фактов на человека, объединяй дубли.
@@ -274,69 +264,82 @@ async def background_learn_and_memorize(chat_id: int):
   "evolution": ["чему научился 1"]
 }}
 """
-        for model_name in ACTIVE_MODELS[:3]:
-            try:
-                response = await asyncio.wait_for(
-                    ai_client.aio.models.generate_content(
-                        model=model_name,
-                        contents=analyzer_prompt,
-                        config=genai_types.GenerateContentConfig(
-                            temperature=0.3,
-                            response_mime_type="application/json",
-                            safety_settings=SAFETY_RELAXED,
-                        ),
+        try:
+            response = await asyncio.wait_for(
+                ai_client.aio.models.generate_content(
+                    model=model_to_use,
+                    contents=analyzer_prompt,
+                    config=genai_types.GenerateContentConfig(
+                        temperature=0.3,
+                        response_mime_type="application/json",
                     ),
-                    timeout=20.0,
-                )
-                raw = (response.text or "").strip()
-                if raw.startswith("```"):
-                    raw = raw.strip("`").replace("json", "", 1).strip()
-                parsed = json.loads(raw)
+                ),
+                timeout=20.0,
+            )
+            raw = (response.text or "").strip()
+            if raw.startswith("```"):
+                raw = raw.strip("`").replace("json", "", 1).strip()
+            parsed = json.loads(raw)
 
-                if isinstance(parsed, dict) and "users" in parsed and "events" in parsed and "evolution" in parsed:
-                    parsed["events"] = parsed["events"][-15:]
-                    parsed["evolution"] = parsed["evolution"][-10:]
-                    LONG_TERM_MEMORY[str(chat_id)] = parsed
-                    await save_memory_to_storage()
-                    print(f"[Память обновлена для чата {chat_id}]")
-                    return
-            except Exception as e:
-                print(f"[Ошибка фонового обучения на {model_name}]: {e}")
-                continue
+            if isinstance(parsed, dict) and "users" in parsed and "events" in parsed and "evolution" in parsed:
+                parsed["events"] = parsed["events"][-15:]
+                parsed["evolution"] = parsed["evolution"][-10:]
+                LONG_TERM_MEMORY[str(chat_id)] = parsed
+                await save_memory_to_storage()
+                print(f"[Память обновлена для чата {chat_id}]")
+        except Exception as e:
+            print(f"[Фоновое обучение пропущено]: {e}")
 
 
 async def generate_kumar_reply(prompt: str) -> str:
-    global LAST_ERROR
+    global LAST_WORKING_MODEL
     if not ACTIVE_MODELS:
         await discover_working_models()
 
-    for model_name in ACTIVE_MODELS:
-        for safety_cfg in (SAFETY_NONE, SAFETY_RELAXED):
+    # Ставим последнюю успешную модель первой в очередь, чтобы не тратить лишние запросы
+    ordered_models = list(ACTIVE_MODELS)
+    if LAST_WORKING_MODEL and LAST_WORKING_MODEL in ordered_models:
+        ordered_models.remove(LAST_WORKING_MODEL)
+        ordered_models.insert(0, LAST_WORKING_MODEL)
+
+    for model_name in ordered_models:
+        for safety_cfg in (SAFETY_RELAXED, None):
             try:
+                config_kwargs = {
+                    "system_instruction": BASE_SYSTEM_PROMPT,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "max_output_tokens": 350,
+                }
+                if safety_cfg is not None:
+                    config_kwargs["safety_settings"] = safety_cfg
+
                 response = await asyncio.wait_for(
                     ai_client.aio.models.generate_content(
                         model=model_name,
                         contents=prompt,
-                        config=genai_types.GenerateContentConfig(
-                            system_instruction=BASE_SYSTEM_PROMPT,
-                            temperature=1.0,
-                            top_p=0.95,
-                            safety_settings=safety_cfg,
-                        ),
+                        config=genai_types.GenerateContentConfig(**config_kwargs),
                     ),
                     timeout=15.0,
                 )
                 text = (response.text or "").strip()
                 if text:
+                    LAST_WORKING_MODEL = model_name
+                    MODEL_STATUS[model_name] = "OK ✅"
                     return text
             except Exception as e:
-                LAST_ERROR = f"[{model_name}]: {e}"
-                print(LAST_ERROR)
-                # Если ошибка не связана с настройками безопасности, нет смысла повторять ту же модель
-                if "safety" not in str(e).lower() and "400" not in str(e):
+                err_str = str(e)
+                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    MODEL_STATUS[model_name] = "429 (исчерпан лимит запросов/квота)"
+                    break  # Смысла повторять эту модель без safety нет — у неё кончилась квота
+                elif "404" in err_str or "NOT_FOUND" in err_str:
+                    MODEL_STATUS[model_name] = "404 (модель недоступна)"
                     break
+                else:
+                    MODEL_STATUS[model_name] = err_str[:120]
+                    # Если ошибка была из-за safety_cfg, второй проход с safety_cfg=None исправит её
 
-    return "Бля, братан, чёт в Белянах связь моросит, ща плотную хапку сделаю и вернусь — черкани ещё раз! (напиши /debug чтобы глянуть причину)"
+    return "Бля, братан, дневной лимит бесплатных запросов в Google API на сегодня выгорел (429)! Либо чутка подожди, либо создай новый ключ в новом проекте AI Studio. Глянь /debug"
 
 
 @dp.message(Command("start"))
@@ -349,15 +352,17 @@ async def cmd_start(message: types.Message):
 
 @dp.message(Command("debug"))
 async def cmd_debug(message: types.Message):
-    key_preview = f"{GEMINI_API_KEY[:6]}...{GEMINI_API_KEY[-4:]}" if len(GEMINI_API_KEY) > 10 else "ПУСТОЙ ИЛИ КРИВОЙ"
-    upstash_status = "Подключён ✅" if (UPSTASH_URL and UPSTASH_TOKEN) else "Не подключён (локальный файл)"
-    models_str = ", ".join(ACTIVE_MODELS) if ACTIVE_MODELS else "НЕТ ДОСТУПНЫХ МОДЕЛЕЙ"
+    key_preview = f"{GEMINI_API_KEY[:6]}...{GEMINI_API_KEY[-4:]}" if len(GEMINI_API_KEY) > 10 else "ПУСТОЙ"
+    upstash_status = "Подключён ✅" if (UPSTASH_URL and UPSTASH_TOKEN) else "Локальный файл"
+    status_lines = [f"• <code>{m}</code>: {st}" for m, st in MODEL_STATUS.items()]
+    statuses_text = "\n".join(status_lines) if status_lines else "Ещё не было запросов"
+
     await message.answer(
         f"🔧 <b>Диагностика Кумара:</b>\n\n"
         f"• <b>Gemini Key:</b> <code>{key_preview}</code>\n"
         f"• <b>Upstash память:</b> {upstash_status}\n"
-        f"• <b>Найденные модели:</b> <code>{models_str}</code>\n"
-        f"• <b>Последняя ошибка:</b>\n<code>{LAST_ERROR[:400]}</code>",
+        f"• <b>Рабочая модель сейчас:</b> <code>{LAST_WORKING_MODEL or 'поиск...'}</code>\n\n"
+        f"📊 <b>Статус моделей:</b>\n{statuses_text}",
         parse_mode="HTML",
     )
 
@@ -423,8 +428,9 @@ async def chat_handler(message: types.Message):
     history = chat_history[message.chat.id]
     history.append(f"{sender_name} [id:{sender_id}]: {text}")
 
+    # Обновляем долгосрочную память раз в 8 сообщений, чтобы экономить квоту API
     unsaved_msg_counter[message.chat.id] += 1
-    if unsaved_msg_counter[message.chat.id] >= 3:
+    if unsaved_msg_counter[message.chat.id] >= 8:
         unsaved_msg_counter[message.chat.id] = 0
         asyncio.create_task(background_learn_and_memorize(message.chat.id))
 
