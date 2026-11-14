@@ -167,7 +167,7 @@ def get_global_data() -> dict:
     g = LONG_TERM_MEMORY["_global"]
     g.setdefault("admins", [])
     g.setdefault("salaries", {})
-    g.setdefault("economy", {})  # {user_id: {"napas_balance": int, "authority": int, "kebabs_count": int, "last_free_ts": float}}
+    g.setdefault("economy", {})
     if not isinstance(g.get("alarms"), list):
         g["alarms"] = []
     return g
@@ -188,7 +188,7 @@ def get_user_economy(user_id: int) -> dict:
     uid = str(user_id)
     if uid not in g["economy"] or not isinstance(g["economy"][uid], dict):
         g["economy"][uid] = {
-            "balance": 50,  # Стартовый подгон напасов новичку
+            "balance": 50,
             "authority": 10,
             "kebabs": 0,
             "last_free_ts": 0.0,
@@ -894,6 +894,7 @@ async def alarm_watcher_loop():
 
 def build_admin_main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🚬 Выдать напасы пацану", callback_data="adm:give_prompt")],
         [InlineKeyboardButton(text="💬 Чаты и переписки", callback_data="adm:chats")],
         [InlineKeyboardButton(text="💾 Бэкапы и откат (3 версии)", callback_data="adm:backups")],
         [InlineKeyboardButton(text="📡 Проверить пинг", callback_data="adm:ping")],
@@ -993,7 +994,7 @@ def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKey
         "1️⃣ 🌯 <b>Купить кебаб</b> (Цена: <b>15 напасов</b>)\n"
         "    └ <i>Дает +1 к кебабам и <b>+5 к авторитету</b>.</i>\n\n"
         "2️⃣ 🎲 <b>Пойти на замут</b> (Цена: <b>60 напасов</b>)\n"
-        "    └ <i>Рисковая тема: 60% шанс поднять от 40 до 100 напасов, и 40% шанс словить «ненаход» и потерять 60 напасов.</i>"
+        "    └ <i>Рисковая тема: 75% шанс поднять от 45 до 120 напасов (если меньше 60 — вам не доложили), и 25% шанс словить «ненаход» и потерять 60 напасов.</i>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🌯 Купить кебаб (15 напасов)", callback_data="shop:buy_kebab")],
@@ -1060,6 +1061,7 @@ async def cmd_help(message: types.Message):
         "• <b>/free</b> — забрать ежедневный бонус (от 1 до 35 напасов).\n"
         "• <b>/shop</b> — районный магазин (купить кебаб за 15 или пойти на замут за 60).\n"
         "• <b>/pay [кол-во]</b> — передать напасы пацану (ответом на его сообщение).\n"
+        "• <b>/givenapas [кол-во]</b> — админская выдача напасов пацану (ответом на сообщение).\n"
         "• <b>/kebab</b> — кебаб-трекер и твоя статистика.\n"
         "• <b>/info</b> — баланс напасов, авторитет, кебабы и статус.\n"
         "• <b>/gen</b> <i>ситуация</i> — генератор железных отмазок.\n"
@@ -1156,6 +1158,40 @@ async def cmd_pay(message: types.Message, command: CommandObject):
     )
 
 
+@dp.message(Command("givenapas"))
+async def cmd_givenapas(message: types.Message, command: CommandObject):
+    user = message.from_user
+    if not user or not is_admin(user.id):
+        await message.reply("⛔ У тебя нет прав администратора для этой команды!")
+        return
+    update_chat_meta(message)
+
+    if not message.reply_to_message or not message.reply_to_message.from_user:
+        await message.reply("⚠️ Чтобы выдать напасы админкой, ответь командой <code>/givenapas 100</code> на сообщение нужного пацана!")
+        return
+
+    target_user = message.reply_to_message.from_user
+    args = (command.args or "").strip()
+    if not args.lstrip("-").isdigit():
+        await message.reply("⚠️ Укажи корректное количество напасов числом, например: <code>/givenapas 150</code>", parse_mode="HTML")
+        return
+
+    amount = int(args)
+    target_econ = get_user_economy(target_user.id)
+    target_econ["balance"] = max(0, target_econ["balance"] + amount)
+    await save_memory_to_storage()
+
+    target_name = html.escape(target_user.first_name or "Братан")
+    admin_name = html.escape(user.first_name or "Админ")
+    sign = "+" if amount >= 0 else ""
+
+    await message.reply(
+        f"👑 <b>Админ-подгон от {admin_name}!</b>\n"
+        f"👤 Игроку <b>{target_name}</b> начислено: <b>{sign}{amount} напасов</b>.\n"
+        f"💰 Новый баланс пацана: <b>{target_econ['balance']} напасов</b>."
+    )
+
+
 @dp.message(Command("shop"))
 async def cmd_shop(message: types.Message):
     user = message.from_user
@@ -1207,20 +1243,25 @@ async def shop_callback_handler(callback: types.CallbackQuery):
             return
 
         econ["balance"] -= cost
-        # 40% шанс ненахода, 60% шанс профита
+        # 25% шанс ненахода, 75% шанс профита
         roll = random.random()
-        if roll < 0.40:
+        if roll < 0.25:
             await save_memory_to_storage()
             banner = "❌ <b>Брат, невезуха... У тебя ненаход!</b> Менты прижали или тема сорвалась, 60 напасов улетели в трубу."
             text, kb = render_shop_view(user, banner=banner)
             await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
             await callback.answer("Ненаход...", show_alert=True)
         else:
-            profit = random.randint(40, 100)
+            profit = random.randint(45, 120)
             econ["balance"] += profit
             econ["authority"] += 10
             await save_memory_to_storage()
-            banner = f"🔥 <b>Замут прошёл успешно!</b> Тема выгорела на ура. Ты поднял <b>+{profit} напасов</b> и +10 к авторитету!"
+
+            if profit < 60:
+                banner = f"⚠️ <b>Замут прошёл, но... вам не доложили!</b> Тема мутная, отсыпали всего <b>+{profit} напасов</b> (+10 к авторитету)."
+            else:
+                banner = f"🔥 <b>Замут прошёл успешно!</b> Тема выгорела на ура. Ты поднял <b>+{profit} напасов</b> и +10 к авторитету!"
+
             text, kb = render_shop_view(user, banner=banner)
             await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
             await callback.answer(f"+{profit} напасов профита!", show_alert=True)
@@ -1468,6 +1509,18 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             f"Авторизован: <b>{html.escape(user.first_name or 'Админ')}</b>\n\n"
             "Выбирай действие:",
             reply_markup=build_admin_main_kb(),
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "give_prompt":
+        USER_INPUT_STATE[user.id] = {"action": "adm_give_prompt_target", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="adm:main")]])
+        await callback.message.edit_text(
+            "🚬 <b>Выдача напасов админкой</b>\n\n"
+            "Перешли любое сообщение нужного пацана сюда ИЛИ напиши его <b>Telegram ID</b> числом:",
+            reply_markup=kb,
             parse_mode="HTML",
         )
         await callback.answer()
@@ -2199,6 +2252,58 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             await message.answer("❌ Неверный пароль от админки.")
         return True
 
+    if action == "adm_give_prompt_target":
+        target_uid = None
+        if message.forward_from:
+            target_uid = message.forward_from.id
+        elif raw.isdigit():
+            target_uid = int(raw)
+
+        if not target_uid:
+            await message.answer("⚠️ Не понял, чё за пацан. Перешли его сообщение ещё раз или введи числовой Telegram ID:")
+            return True
+
+        USER_INPUT_STATE[user.id] = {
+            "action": "adm_give_prompt_amount",
+            "chat_id": message.chat.id,
+            "target_uid": target_uid,
+        }
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="adm:main")]])
+        await message.answer(
+            f"🎯 Цель выбрана (ID: <code>{target_uid}</code>).\n\n"
+            "Теперь отправь число напасов, которое нужно начислить (например: <code>150</code> или <code>-50</code> для списания):",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return True
+
+    if action == "adm_give_prompt_amount":
+        USER_INPUT_STATE.pop(user.id, None)
+        if not raw.lstrip("-").isdigit():
+            await message.answer("⚠️ Введи корректное число напасов (например <code>100</code>):", parse_mode="HTML")
+            return True
+
+        amount = int(raw)
+        target_uid = int(state["target_uid"])
+        target_econ = get_user_economy(target_uid)
+        target_econ["balance"] = max(0, target_econ["balance"] + amount)
+        await save_memory_to_storage()
+
+        sign = "+" if amount >= 0 else ""
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="➕ Выдать ещё", callback_data="adm:give_prompt")],
+            [InlineKeyboardButton(text="🏠 В админ-панель", callback_data="adm:main")],
+        ])
+        await message.answer(
+            f"✅ <b>Напасы успешно выданы!</b>\n"
+            f"👤 ID игрока: <code>{target_uid}</code>\n"
+            f"📊 Начислено: <b>{sign}{amount} напасов</b>\n"
+            f"💰 Новый баланс пацана: <b>{target_econ['balance']} напасов</b>",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return True
+
     if action == "adm_send_dm":
         USER_INPUT_STATE.pop(user.id, None)
         if not is_admin(user.id):
@@ -2464,6 +2569,7 @@ async def setup_bot_commands():
         BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
         BotCommand(command="shop", description="Районный магазин (кебаб и замуты)"),
         BotCommand(command="pay", description="Передать напасы пацану (ответом)"),
+        BotCommand(command="givenapas", description="Выдать напасы админкой (ответом)"),
         BotCommand(command="kebab", description="Кебаб-трекер и статистика"),
         BotCommand(command="info", description="Твой баланс, авторитет и кебабы"),
         BotCommand(command="gen", description="Генератор железных оправданий и отмазок"),
