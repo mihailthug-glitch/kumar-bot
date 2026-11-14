@@ -7,7 +7,7 @@ import random
 import re
 import time
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
@@ -56,8 +56,9 @@ BASE_SYSTEM_PROMPT = """
 - Вспоминай факты из своей биографии редко (примерно в 1 сообщении из 5–6) и только тогда, когда в чате реально зашла речь про работу, бабки, смены, выходные или ментов.
 
 Твоя память и база данных:
-- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, твои новые привычки, а также результаты поиска по архиву старых сообщений, если кто-то спрашивает про прошлое.
-- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — обязательно опирайся на эти факты и отвечай уверенно, как живой друг, который реально всё помнит (без фраз «согласно моей базе данных»).
+- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, личную статистику смен/урлопов собеседника и результаты поиска по архиву старых сообщений.
+- Если собеседник спрашивает, сколько у него урлопов, когда он брал урлоп, сколько часов отработал или какая у него зарплата — ОБЯЗАТЕЛЬНО назови точное количество и даты из блока «ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ».
+- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — опирайся на эти факты и отвечай уверенно, как живой друг (без фраз «согласно моей базе данных»).
 - Обязательно обращайся к людям по именам или кличкам из досье. Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби с юмором, но без злобы.
 
 Правила вывода (СТРОГО):
@@ -118,11 +119,10 @@ MODEL_STATUS = {}
 LAST_WORKING_MODEL = None
 LONG_TERM_MEMORY = {}
 
-# Ожидание ручного ввода от пользователя: { user_id: {"action": str, "chat_id": int, ...} }
 USER_INPUT_STATE = {}
 
 
-# ==================== РАБОТА С ГЛОБАЛЬНЫМИ ДАННЫМИ (АДМИНЫ И ЗАРПЛАТЫ) ====================
+# ==================== РАБОТА С ГЛОБАЛЬНЫМИ ДАННЫМИ (АДМИНЫ, ЗАРПЛАТЫ, УРЛОПЫ) ====================
 
 def get_global_data() -> dict:
     if "_global" not in LONG_TERM_MEMORY or not isinstance(LONG_TERM_MEMORY["_global"], dict):
@@ -147,11 +147,13 @@ def get_user_salary(user_id: int) -> dict:
     g = get_global_data()
     uid = str(user_id)
     if uid not in g["salaries"] or not isinstance(g["salaries"][uid], dict):
-        g["salaries"][uid] = {"hours": 0.0, "rate": 0.0, "payday": None}
+        g["salaries"][uid] = {"hours": 0.0, "rate": 0.0, "payday": None, "urlops": []}
     s = g["salaries"][uid]
     s.setdefault("hours", 0.0)
     s.setdefault("rate", 0.0)
     s.setdefault("payday", None)
+    if not isinstance(s.get("urlops"), list):
+        s["urlops"] = []
     return s
 
 
@@ -420,6 +422,21 @@ def format_memory_for_prompt(chat_id: int) -> str:
     return "\n\n".join(blocks) if blocks else "Пока вы только знакомитесь, присматривайся к пацанам и запоминай детали."
 
 
+def format_sender_personal_stats(user_id: int, sender_name: str) -> str:
+    sal = get_user_salary(user_id)
+    hours = float(sal["hours"])
+    rate = float(sal["rate"])
+    total = round(hours * rate, 2)
+    urlops = sal.get("urlops", [])
+    urlops_str = ", ".join(str(d) for d in urlops) if urlops else "ещё не брал"
+
+    return (
+        f"ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ ({sender_name}, ID {user_id}):\n"
+        f"- Взято урлопов: {len(urlops)} шт. (даты: {urlops_str})\n"
+        f"- Отработано часов: {fmt_num(hours)} ч., ставка: {fmt_num(rate)} zł/ч, к выплате: {fmt_num(total)} zł"
+    )
+
+
 async def background_learn_and_memorize(chat_id: int):
     model_to_use = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
     if not model_to_use:
@@ -509,7 +526,7 @@ async def background_learn_and_memorize(chat_id: int):
             print(f"[Фоновое обучение пропущено]: {e}")
 
 
-async def generate_kumar_reply(prompt: str) -> str:
+async def generate_kumar_reply(prompt: str, fallback_text: str | None = None) -> str:
     global LAST_WORKING_MODEL
     if not ACTIVE_MODELS:
         await discover_working_models()
@@ -556,6 +573,9 @@ async def generate_kumar_reply(prompt: str) -> str:
                 else:
                     MODEL_STATUS[model_name] = err_str[:120]
 
+    if fallback_text:
+        return fallback_text
+
     return "Бля, братан, дневной лимит бесплатных запросов в Google API на сегодня выгорел (429)! Либо чутка подожди, либо создай новый ключ в новом проекте AI Studio. Глянь /debug"
 
 
@@ -569,22 +589,36 @@ def build_admin_main_kb() -> InlineKeyboardMarkup:
     ])
 
 
-def render_salary_view(user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+def render_salary_view(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
     sal = get_user_salary(user.id)
     hours = float(sal["hours"])
     rate = float(sal["rate"])
     total = round(hours * rate, 2)
     payday_str = calc_days_to_payday(sal["payday"])
 
+    urlops = sal.get("urlops", [])
+    urlop_count = len(urlops)
+    urlop_dates_str = ", ".join(html.escape(str(d)) for d in urlops) if urlops else "пока не брал"
+
     name = html.escape(user.first_name or "Братан")
+    header = f"{banner}\n\n" if banner else ""
+
     text = (
+        f"{header}"
         f"💸 <b>Калькулятор зарплаты — {name}:</b>\n\n"
         f"⏱ <b>Отработано часов:</b> {fmt_num(hours)} ч.\n"
         f"💵 <b>Ставка в час:</b> {fmt_num(rate)} zł/ч\n"
         f"💰 <b>Зарплата к выплате:</b> <b>{fmt_num(total)} zł</b>\n"
         f"📅 <b>День зарплаты:</b> {payday_str}\n\n"
-        "<i>Все цифры автоматически сохраняются в облачную базу данных.</i>"
+        f"🏖 <b>Количество урлопов:</b> <b>{urlop_count}</b>\n"
+        f"🗓 <b>Когда брались:</b> {urlop_dates_str}\n\n"
+        "<i>Все цифры и даты сохраняются в облачную базу данных.</i>"
     )
+
+    urlop_row = [InlineKeyboardButton(text="🏖 Взять урлоп", callback_data="sal:take_urlop")]
+    if urlop_count > 0:
+        urlop_row.append(InlineKeyboardButton(text="🗑 Убрать крайний урлоп", callback_data="sal:del_last_urlop"))
+
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="➕ Добавить часы", callback_data="sal:add_menu"),
@@ -596,6 +630,7 @@ def render_salary_view(user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         [
             InlineKeyboardButton(text="📅 Установить день зарплаты", callback_data="sal:set_payday"),
         ],
+        urlop_row,
         [
             InlineKeyboardButton(text="🔄 Обновить", callback_data="sal:main"),
         ],
@@ -610,7 +645,7 @@ async def cmd_start(message: types.Message):
     update_chat_meta(message)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть все команды, /info для статистики аккаунта или /salary для учёта часов!"
+        "Жми /help чтобы глянуть все команды, /info для статистики аккаунта или /salary для учёта часов и урлопов!"
     )
 
 
@@ -619,7 +654,7 @@ async def cmd_help(message: types.Message):
     help_text = (
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/info</b> — твоя статистика аккаунта и статус доступа.\n"
-        "• <b>/salary</b> — учёт отработанных часов, ставки и расчёт зарплаты.\n"
+        "• <b>/salary</b> — учёт часов, ставки, зарплаты и урлопов.\n"
         "• <b>/admin</b> — вход в админ-панель управления (нужен пароль).\n"
         "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash.\n"
         "• <b>/memory</b> — досье: кого Кумар запомнил, события и изученный сленг.\n"
@@ -653,6 +688,7 @@ async def cmd_info(message: types.Message):
 
     sal = get_user_salary(user.id)
     total_sal = round(float(sal["hours"]) * float(sal["rate"]), 2)
+    urlops = sal.get("urlops", [])
 
     info_text = (
         "🪪 <b>Статистика твоего аккаунта:</b>\n\n"
@@ -662,7 +698,8 @@ async def cmd_info(message: types.Message):
         f"• <b>Статус аккаунта:</b> <b>{status_label}</b>\n\n"
         f"💬 <b>Активность в этом чате:</b> ~{msg_count} сообщ. в логе\n"
         f"🧠 <b>Досье у Кумара:</b> {dossier_facts}\n"
-        f"💸 <b>Учёт смен (/salary):</b> {fmt_num(float(sal['hours']))} ч. × {fmt_num(float(sal['rate']))} zł = <b>{fmt_num(total_sal)} zł</b>"
+        f"💸 <b>Учёт смен (/salary):</b> {fmt_num(float(sal['hours']))} ч. × {fmt_num(float(sal['rate']))} zł = <b>{fmt_num(total_sal)} zł</b>\n"
+        f"🏖 <b>Взято урлопов:</b> <b>{len(urlops)}</b>"
     )
     await message.answer(info_text, parse_mode="HTML")
 
@@ -736,7 +773,6 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         await callback.answer("⛔ У тебя нет прав администратора! Введи /admin и пароль.", show_alert=True)
         return
 
-    # Сбрасываем режим ожидания ввода при любом нажатии кнопки админки
     USER_INPUT_STATE.pop(user.id, None)
 
     parts = callback.data.split(":")
@@ -860,7 +896,6 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             [InlineKeyboardButton(text=write_btn_text, callback_data=f"adm:msg:{target_cid}")],
         ]
 
-        # Если открыта группа и в ней есть запомненные участники — даём кнопку выбрать юзера для ЛС
         if ctype != "private" and mem.get("users"):
             kb_rows.append([
                 InlineKeyboardButton(text="👤 Написать участнику в ЛС", callback_data=f"adm:dmlist:{target_cid}")
@@ -912,7 +947,6 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         if isinstance(target_mem, dict) and target_mem.get("chat_meta", {}).get("title"):
             target_label = html.escape(target_mem["chat_meta"]["title"])
         else:
-            # Ищем имя в досье группы, если открывали через список участников
             group_mem = LONG_TERM_MEMORY.get(back_cid)
             u_info = group_mem.get("users", {}).get(target_cid) if isinstance(group_mem, dict) else None
             target_label = html.escape(u_info["name"]) if isinstance(u_info, dict) and u_info.get("name") else f"ID {target_cid}"
@@ -939,7 +973,7 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         return
 
 
-# ==================== CALLBACK-КНОПКИ ДЛЯ ЗАРПЛАТЫ (/salary) ====================
+# ==================== CALLBACK-КНОПКИ ДЛЯ ЗАРПЛАТЫ И УРЛОПОВ (/salary) ====================
 
 @dp.callback_query(F.data.startswith("sal:"))
 async def salary_callback_handler(callback: types.CallbackQuery):
@@ -1093,6 +1127,55 @@ async def salary_callback_handler(callback: types.CallbackQuery):
         text, kb = render_salary_view(user)
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
         await callback.answer(f"День зарплаты ({parts[2]}-е число) сохранён!")
+        return
+
+    if action == "take_urlop":
+        USER_INPUT_STATE[user.id] = {"action": "sal_take_urlop", "chat_id": callback.message.chat.id}
+        today_str = datetime.now().strftime("%d.%m.%Y")
+        tomorrow_str = (datetime.now() + timedelta(days=1)).strftime("%d.%m.%Y")
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text=f"📅 Сегодня ({today_str})", callback_data="sal:quick_urlop:today"),
+                InlineKeyboardButton(text=f"📅 Завтра ({tomorrow_str})", callback_data="sal:quick_urlop:tomorrow"),
+            ],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")],
+        ])
+        await callback.message.edit_text(
+            "🏖 <b>Оформление урлопа</b>\n"
+            "Впиши в чат дату урлопа (например: <code>15.11.2026</code> или <code>20 ноября</code>) либо выбери быструю кнопку:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "quick_urlop" and len(parts) >= 3:
+        USER_INPUT_STATE.pop(user.id, None)
+        when = parts[2]
+        dt = datetime.now() if when == "today" else (datetime.now() + timedelta(days=1))
+        date_str = dt.strftime("%d.%m.%Y")
+
+        sal = get_user_salary(user.id)
+        sal["urlops"].append(date_str)
+        await save_memory_to_storage()
+
+        banner = f"✅ <b>Урлоп успешно записан!</b> (дата: <b>{html.escape(date_str)}</b>)"
+        text, kb = render_salary_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer("Урлоп успешно записан!")
+        return
+
+    if action == "del_last_urlop":
+        sal = get_user_salary(user.id)
+        if sal["urlops"]:
+            removed = sal["urlops"].pop()
+            await save_memory_to_storage()
+            banner = f"🗑 Крайний урлоп (<b>{html.escape(str(removed))}</b>) убран из списка."
+            text, kb = render_salary_view(user, banner=banner)
+            await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+            await callback.answer("Крайний урлоп удалён!")
+        else:
+            await callback.answer("Список урлопов и так пуст!")
         return
 
 
@@ -1268,7 +1351,7 @@ async def cmd_wipe_memory(message: types.Message):
     await message.answer("Всё, братан, будто самый мощный напас в жизни опустил — стёр вообще всю базу этого чата с чистого листа!")
 
 
-# ==================== ОБРАБОТКА ВВОДА ДЛЯ АДМИНКИ/ЗАРПЛАТЫ И ОБЫЧНОГО ЧАТА ====================
+# ==================== ОБРАБОТКА ВВОДА ДЛЯ АДМИНКИ/ЗАРПЛАТЫ/УРЛОПОВ И ОБЫЧНОГО ЧАТА ====================
 
 async def handle_pending_user_input(message: types.Message) -> bool:
     user = message.from_user
@@ -1316,7 +1399,6 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             target_cid_int = int(target_cid_str)
             await bot.send_message(chat_id=target_cid_int, text=raw)
 
-            # Записываем отправленное сообщение в историю и лог получателя, чтобы Кумар помнил это
             ts = datetime.now().strftime("%d.%m %H:%M")
             chat_history[target_cid_int].append(f"Кумар Напасович: {raw}")
             recent_bot_replies[target_cid_int].append(raw)
@@ -1350,6 +1432,18 @@ async def handle_pending_user_input(message: types.Message) -> bool:
                 reply_markup=kb,
                 parse_mode="HTML",
             )
+        return True
+
+    if action == "sal_take_urlop":
+        USER_INPUT_STATE.pop(user.id, None)
+        date_str = raw[:40]
+        sal = get_user_salary(user.id)
+        sal["urlops"].append(date_str)
+        await save_memory_to_storage()
+
+        banner = f"✅ <b>Урлоп успешно записан!</b> (дата: <b>{html.escape(date_str)}</b>)"
+        text, kb = render_salary_view(user, banner=banner)
+        await message.answer(text, reply_markup=kb, parse_mode="HTML")
         return True
 
     if action in ("sal_add_hours", "sal_sub_hours", "sal_set_rate"):
@@ -1424,6 +1518,7 @@ async def chat_handler(message: types.Message):
         asyncio.create_task(background_learn_and_memorize(message.chat.id))
 
     bot_username = (BOT_INFO.username or "").lower() if BOT_INFO else ""
+    is_personal_urlop_ask = bool(re.search(r"(сколько|какие|когда).{0,25}урлоп|мои\s+урлоп", text_lower))
 
     if message.chat.type in ("group", "supergroup"):
         is_mentioned = bot_username and f"@{bot_username}" in text_lower
@@ -1435,11 +1530,12 @@ async def chat_handler(message: types.Message):
         )
         is_called_by_name = "кумар" in text_lower or "напасович" in text_lower
 
-        if not (is_mentioned or is_reply_to_bot or is_called_by_name):
+        if not (is_mentioned or is_reply_to_bot or is_called_by_name or is_personal_urlop_ask):
             return
 
     vibe = random.choice(CURRENT_VIBES)
     memory_context = format_memory_for_prompt(message.chat.id)
+    sender_stats = format_sender_personal_stats(sender_id, sender_name)
 
     search_context = " ".join(list(history)[-2:])
     archive_hits = search_archive_memories(message.chat.id, search_context)
@@ -1455,6 +1551,7 @@ async def chat_handler(message: types.Message):
 
     prompt = (
         f"Твой текущий вайб прямо сейчас: {vibe}\n\n"
+        f"{sender_stats}\n\n"
         f"ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ О ЧАТЕ И ЛЮДЯХ:\n{memory_context}"
         f"{archive_block}"
         f"{anti_repeat_block}\n\n"
@@ -1463,9 +1560,16 @@ async def chat_handler(message: types.Message):
         + f"\n\nОтветь в образе Кумара Напасовича на последнее сообщение от {sender_name} [id:{sender_id}] (не зацикливайся на складе и заводе, общайся по теме):"
     )
 
+    fallback_reply = None
+    if is_personal_urlop_ask:
+        sal = get_user_salary(sender_id)
+        urlops = sal.get("urlops", [])
+        dates_part = f" (брал: {', '.join(str(d) for d in urlops)})" if urlops else ""
+        fallback_reply = f"Братан, по базе у тебя сейчас {len(urlops)} урлоп(ов){dates_part}."
+
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
-    reply_text = await generate_kumar_reply(prompt)
+    reply_text = await generate_kumar_reply(prompt, fallback_text=fallback_reply)
     history.append(f"Кумар Напасович: {reply_text}")
     recent_bot_replies[message.chat.id].append(reply_text)
 
@@ -1479,7 +1583,7 @@ async def setup_bot_commands():
     commands = [
         BotCommand(command="help", description="Список всех команд и инструкция"),
         BotCommand(command="info", description="Статистика твоего аккаунта и статус"),
-        BotCommand(command="salary", description="Отработанные часы и расчёт зарплаты"),
+        BotCommand(command="salary", description="Отработанные часы, зарплата и урлопы"),
         BotCommand(command="admin", description="Админ-панель управления"),
         BotCommand(command="details", description="Модель, аптайм и размер базы в облаке"),
         BotCommand(command="memory", description="Досье на пацанов и свежие движухи"),
@@ -1514,7 +1618,7 @@ async def main():
     BOT_INFO = await bot.get_me()
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
-    print("Кумар Напасович с админкой и отправкой в ЛС вышел на связь!")
+    print("Кумар Напасович с учётом урлопов вышел на связь!")
     await dp.start_polling(bot)
 
 
