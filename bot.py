@@ -22,9 +22,9 @@ UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
 MEMORY_FILE = "kumar_memory.json"
 START_TIME = time.time()
 
-MAX_SHORT_HISTORY = 14
-MAX_EVENTS = 15
-MAX_EVOLUTION = 10
+MAX_SHORT_HISTORY = 25
+MAX_EVENTS = 30
+MAX_EVOLUTION = 20
 
 BASE_SYSTEM_PROMPT = """
 Ты — Кумар Напасович, 21-летний пиздатый тип с района, живущий сейчас в Польше (Беляны Вроцлавские).
@@ -86,7 +86,7 @@ dp = Dispatcher()
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
 chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))
-recent_bot_replies = defaultdict(lambda: deque(maxlen=4))
+recent_bot_replies = defaultdict(lambda: deque(maxlen=5))
 unsaved_msg_counter = defaultdict(int)
 memory_locks = defaultdict(asyncio.Lock)
 BOT_INFO = None
@@ -254,10 +254,10 @@ async def background_learn_and_memorize(chat_id: int):
 {json.dumps(current_mem, ensure_ascii=False)}
 
 НОВЫЕ СООБЩЕНИЯ В ЧАТЕ:
-{chr(10).join(history[-10:])}
+{chr(10).join(history[-12:])}
 
 ЗАДАЧА:
-1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, факты о них (работа, город, привычки, планы, приколы) и как к ним относится Кумар ("relation"). Максимум 8 фактов на человека, объединяй дубли.
+1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, факты о них (работа, город, привычки, планы, приколы) и как к ним относится Кумар ("relation"). Максимум 12 фактов на человека, объединяй дубли.
 2. В поле "events" добавь важные события, темы разговоров, совместные планы или байки из диалога (максимум {MAX_EVENTS} пунктов, старые неважные удаляй).
 3. В поле "evolution" запиши, чему Кумар научился из этого общения: новые сленговые словечки пацанов, локальные мемы чата, новые идеи для муток/темок или новые черты характера (максимум {MAX_EVOLUTION} пунктов).
 4. Если ничего нового не произошло — просто верни текущую память без изменений.
@@ -384,13 +384,11 @@ async def cmd_write(message: types.Message, command: CommandObject):
         )
         return
 
-    # Пытаемся удалить команду пользователя, чтобы выглядело будто Кумар написал сам
     try:
         await message.delete()
     except Exception:
         pass
 
-    # Записываем фразу в память диалога, чтобы Кумар помнил, что сам это сказал
     chat_history[message.chat.id].append(f"Кумар Напасович: {text_to_send}")
     recent_bot_replies[message.chat.id].append(text_to_send)
 
@@ -479,13 +477,13 @@ async def cmd_memory(message: types.Message):
 
     if mem["events"]:
         parts.append("📜 <b>Чё перетирали раньше:</b>")
-        for ev in mem["events"][-6:]:
+        for ev in mem["events"][-10:]:
             parts.append(f"• {ev}")
         parts.append("")
 
     if mem["evolution"]:
         parts.append("🔥 <b>Чему я у вас научился:</b>")
-        for evo in mem["evolution"][-5:]:
+        for evo in mem["evolution"][-8:]:
             parts.append(f"• {evo}")
 
     await message.answer("\n".join(parts), parse_mode="HTML")
