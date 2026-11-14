@@ -14,7 +14,6 @@ from google.genai import types as genai_types
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 
-# Опционально: бесплатная облачная база Upstash Redis (чтобы память не стиралась при перезапуске сервера)
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
 
@@ -55,7 +54,7 @@ CURRENT_VIBES = [
     "На расслабоне, отвечаешь коротко, метко и с пацанским угаром.",
 ]
 
-SAFETY_OFF = [
+SAFETY_NONE = [
     genai_types.SafetySetting(
         category=genai_types.HarmCategory.HARM_CATEGORY_HARASSMENT,
         threshold=genai_types.HarmBlockThreshold.BLOCK_NONE,
@@ -74,7 +73,24 @@ SAFETY_OFF = [
     ),
 ]
 
-MODELS_CHAIN = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.0-flash"]
+SAFETY_RELAXED = [
+    genai_types.SafetySetting(
+        category=genai_types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+        threshold=genai_types.HarmBlockThreshold.BLOCK_ONLY_HIGH,
+    ),
+    genai_types.SafetySetting(
+        category=genai_types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+        threshold=genai_types.HarmBlockThreshold.BLOCK_ONLY_HIGH,
+    ),
+    genai_types.SafetySetting(
+        category=genai_types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+        threshold=genai_types.HarmBlockThreshold.BLOCK_ONLY_HIGH,
+    ),
+    genai_types.SafetySetting(
+        category=genai_types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+        threshold=genai_types.HarmBlockThreshold.BLOCK_ONLY_HIGH,
+    ),
+]
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
@@ -86,8 +102,56 @@ unsaved_msg_counter = defaultdict(int)
 memory_locks = defaultdict(asyncio.Lock)
 BOT_INFO = None
 
-# Структура памяти: { "<chat_id>": { "users": {}, "events": [], "evolution": [] } }
+ACTIVE_MODELS = []
+LAST_ERROR = "Ошибок пока не было"
 LONG_TERM_MEMORY = {}
+
+
+async def discover_working_models():
+    global ACTIVE_MODELS, LAST_ERROR
+    if not GEMINI_API_KEY:
+        LAST_ERROR = "Пустой GEMINI_API_KEY в настройках Render!"
+        print(LAST_ERROR)
+        return
+
+    found = []
+    skip_words = ("embedding", "imagen", "veo", "aqa", "tts", "audio", "live", "robotics", "computer-use", "deep-research")
+
+    try:
+        pager = await ai_client.aio.models.list()
+        async for m in pager:
+            raw_name = getattr(m, "name", "") or ""
+            name = raw_name.replace("models/", "")
+            actions = getattr(m, "supported_actions", None) or []
+            if "generateContent" in actions and "gemini" in name.lower():
+                if not any(w in name.lower() for w in skip_words):
+                    found.append(name)
+    except Exception as e:
+        LAST_ERROR = f"Ошибка списка моделей (проверь GEMINI_API_KEY): {e}"
+        print(LAST_ERROR)
+
+    def model_priority(m_name: str) -> int:
+        low = m_name.lower()
+        if "hydrogen" in low:
+            return 0
+        if "flash" in low and "lite" not in low:
+            return 1
+        if "flash" in low:
+            return 2
+        if "pro" in low:
+            return 3
+        return 4
+
+    found.sort(key=model_priority)
+
+    # Добавляем резервные имена на случай, если list() вернул не всё
+    backups = ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-2.5-pro"]
+    for b in backups:
+        if b not in found:
+            found.append(b)
+
+    ACTIVE_MODELS = found[:6]
+    print(f"Активные модели Кумара: {ACTIVE_MODELS}")
 
 
 def get_chat_mem(chat_id: int) -> dict:
@@ -103,7 +167,6 @@ def get_chat_mem(chat_id: int) -> dict:
 
 async def load_memory_from_storage():
     global LONG_TERM_MEMORY
-    # 1. Пробуем загрузить из облака Upstash (если настроено)
     if UPSTASH_URL and UPSTASH_TOKEN:
         try:
             async with aiohttp.ClientSession() as session:
@@ -119,7 +182,6 @@ async def load_memory_from_storage():
         except Exception as e:
             print(f"[Ошибка загрузки памяти из Upstash]: {e}")
 
-    # 2. Загружаем из локального файла
     if os.path.exists(MEMORY_FILE):
         try:
             with open(MEMORY_FILE, "r", encoding="utf-8") as f:
@@ -179,6 +241,8 @@ def format_memory_for_prompt(chat_id: int) -> str:
 
 
 async def background_learn_and_memorize(chat_id: int):
+    if not ACTIVE_MODELS:
+        return
     async with memory_locks[chat_id]:
         history = list(chat_history[chat_id])
         if not history:
@@ -196,7 +260,7 @@ async def background_learn_and_memorize(chat_id: int):
 {chr(10).join(history[-8:])}
 
 ЗАДАЧА:
-1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, факты о них (работа, город, привычки, планами, приколы) и как к ним относится Кумар ("relation"). Максимум 8 фактов на человека, объединяй дубли.
+1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, факты о них (работа, город, привычки, планы, приколы) и как к ним относится Кумар ("relation"). Максимум 8 фактов на человека, объединяй дубли.
 2. В поле "events" добавь важные события, темы разговоров, совместные планы или байки из диалога (максимум 15 пунктов, старые неважные удаляй).
 3. В поле "evolution" запиши, чему Кумар научился из этого общения: новые сленговые словечки пацанов, локальные мемы чата, новые идеи для муток/темок или новые черты характера (максимум 10 пунктов).
 4. Если ничего нового не произошло — просто верни текущую память без изменений.
@@ -210,7 +274,7 @@ async def background_learn_and_memorize(chat_id: int):
   "evolution": ["чему научился 1"]
 }}
 """
-        for model_name in ["gemini-2.5-flash", "gemini-4-hydrogen", "gemini-2.0-flash"]:
+        for model_name in ACTIVE_MODELS[:3]:
             try:
                 response = await asyncio.wait_for(
                     ai_client.aio.models.generate_content(
@@ -219,7 +283,7 @@ async def background_learn_and_memorize(chat_id: int):
                         config=genai_types.GenerateContentConfig(
                             temperature=0.3,
                             response_mime_type="application/json",
-                            safety_settings=SAFETY_OFF,
+                            safety_settings=SAFETY_RELAXED,
                         ),
                     ),
                     timeout=20.0,
@@ -242,29 +306,37 @@ async def background_learn_and_memorize(chat_id: int):
 
 
 async def generate_kumar_reply(prompt: str) -> str:
-    for model_name in MODELS_CHAIN:
-        try:
-            response = await asyncio.wait_for(
-                ai_client.aio.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=genai_types.GenerateContentConfig(
-                        system_instruction=BASE_SYSTEM_PROMPT,
-                        temperature=1.0,
-                        top_p=0.95,
-                        safety_settings=SAFETY_OFF,
-                    ),
-                ),
-                timeout=15.0,
-            )
-            text = (response.text or "").strip()
-            if text:
-                return text
-        except Exception as e:
-            print(f"[Ошибка модели {model_name}]: {e}")
-            continue
+    global LAST_ERROR
+    if not ACTIVE_MODELS:
+        await discover_working_models()
 
-    return "Бля, братан, чёт в Белянах связь моросит, ща плотную хапку сделаю и вернусь — черкани ещё раз!"
+    for model_name in ACTIVE_MODELS:
+        for safety_cfg in (SAFETY_NONE, SAFETY_RELAXED):
+            try:
+                response = await asyncio.wait_for(
+                    ai_client.aio.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=genai_types.GenerateContentConfig(
+                            system_instruction=BASE_SYSTEM_PROMPT,
+                            temperature=1.0,
+                            top_p=0.95,
+                            safety_settings=safety_cfg,
+                        ),
+                    ),
+                    timeout=15.0,
+                )
+                text = (response.text or "").strip()
+                if text:
+                    return text
+            except Exception as e:
+                LAST_ERROR = f"[{model_name}]: {e}"
+                print(LAST_ERROR)
+                # Если ошибка не связана с настройками безопасности, нет смысла повторять ту же модель
+                if "safety" not in str(e).lower() and "400" not in str(e):
+                    break
+
+    return "Бля, братан, чёт в Белянах связь моросит, ща плотную хапку сделаю и вернусь — черкани ещё раз! (напиши /debug чтобы глянуть причину)"
 
 
 @dp.message(Command("start"))
@@ -272,6 +344,21 @@ async def cmd_start(message: types.Message):
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на базе в Белянах Вроцлавских. "
         "Теперь у меня память как у слона — всех запомню, кто чем дышит и какие мутки крутит!"
+    )
+
+
+@dp.message(Command("debug"))
+async def cmd_debug(message: types.Message):
+    key_preview = f"{GEMINI_API_KEY[:6]}...{GEMINI_API_KEY[-4:]}" if len(GEMINI_API_KEY) > 10 else "ПУСТОЙ ИЛИ КРИВОЙ"
+    upstash_status = "Подключён ✅" if (UPSTASH_URL and UPSTASH_TOKEN) else "Не подключён (локальный файл)"
+    models_str = ", ".join(ACTIVE_MODELS) if ACTIVE_MODELS else "НЕТ ДОСТУПНЫХ МОДЕЛЕЙ"
+    await message.answer(
+        f"🔧 <b>Диагностика Кумара:</b>\n\n"
+        f"• <b>Gemini Key:</b> <code>{key_preview}</code>\n"
+        f"• <b>Upstash память:</b> {upstash_status}\n"
+        f"• <b>Найденные модели:</b> <code>{models_str}</code>\n"
+        f"• <b>Последняя ошибка:</b>\n<code>{LAST_ERROR[:400]}</code>",
+        parse_mode="HTML",
     )
 
 
@@ -336,7 +423,6 @@ async def chat_handler(message: types.Message):
     history = chat_history[message.chat.id]
     history.append(f"{sender_name} [id:{sender_id}]: {text}")
 
-    # Считаем сообщения для фонового обучения (в группах запоминаем даже фоновые разговоры!)
     unsaved_msg_counter[message.chat.id] += 1
     if unsaved_msg_counter[message.chat.id] >= 3:
         unsaved_msg_counter[message.chat.id] = 0
@@ -397,6 +483,7 @@ async def start_web_server():
 
 async def main():
     global BOT_INFO
+    await discover_working_models()
     await load_memory_from_storage()
     await start_web_server()
     BOT_INFO = await bot.get_me()
