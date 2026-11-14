@@ -1,4 +1,5 @@
 import asyncio
+import calendar
 import html
 import json
 import os
@@ -11,7 +12,7 @@ from datetime import datetime
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command, CommandObject
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
 from aiohttp import web
 from google import genai
 from google.genai import types as genai_types
@@ -22,6 +23,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
 
+ADMIN_PASSWORD = "napas"
 MEMORY_FILE = "kumar_memory.json"
 START_TIME = time.time()
 
@@ -116,6 +118,72 @@ MODEL_STATUS = {}
 LAST_WORKING_MODEL = None
 LONG_TERM_MEMORY = {}
 
+# Ожидание ручного ввода от пользователя: { user_id: {"action": str, "chat_id": int, "msg_id": int} }
+USER_INPUT_STATE = {}
+
+
+# ==================== РАБОТА С ГЛОБАЛЬНЫМИ ДАННЫМИ (АДМИНЫ И ЗАРПЛАТЫ) ====================
+
+def get_global_data() -> dict:
+    if "_global" not in LONG_TERM_MEMORY or not isinstance(LONG_TERM_MEMORY["_global"], dict):
+        LONG_TERM_MEMORY["_global"] = {}
+    g = LONG_TERM_MEMORY["_global"]
+    g.setdefault("admins", [])
+    g.setdefault("salaries", {})
+    return g
+
+
+def is_admin(user_id: int) -> bool:
+    return user_id in get_global_data()["admins"]
+
+
+def grant_admin(user_id: int):
+    g = get_global_data()
+    if user_id not in g["admins"]:
+        g["admins"].append(user_id)
+
+
+def get_user_salary(user_id: int) -> dict:
+    g = get_global_data()
+    uid = str(user_id)
+    if uid not in g["salaries"] or not isinstance(g["salaries"][uid], dict):
+        g["salaries"][uid] = {"hours": 0.0, "rate": 0.0, "payday": None}
+    s = g["salaries"][uid]
+    s.setdefault("hours", 0.0)
+    s.setdefault("rate", 0.0)
+    s.setdefault("payday", None)
+    return s
+
+
+def fmt_num(val: float) -> str:
+    if val == int(val):
+        return str(int(val))
+    return f"{val:.2f}".rstrip("0").rstrip(".")
+
+
+def calc_days_to_payday(payday_val) -> str:
+    if payday_val is None:
+        return "не установлен"
+    if isinstance(payday_val, int) and 1 <= payday_val <= 31:
+        now = datetime.now()
+        days_in_curr = calendar.monthrange(now.year, now.month)[1]
+        target_curr = min(payday_val, days_in_curr)
+        if now.day == target_curr:
+            return f"{payday_val}-е число (🎉 СЕГОДНЯ!)"
+        elif now.day < target_curr:
+            diff = target_curr - now.day
+            return f"{payday_val}-е число (осталось {diff} дн.)"
+        else:
+            next_year = now.year + (1 if now.month == 12 else 0)
+            next_month = 1 if now.month == 12 else now.month + 1
+            days_in_next = calendar.monthrange(next_year, next_month)[1]
+            target_next = min(payday_val, days_in_next)
+            diff = (days_in_curr - now.day) + target_next
+            return f"{payday_val}-е число (осталось {diff} дн.)"
+    return html.escape(str(payday_val))
+
+
+# ==================== ПОИСК ПО АРХИВУ И МОДЕЛИ ====================
 
 def extract_stems(text: str) -> set[str]:
     words = re.findall(r"[а-яёa-z0-9]{3,}", text.lower())
@@ -189,7 +257,7 @@ async def discover_working_models():
 
 def get_chat_mem(chat_id: int) -> dict:
     cid = str(chat_id)
-    if cid not in LONG_TERM_MEMORY:
+    if cid not in LONG_TERM_MEMORY or not isinstance(LONG_TERM_MEMORY[cid], dict):
         LONG_TERM_MEMORY[cid] = {}
     mem = LONG_TERM_MEMORY[cid]
     mem.setdefault("users", {})
@@ -198,7 +266,25 @@ def get_chat_mem(chat_id: int) -> dict:
     mem.setdefault("archive", [])
     mem.setdefault("recent_msgs", [])
     mem.setdefault("msg_log", [])
+    mem.setdefault("chat_meta", {"title": f"Чат {cid}", "type": "unknown", "last_active": ""})
     return mem
+
+
+def update_chat_meta(message: types.Message):
+    mem = get_chat_mem(message.chat.id)
+    chat = message.chat
+    if chat.type == "private":
+        full_name = " ".join(filter(None, [chat.first_name, chat.last_name])).strip() or "Личка"
+        username_part = f" (@{chat.username})" if chat.username else ""
+        title = f"{full_name}{username_part}"
+    else:
+        title = chat.title or f"Группа {chat.id}"
+
+    mem["chat_meta"] = {
+        "title": title,
+        "type": chat.type,
+        "last_active": datetime.now().strftime("%d.%m %H:%M"),
+    }
 
 
 async def load_memory_from_storage():
@@ -227,7 +313,11 @@ async def load_memory_from_storage():
         except Exception as e:
             print(f"[Ошибка чтения файла памяти]: {e}")
 
+    get_global_data()
+
     for cid, mem in LONG_TERM_MEMORY.items():
+        if cid == "_global":
+            continue
         if isinstance(mem, dict) and mem.get("recent_msgs"):
             try:
                 chat_id_int = int(cid)
@@ -469,11 +559,58 @@ async def generate_kumar_reply(prompt: str) -> str:
     return "Бля, братан, дневной лимит бесплатных запросов в Google API на сегодня выгорел (429)! Либо чутка подожди, либо создай новый ключ в новом проекте AI Studio. Глянь /debug"
 
 
+# ==================== UI-КЛАВИАТУРЫ ДЛЯ АДМИНКИ И ЗАРПЛАТЫ ====================
+
+def build_admin_main_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💬 Чаты и переписки", callback_data="adm:chats")],
+        [InlineKeyboardButton(text="📡 Проверить пинг", callback_data="adm:ping")],
+        [InlineKeyboardButton(text="❌ Закрыть панель", callback_data="adm:close")],
+    ])
+
+
+def render_salary_view(user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+    sal = get_user_salary(user.id)
+    hours = float(sal["hours"])
+    rate = float(sal["rate"])
+    total = round(hours * rate, 2)
+    payday_str = calc_days_to_payday(sal["payday"])
+
+    name = html.escape(user.first_name or "Братан")
+    text = (
+        f"💸 <b>Калькулятор зарплаты — {name}:</b>\n\n"
+        f"⏱ <b>Отработано часов:</b> {fmt_num(hours)} ч.\n"
+        f"💵 <b>Ставка в час:</b> {fmt_num(rate)} zł/ч\n"
+        f"💰 <b>Зарплата к выплате:</b> <b>{fmt_num(total)} zł</b>\n"
+        f"📅 <b>День зарплаты:</b> {payday_str}\n\n"
+        "<i>Все цифры автоматически сохраняются в облачную базу данных.</i>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="➕ Добавить часы", callback_data="sal:add_menu"),
+            InlineKeyboardButton(text="➖ Убрать часы", callback_data="sal:sub_menu"),
+        ],
+        [
+            InlineKeyboardButton(text="💵 Установить ставку в час", callback_data="sal:set_rate"),
+        ],
+        [
+            InlineKeyboardButton(text="📅 Установить день зарплаты", callback_data="sal:set_payday"),
+        ],
+        [
+            InlineKeyboardButton(text="🔄 Обновить", callback_data="sal:main"),
+        ],
+    ])
+    return text, kb
+
+
+# ==================== ОБЫЧНЫЕ КОМАНДЫ БОТА ====================
+
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
+    update_chat_meta(message)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть команды, и погнали перетирать!"
+        "Жми /help чтобы глянуть все команды, /info для статистики аккаунта или /salary для учёта часов!"
     )
 
 
@@ -481,19 +618,410 @@ async def cmd_start(message: types.Message):
 async def cmd_help(message: types.Message):
     help_text = (
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
-        "• <b>/help</b> — показать этот список команд и инструкцию.\n"
-        "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash и заполненность архива.\n"
-        "• <b>/memory</b> — глянуть досье: кого Кумар запомнил, последние события и изученный сленг.\n"
-        "• <b>/find</b> <i>слово</i> — поискать в вечном архиве Кумара по любому слову или имени (например: <code>/find работа</code>).\n"
-        "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара (например: <code>/write Здарова пацаны!</code>).\n"
-        "• <b>/debug</b> — диагностика: проверить ключи, статус моделей и последние ошибки.\n"
-        "• <b>/restart</b> — сохранить всё в базу и перезапустить Кумара за 5 секунд.\n"
-        "• <b>/clear</b> — очистить только оперативку текущего диалога (вечный архив и досье останутся).\n"
-        "• <b>/wipe_memory</b> — полностью стереть вообще всю память и архив с чистого листа.\n\n"
-        "💡 <i>Лайфхак: если написать «Кумар, запомни ...», я сразу закину это в базу данных!</i>"
+        "• <b>/info</b> — твоя статистика аккаунта и статус доступа.\n"
+        "• <b>/salary</b> — учёт отработанных часов, ставки и расчёт зарплаты.\n"
+        "• <b>/admin</b> — вход в админ-панель управления (нужен пароль).\n"
+        "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash.\n"
+        "• <b>/memory</b> — досье: кого Кумар запомнил, события и изученный сленг.\n"
+        "• <b>/find</b> <i>слово</i> — поиск по вечному архиву переписки.\n"
+        "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара.\n"
+        "• <b>/debug</b> — диагностика ключей, моделей и ошибок.\n"
+        "• <b>/restart</b> — сохранить базу и перезапустить бота за 5 секунд.\n"
+        "• <b>/clear</b> — очистить оперативку текущего диалога.\n"
+        "• <b>/wipe_memory</b> — полностью стереть память этого чата с нуля."
     )
     await message.answer(help_text, parse_mode="HTML")
 
+
+@dp.message(Command("info"))
+async def cmd_info(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    status_label = "👑 Администратор" if is_admin(user.id) else "👤 Пользователь"
+    full_name = html.escape(" ".join(filter(None, [user.first_name, user.last_name])).strip() or "Без имени")
+    username_str = f"@{html.escape(user.username)}" if user.username else "нет"
+
+    mem = get_chat_mem(message.chat.id)
+    user_dossier = mem["users"].get(str(user.id))
+    dossier_facts = html.escape("; ".join(user_dossier.get("facts", []))) if user_dossier else "пока присматриваюсь"
+
+    # Считаем сколько сообщений этот человек написал в текущем чате по логу
+    prefix = f"] {user.first_name}:"
+    msg_count = sum(1 for line in mem["msg_log"] if prefix in line)
+
+    sal = get_user_salary(user.id)
+    total_sal = round(float(sal["hours"]) * float(sal["rate"]), 2)
+
+    info_text = (
+        "🪪 <b>Статистика твоего аккаунта:</b>\n\n"
+        f"• <b>Имя:</b> {full_name}\n"
+        f"• <b>Юзернейм:</b> {username_str}\n"
+        f"• <b>Telegram ID:</b> <code>{user.id}</code>\n"
+        f"• <b>Статус аккаунта:</b> <b>{status_label}</b>\n\n"
+        f"💬 <b>Активность в этом чате:</b> ~{msg_count} сообщ. в логе\n"
+        f"🧠 <b>Досье у Кумара:</b> {dossier_facts}\n"
+        f"💸 <b>Учёт смен (/salary):</b> {fmt_num(float(sal['hours']))} ч. × {fmt_num(float(sal['rate']))} zł = <b>{fmt_num(total_sal)} zł</b>"
+    )
+    await message.answer(info_text, parse_mode="HTML")
+
+
+@dp.message(Command("salary"))
+async def cmd_salary(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    # Сбрасываем старый незавершённый ввод, если был
+    USER_INPUT_STATE.pop(user.id, None)
+    text, kb = render_salary_view(user)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+# ==================== АДМИН-ПАНЕЛЬ (/admin) ====================
+
+@dp.message(Command("admin"))
+async def cmd_admin(message: types.Message, command: CommandObject):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    raw_pass = (command.args or "").strip()
+
+    # Удаляем сообщение с паролем в чате для безопасности
+    if raw_pass:
+        try:
+            await message.delete()
+        except Exception:
+            pass
+
+    if is_admin(user.id):
+        USER_INPUT_STATE.pop(user.id, None)
+        await message.answer(
+            f"👑 <b>Админ-панель Кумара Напасовича</b>\n"
+            f"Авторизован: <b>{html.escape(user.first_name or 'Админ')}</b> (<code>{user.id}</code>)\n\n"
+            "Выбирай действие:",
+            reply_markup=build_admin_main_kb(),
+            parse_mode="HTML",
+        )
+        return
+
+    if raw_pass == ADMIN_PASSWORD:
+        grant_admin(user.id)
+        await save_memory_to_storage()
+        USER_INPUT_STATE.pop(user.id, None)
+        await message.answer(
+            "✅ <b>Доступ разрешён!</b> Твой аккаунт получил постоянный статус <b>Администратор</b>.\n\n"
+            "👑 <b>Админ-панель Кумара Напасовича:</b>",
+            reply_markup=build_admin_main_kb(),
+            parse_mode="HTML",
+        )
+        return
+
+    if raw_pass and raw_pass != ADMIN_PASSWORD:
+        await message.answer("❌ Неверный пароль от админки, братан.")
+        return
+
+    # Если вызвали просто /admin без пароля
+    USER_INPUT_STATE[user.id] = {"action": "admin_pass", "chat_id": message.chat.id}
+    await message.answer(
+        "🔐 <b>Вход в админ-панель</b>\n"
+        "Отправь следующим сообщением пароль от админки (или введи <code>/admin пароль</code>):",
+        parse_mode="HTML",
+    )
+
+
+@dp.callback_query(F.data.startswith("adm:"))
+async def admin_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user or not is_admin(user.id):
+        await callback.answer("⛔ У тебя нет прав администратора! Введи /admin и пароль.", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "close":
+        await callback.message.delete()
+        await callback.answer()
+        return
+
+    if action == "main":
+        await callback.message.edit_text(
+            f"👑 <b>Админ-панель Кумара Напасовича</b>\n"
+            f"Авторизован: <b>{html.escape(user.first_name or 'Админ')}</b>\n\n"
+            "Выбирай действие:",
+            reply_markup=build_admin_main_kb(),
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "ping":
+        await callback.answer("Замеряю пинг...")
+        t0 = time.perf_counter()
+        await bot.get_me()
+        tg_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+        upstash_ms_str = "не подключён"
+        if UPSTASH_URL and UPSTASH_TOKEN:
+            try:
+                t1 = time.perf_counter()
+                async with aiohttp.ClientSession() as session:
+                    headers = {"Authorization": f"Bearer {UPSTASH_TOKEN}"}
+                    async with session.get(f"{UPSTASH_URL}/ping", headers=headers, timeout=5) as resp:
+                        await resp.text()
+                upstash_ms = round((time.perf_counter() - t1) * 1000, 1)
+                upstash_ms_str = f"<b>{upstash_ms} мс</b> ✅"
+            except Exception as e:
+                upstash_ms_str = f"ошибка ({html.escape(str(e)[:40])})"
+
+        model_now = html.escape(LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else "не выбрана"))
+        ping_text = (
+            "📡 <b>Проверка связи и пинга:</b>\n\n"
+            f"• <b>Telegram API:</b> <b>{tg_ms} мс</b> ⚡\n"
+            f"• <b>Upstash Cloud DB:</b> {upstash_ms_str}\n"
+            f"• <b>Активная нейросеть:</b> <code>{model_now}</code>\n"
+            f"• <b>Статус сервера:</b> На смене 24/7 🟢"
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Замерить снова", callback_data="adm:ping")],
+            [InlineKeyboardButton(text="⬅️ Назад в админку", callback_data="adm:main")],
+        ])
+        await callback.message.edit_text(ping_text, reply_markup=kb, parse_mode="HTML")
+        return
+
+    if action == "chats":
+        buttons = []
+        chat_items = []
+        for cid, mem in LONG_TERM_MEMORY.items():
+            if cid == "_global" or not isinstance(mem, dict):
+                continue
+            meta = mem.get("chat_meta", {})
+            title = meta.get("title") or f"Чат {cid}"
+            ctype = meta.get("type", "")
+            icon = "👤" if ctype == "private" else "👥"
+            msg_count = len(mem.get("msg_log", [])) or len(mem.get("recent_msgs", []))
+            chat_items.append((cid, f"{icon} {title} ({msg_count} сообщ.)"))
+
+        if not chat_items:
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Назад в админку", callback_data="adm:main")]
+            ])
+            await callback.message.edit_text(
+                "📭 В базе пока нет сохранённых переписок.",
+                reply_markup=kb,
+                parse_mode="HTML",
+            )
+            await callback.answer()
+            return
+
+        for cid, label in chat_items[:20]:
+            buttons.append([InlineKeyboardButton(text=label[:55], callback_data=f"adm:view:{cid}")])
+        buttons.append([InlineKeyboardButton(text="⬅️ Назад в админку", callback_data="adm:main")])
+
+        await callback.message.edit_text(
+            "💬 <b>Чаты и переписки Кумара:</b>\n"
+            "Нажми на любой чат, чтобы прочитать последние сообщения:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "view" and len(parts) >= 3:
+        target_cid = parts[2]
+        mem = LONG_TERM_MEMORY.get(target_cid)
+        if not isinstance(mem, dict):
+            await callback.answer("Чат не найден в базе", show_alert=True)
+            return
+
+        meta = mem.get("chat_meta", {})
+        title = html.escape(meta.get("title") or f"Чат {target_cid}")
+        last_act = html.escape(meta.get("last_active") or "неизвестно")
+        logs = mem.get("msg_log") or mem.get("recent_msgs") or []
+
+        if not logs:
+            body = "<i>Сообщений в логе пока нет.</i>"
+        else:
+            # Берём последние 16 реплик и обрезаем длинные, чтобы уложиться в лимит Telegram (4096 символов)
+            recent_lines = [html.escape(line[:220]) for line in logs[-16:]]
+            body = "\n".join(recent_lines)
+
+        view_text = (
+            f"🗂 <b>Переписка: {title}</b>\n"
+            f"🆔 ID: <code>{html.escape(target_cid)}</code> | 🕒 Активность: {last_act}\n\n"
+            f"{body}"
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Обновить переписку", callback_data=f"adm:view:{target_cid}")],
+            [InlineKeyboardButton(text="⬅️ К списку чатов", callback_data="adm:chats")],
+        ])
+        await callback.message.edit_text(view_text[:4000], reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+
+# ==================== CALLBACK-КНОПКИ ДЛЯ ЗАРПЛАТЫ (/salary) ====================
+
+@dp.callback_query(F.data.startswith("sal:"))
+async def salary_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "main":
+        USER_INPUT_STATE.pop(user.id, None)
+        text, kb = render_salary_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "add_menu":
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="+1 ч", callback_data="sal:delta:1"),
+                InlineKeyboardButton(text="+4 ч", callback_data="sal:delta:4"),
+                InlineKeyboardButton(text="+8 ч", callback_data="sal:delta:8"),
+            ],
+            [
+                InlineKeyboardButton(text="+10 ч", callback_data="sal:delta:10"),
+                InlineKeyboardButton(text="+12 ч", callback_data="sal:delta:12"),
+            ],
+            [InlineKeyboardButton(text="✏️ Ввести своё число часов", callback_data="sal:ask_add")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="sal:main")],
+        ])
+        await callback.message.edit_text(
+            "➕ <b>Сколько часов добавить к отработанным?</b>\nВыбери готовую смену или введи вручную:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "sub_menu":
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="-1 ч", callback_data="sal:delta:-1"),
+                InlineKeyboardButton(text="-4 ч", callback_data="sal:delta:-4"),
+                InlineKeyboardButton(text="-8 ч", callback_data="sal:delta:-8"),
+            ],
+            [InlineKeyboardButton(text="✏️ Ввести своё число часов", callback_data="sal:ask_sub")],
+            [InlineKeyboardButton(text="🗑 Обнулить часы (новый месяц)", callback_data="sal:reset_hours")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="sal:main")],
+        ])
+        await callback.message.edit_text(
+            "➖ <b>Сколько часов убрать?</b>\nВыбери вариант или введи своё число:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "delta" and len(parts) >= 3:
+        delta = float(parts[2])
+        sal = get_user_salary(user.id)
+        sal["hours"] = max(0.0, round(float(sal["hours"]) + delta, 2))
+        await save_memory_to_storage()
+        text, kb = render_salary_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        sign = "+" if delta > 0 else ""
+        await callback.answer(f"Готово: {sign}{fmt_num(delta)} ч. сохранено в базу!")
+        return
+
+    if action == "reset_hours":
+        sal = get_user_salary(user.id)
+        sal["hours"] = 0.0
+        await save_memory_to_storage()
+        text, kb = render_salary_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer("Часы обнулены!")
+        return
+
+    if action == "ask_add":
+        USER_INPUT_STATE[user.id] = {"action": "sal_add_hours", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")]])
+        await callback.message.edit_text(
+            "✏️ Напиши в чат число часов, которое нужно <b>добавить</b> (например: <code>8.5</code> или <code>10</code>):",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "ask_sub":
+        USER_INPUT_STATE[user.id] = {"action": "sal_sub_hours", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")]])
+        await callback.message.edit_text(
+            "✏️ Напиши в чат число часов, которое нужно <b>убрать</b> (например: <code>4</code> или <code>2.5</code>):",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "set_rate":
+        USER_INPUT_STATE[user.id] = {"action": "sal_set_rate", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="34 zł/ч", callback_data="sal:quick_rate:34"),
+                InlineKeyboardButton(text="40 zł/ч", callback_data="sal:quick_rate:40"),
+            ],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")],
+        ])
+        await callback.message.edit_text(
+            "💵 Напиши в чат свою <b>ставку в час</b> (например: <code>40</code> или <code>34.5</code>) или выбери ниже:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "quick_rate" and len(parts) >= 3:
+        USER_INPUT_STATE.pop(user.id, None)
+        sal = get_user_salary(user.id)
+        sal["rate"] = float(parts[2])
+        await save_memory_to_storage()
+        text, kb = render_salary_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer(f"Ставка {parts[2]} zł/ч сохранена!")
+        return
+
+    if action == "set_payday":
+        USER_INPUT_STATE[user.id] = {"action": "sal_set_payday", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="10-е число", callback_data="sal:quick_payday:10"),
+                InlineKeyboardButton(text="15-е число", callback_data="sal:quick_payday:15"),
+                InlineKeyboardButton(text="20-е число", callback_data="sal:quick_payday:20"),
+            ],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")],
+        ])
+        await callback.message.edit_text(
+            "📅 Напиши в чат <b>число месяца</b>, когда приходит зарплата (от <code>1</code> до <code>31</code>), или выбери кнопку:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "quick_payday" and len(parts) >= 3:
+        USER_INPUT_STATE.pop(user.id, None)
+        sal = get_user_salary(user.id)
+        sal["payday"] = int(parts[2])
+        await save_memory_to_storage()
+        text, kb = render_salary_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer(f"День зарплаты ({parts[2]}-е число) сохранён!")
+        return
+
+
+# ==================== ОСТАЛЬНЫЕ СЕРВИСНЫЕ КОМАНДЫ ====================
 
 @dp.message(Command("find"))
 async def cmd_find(message: types.Message, command: CommandObject):
@@ -651,6 +1179,7 @@ async def cmd_clear(message: types.Message):
 async def cmd_wipe_memory(message: types.Message):
     chat_history[message.chat.id].clear()
     recent_bot_replies[message.chat.id].clear()
+    old_meta = get_chat_mem(message.chat.id).get("chat_meta", {})
     LONG_TERM_MEMORY[str(message.chat.id)] = {
         "users": {},
         "events": [],
@@ -658,16 +1187,97 @@ async def cmd_wipe_memory(message: types.Message):
         "archive": [],
         "recent_msgs": [],
         "msg_log": [],
+        "chat_meta": old_meta,
     }
     await save_memory_to_storage()
-    await message.answer("Всё, братан, будто самый мощный напас в жизни опустил — стёр вообще всю базу с чистого листа!")
+    await message.answer("Всё, братан, будто самый мощный напас в жизни опустил — стёр вообще всю базу этого чата с чистого листа!")
+
+
+# ==================== ОБРАБОТКА ВВОДА ДЛЯ АДМИНКИ/ЗАРПЛАТЫ И ОБЫЧНОГО ЧАТА ====================
+
+async def handle_pending_user_input(message: types.Message) -> bool:
+    user = message.from_user
+    if not user or user.id not in USER_INPUT_STATE:
+        return False
+
+    state = USER_INPUT_STATE[user.id]
+    if state.get("chat_id") != message.chat.id:
+        return False
+
+    action = state["action"]
+    raw = (message.text or "").strip()
+
+    if action == "admin_pass":
+        USER_INPUT_STATE.pop(user.id, None)
+        try:
+            await message.delete()
+        except Exception:
+            pass
+
+        if raw == ADMIN_PASSWORD:
+            grant_admin(user.id)
+            await save_memory_to_storage()
+            await message.answer(
+                "✅ <b>Доступ разрешён!</b> Твой аккаунт получил постоянный статус <b>Администратор</b>.\n\n"
+                "👑 <b>Админ-панель Кумара Напасовича:</b>",
+                reply_markup=build_admin_main_kb(),
+                parse_mode="HTML",
+            )
+        else:
+            await message.answer("❌ Неверный пароль от админки.")
+        return True
+
+    if action in ("sal_add_hours", "sal_sub_hours", "sal_set_rate"):
+        cleaned = raw.replace(",", ".")
+        try:
+            val = float(cleaned)
+            if val < 0 or val > 100000:
+                raise ValueError
+        except ValueError:
+            await message.answer("⚠️ Введи нормальное положительное число (например: <code>8</code> или <code>34.5</code>):", parse_mode="HTML")
+            return True
+
+        USER_INPUT_STATE.pop(user.id, None)
+        sal = get_user_salary(user.id)
+        if action == "sal_add_hours":
+            sal["hours"] = round(float(sal["hours"]) + val, 2)
+        elif action == "sal_sub_hours":
+            sal["hours"] = max(0.0, round(float(sal["hours"]) - val, 2))
+        elif action == "sal_set_rate":
+            sal["rate"] = round(val, 2)
+
+        await save_memory_to_storage()
+        text, kb = render_salary_view(user)
+        await message.answer(text, reply_markup=kb, parse_mode="HTML")
+        return True
+
+    if action == "sal_set_payday":
+        USER_INPUT_STATE.pop(user.id, None)
+        sal = get_user_salary(user.id)
+        if raw.isdigit() and 1 <= int(raw) <= 31:
+            sal["payday"] = int(raw)
+        else:
+            sal["payday"] = raw[:30]
+
+        await save_memory_to_storage()
+        text, kb = render_salary_view(user)
+        await message.answer(text, reply_markup=kb, parse_mode="HTML")
+        return True
+
+    return False
 
 
 @dp.message(F.text)
 async def chat_handler(message: types.Message):
-    text = message.text.strip()
+    text = (message.text or "").strip()
     if not text or text.startswith("/"):
         return
+
+    # Если пользователь вводит пароль админки или цифры для /salary — перехватываем здесь
+    if await handle_pending_user_input(message):
+        return
+
+    update_chat_meta(message)
 
     user = message.from_user
     sender_name = user.first_name if user else "Тип"
@@ -744,6 +1354,9 @@ async def chat_handler(message: types.Message):
 async def setup_bot_commands():
     commands = [
         BotCommand(command="help", description="Список всех команд и инструкция"),
+        BotCommand(command="info", description="Статистика твоего аккаунта и статус"),
+        BotCommand(command="salary", description="Отработанные часы и расчёт зарплаты"),
+        BotCommand(command="admin", description="Админ-панель управления"),
         BotCommand(command="details", description="Модель, аптайм и размер базы в облаке"),
         BotCommand(command="memory", description="Досье на пацанов и свежие движухи"),
         BotCommand(command="find", description="Найти факт в вечном архиве по слову"),
@@ -777,7 +1390,7 @@ async def main():
     BOT_INFO = await bot.get_me()
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
-    print("Кумар Напасович с вечным архивом и поиском вышел на связь!")
+    print("Кумар Напасович с админкой и учётом зарплаты вышел на связь!")
     await dp.start_polling(bot)
 
 
