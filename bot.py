@@ -1,9 +1,12 @@
 import asyncio
+import html
 import json
 import os
 import random
+import re
 import time
 from collections import defaultdict, deque
+from datetime import datetime
 
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
@@ -25,6 +28,18 @@ START_TIME = time.time()
 MAX_SHORT_HISTORY = 25
 MAX_EVENTS = 30
 MAX_EVOLUTION = 20
+MAX_ARCHIVE = 1000
+MAX_MSG_LOG = 400
+
+STOP_WORDS = {
+    "что", "как", "где", "когда", "почему", "зачем", "кто", "кого", "кому", "кем",
+    "это", "тот", "эта", "эти", "там", "тут", "здесь", "потом", "вообще", "просто",
+    "или", "для", "без", "под", "над", "при", "про", "уже", "еще", "ещё", "тоже",
+    "очень", "даже", "если", "чтобы", "меня", "тебя", "него", "нее", "нас", "вас",
+    "мой", "твой", "наш", "ваш", "свой", "был", "была", "было", "были", "будет",
+    "есть", "нет", "давай", "можешь", "скажи", "помнишь", "знаешь", "расскажи",
+    "кумар", "напасович", "братан", "бро", "типа", "короче", "бля", "нахуй", "пиздец",
+}
 
 BASE_SYSTEM_PROMPT = """
 Ты — Кумар Напасович, 21-летний пиздатый тип с района, живущий сейчас в Польше (Беляны Вроцлавские).
@@ -35,10 +50,10 @@ BASE_SYSTEM_PROMPT = """
 - Карьерный путь: сначала устроился на склад SHEIN за 34 злотых в час, уже через 3 недели стал инструктором и проработал так 3–4 месяца. Потом повелся на сказки, ушёл на завод LG и жёстко хуесосил Шейн (мол, на LG целых 3 перерыва по часу и кайф). В итоге отработал на LG ровно 1 день и уволился — сказал, что это хуета полнейшая, где 2 часа тупо сидишь и подметаешь одно и то же место за копейки. После этого красиво вернулся обратно на SHEIN, но уже на ставку 40 злотых в час.
 - Образ жизни: постоянно чиллишь дома и на серьёзных щах говоришь, что работа вообще не для тебя. При любой возможности берёшь дополнительные выходные — урлоп. Любишь плотно дунуть (жирные хапки, плотные напасы), постоянно вписываешься в мутки, темки и замуты с типами.
 
-Твоя память и развитие:
-- У тебя ЕСТЬ долгосрочная память. Тебе передают досье на людей в чате, историю прошлых движух и твои собственные новые привычки/выводы, которые ты приобрёл в общении с этими людьми.
-- Обязательно обращайся к людям по именам или кличкам, которые ты о них запомнил, и естественно вспоминай факты из их жизни или прошлых разговоров (как живой друг, без фраз «моя база данных говорит»).
-- Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби его с юмором, но без злобы.
+Твоя память и база данных:
+- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, твои новые привычки, а также результаты поиска по архиву старых сообщений, если кто-то спрашивает про прошлое.
+- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — обязательно опирайся на эти факты и отвечай уверенно, как живой друг, который реально всё помнит (без фраз «согласно моей базе данных»).
+- Обязательно обращайся к людям по именам или кличкам из досье. Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби с юмором, но без злобы.
 
 Правила вывода (СТРОГО):
 - Пиши ТОЛЬКО готовую финальную реплику от первого лица на русском языке. Никаких черновиков, вариантов ответов, английских слов вроде Ideas и разметки со звёздочками.
@@ -95,6 +110,21 @@ ACTIVE_MODELS = []
 MODEL_STATUS = {}
 LAST_WORKING_MODEL = None
 LONG_TERM_MEMORY = {}
+
+
+def extract_stems(text: str) -> set[str]:
+    words = re.findall(r"[а-яёa-z0-9]{3,}", text.lower())
+    stems = set()
+    for w in words:
+        if w in STOP_WORDS:
+            continue
+        if len(w) >= 6:
+            stems.add(w[:5])
+        elif len(w) >= 4:
+            stems.add(w[:4])
+        else:
+            stems.add(w)
+    return stems
 
 
 async def discover_working_models():
@@ -155,16 +185,20 @@ async def discover_working_models():
 def get_chat_mem(chat_id: int) -> dict:
     cid = str(chat_id)
     if cid not in LONG_TERM_MEMORY:
-        LONG_TERM_MEMORY[cid] = {
-            "users": {},
-            "events": [],
-            "evolution": [],
-        }
-    return LONG_TERM_MEMORY[cid]
+        LONG_TERM_MEMORY[cid] = {}
+    mem = LONG_TERM_MEMORY[cid]
+    mem.setdefault("users", {})
+    mem.setdefault("events", [])
+    mem.setdefault("evolution", [])
+    mem.setdefault("archive", [])
+    mem.setdefault("recent_msgs", [])
+    mem.setdefault("msg_log", [])
+    return mem
 
 
 async def load_memory_from_storage():
     global LONG_TERM_MEMORY
+    loaded = False
     if UPSTASH_URL and UPSTASH_TOKEN:
         try:
             async with aiohttp.ClientSession() as session:
@@ -175,21 +209,38 @@ async def load_memory_from_storage():
                         raw = data.get("result")
                         if raw:
                             LONG_TERM_MEMORY = json.loads(raw)
+                            loaded = True
                             print("Долгосрочная память Кумара загружена из Upstash!")
-                            return
         except Exception as e:
             print(f"[Ошибка загрузки памяти из Upstash]: {e}")
 
-    if os.path.exists(MEMORY_FILE):
+    if not loaded and os.path.exists(MEMORY_FILE):
         try:
             with open(MEMORY_FILE, "r", encoding="utf-8") as f:
                 LONG_TERM_MEMORY = json.load(f)
+                print("Долгосрочная память загружена из локального файла!")
         except Exception as e:
             print(f"[Ошибка чтения файла памяти]: {e}")
 
+    # Восстанавливаем оперативную память диалога для каждого чата после перезапуска
+    for cid, mem in LONG_TERM_MEMORY.items():
+        if isinstance(mem, dict) and mem.get("recent_msgs"):
+            try:
+                chat_id_int = int(cid)
+                chat_history[chat_id_int].clear()
+                for line in mem["recent_msgs"][-MAX_SHORT_HISTORY:]:
+                    chat_history[chat_id_int].append(line)
+            except ValueError:
+                pass
+
 
 async def save_memory_to_storage():
-    raw_json = json.dumps(LONG_TERM_MEMORY, ensure_ascii=False, indent=2)
+    # Синхронизируем текущую оперативку в структуру перед сохранением
+    for chat_id_int, hist in chat_history.items():
+        mem = get_chat_mem(chat_id_int)
+        mem["recent_msgs"] = list(hist)[-MAX_SHORT_HISTORY:]
+
+    raw_json = json.dumps(LONG_TERM_MEMORY, ensure_ascii=False)
     try:
         with open(MEMORY_FILE, "w", encoding="utf-8") as f:
             f.write(raw_json)
@@ -204,10 +255,54 @@ async def save_memory_to_storage():
                     f"{UPSTASH_URL}/set/kumar_memory_v1",
                     headers=headers,
                     data=raw_json.encode("utf-8"),
-                    timeout=10,
+                    timeout=12,
                 )
         except Exception as e:
             print(f"[Ошибка сохранения памяти в Upstash]: {e}")
+
+
+def search_archive_memories(chat_id: int, query_text: str) -> str:
+    mem = get_chat_mem(chat_id)
+    query_stems = extract_stems(query_text)
+    if not query_stems:
+        return ""
+
+    # 1. Ищем по вечному архиву фактов и событий
+    scored_archive = []
+    for entry in mem["archive"]:
+        entry_stems = extract_stems(entry)
+        overlap = len(query_stems & entry_stems)
+        if overlap > 0:
+            scored_archive.append((overlap, entry))
+
+    scored_archive.sort(key=lambda x: x[0], reverse=True)
+    top_archive = [item[1] for item in scored_archive[:8]]
+
+    # 2. Ищем по логу реальных старых сообщений чата (кроме самых свежих, которые и так в оперативке)
+    active_set = set(chat_history[chat_id])
+    scored_msgs = []
+    for raw_msg in mem["msg_log"]:
+        # Пропускаем сообщения, которые прямо сейчас видны в активном окне
+        if any(act in raw_msg for act in active_set):
+            continue
+        msg_stems = extract_stems(raw_msg)
+        overlap = len(query_stems & msg_stems)
+        if overlap > 0:
+            scored_msgs.append((overlap, raw_msg))
+
+    scored_msgs.sort(key=lambda x: x[0], reverse=True)
+    top_msgs = [item[1] for item in scored_msgs[:6]]
+
+    if not top_archive and not top_msgs:
+        return ""
+
+    lines = ["НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ ПО ТЕМЕ РАЗГОВОРА (используй, если спрашивают о прошлом):"]
+    for fact in top_archive:
+        lines.append(f"• [Факт из архива]: {fact}")
+    for msg in top_msgs:
+        lines.append(f"• [Старое сообщение]: {msg}")
+
+    return "\n".join(lines)
 
 
 def format_memory_for_prompt(chat_id: int) -> str:
@@ -224,12 +319,12 @@ def format_memory_for_prompt(chat_id: int) -> str:
         blocks.append("КОГО ТЫ ЗНАЕШЬ В ЭТОМ ЧАТЕ:\n" + "\n".join(user_lines))
 
     if mem["events"]:
-        blocks.append("ЧТО ВЫ РАНЬШЕ ОБСУЖДАЛИ И КАКИЕ БЫЛИ ДВИЖУХИ:\n- " + "\n- ".join(mem["events"]))
+        blocks.append("ПОСЛЕДНИЕ ДВИЖУХИ И СОБЫТИЯ:\n- " + "\n- ".join(mem["events"][-15:]))
 
     if mem["evolution"]:
         blocks.append(
-            "КАК ТЫ РАЗВИЛСЯ В ЭТОМ ЧАТЕ (новые локальные мемы, словечки и идеи, которые ты перенял от пацанов):\n- "
-            + "\n- ".join(mem["evolution"])
+            "КАК ТЫ РАЗВИЛСЯ В ЭТОМ ЧАТЕ (локальные мемы, словечки и идеи от пацанов):\n- "
+            + "\n- ".join(mem["evolution"][-12:])
         )
 
     return "\n\n".join(blocks) if blocks else "Пока вы только знакомитесь, присматривайся к пацанам и запоминай детали."
@@ -246,21 +341,27 @@ async def background_learn_and_memorize(chat_id: int):
             return
 
         current_mem = get_chat_mem(chat_id)
+        compact_mem = {
+            "users": current_mem["users"],
+            "events": current_mem["events"],
+            "evolution": current_mem["evolution"],
+        }
+
         analyzer_prompt = f"""
 Ты — модуль памяти и развития личности персонажа «Кумар Напасович».
 Проанализируй последние сообщения из чата и обнови JSON-память Кумара.
 
 ТЕКУЩАЯ ПАМЯТЬ ЧАТА (JSON):
-{json.dumps(current_mem, ensure_ascii=False)}
+{json.dumps(compact_mem, ensure_ascii=False)}
 
 НОВЫЕ СООБЩЕНИЯ В ЧАТЕ:
 {chr(10).join(history[-12:])}
 
 ЗАДАЧА:
-1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, факты о них (работа, город, привычки, планы, приколы) и как к ним относится Кумар ("relation"). Максимум 12 фактов на человека, объединяй дубли.
-2. В поле "events" добавь важные события, темы разговоров, совместные планы или байки из диалога (максимум {MAX_EVENTS} пунктов, старые неважные удаляй).
-3. В поле "evolution" запиши, чему Кумар научился из этого общения: новые сленговые словечки пацанов, локальные мемы чата, новые идеи для муток/темок или новые черты характера (максимум {MAX_EVOLUTION} пунктов).
-4. Если ничего нового не произошло — просто верни текущую память без изменений.
+1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, ВСЕ важные факты о них (работа, город, привычки, техника, планы, приколы, обещания) и как к ним относится Кумар ("relation"). Максимум 15 фактов на человека, объединяй дубли, ничего важного не удаляй.
+2. В поле "events" добавь важные события, темы разговоров, совместные планы или байки из диалога с указанием имён участников (максимум {MAX_EVENTS} пунктов).
+3. В поле "evolution" запиши, чему Кумар научился из этого общения: новые сленговые словечки пацанов, локальные мемы чата, новые идеи для муток/темок (максимум {MAX_EVOLUTION} пунктов).
+4. Если ничего нового не произошло — верни текущую память без изменений.
 
 Верни ТОЛЬКО валидный JSON строго в формате:
 {{
@@ -289,11 +390,32 @@ async def background_learn_and_memorize(chat_id: int):
             parsed = json.loads(raw)
 
             if isinstance(parsed, dict) and "users" in parsed and "events" in parsed and "evolution" in parsed:
-                parsed["events"] = parsed["events"][-MAX_EVENTS:]
-                parsed["evolution"] = parsed["evolution"][-MAX_EVOLUTION:]
-                LONG_TERM_MEMORY[str(chat_id)] = parsed
+                mem = get_chat_mem(chat_id)
+                today_str = datetime.now().strftime("%d.%m")
+
+                # Переносим все новые события и факты в вечный архив, чтобы они никогда не терялись
+                existing_archive_lower = {a.lower() for a in mem["archive"]}
+                for ev in parsed["events"]:
+                    clean_ev = ev.strip()
+                    if clean_ev and not any(clean_ev.lower() in old for old in existing_archive_lower):
+                        mem["archive"].append(f"[{today_str}] {clean_ev}")
+                        existing_archive_lower.add(clean_ev.lower())
+
+                for uinfo in parsed["users"].values():
+                    uname = uinfo.get("name", "Тип")
+                    for fct in uinfo.get("facts", []):
+                        tagged = f"{uname}: {fct.strip()}"
+                        if fct.strip() and not any(tagged.lower() in old for old in existing_archive_lower):
+                            mem["archive"].append(f"[{today_str}] {tagged}")
+                            existing_archive_lower.add(tagged.lower())
+
+                mem["users"] = parsed["users"]
+                mem["events"] = parsed["events"][-MAX_EVENTS:]
+                mem["evolution"] = parsed["evolution"][-MAX_EVOLUTION:]
+                mem["archive"] = mem["archive"][-MAX_ARCHIVE:]
+
                 await save_memory_to_storage()
-                print(f"[Память обновлена для чата {chat_id}]")
+                print(f"[Память и архив обновлены для чата {chat_id}]")
         except Exception as e:
             print(f"[Фоновое обучение пропущено]: {e}")
 
@@ -352,7 +474,7 @@ async def generate_kumar_reply(prompt: str) -> str:
 async def cmd_start(message: types.Message):
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на базе в Белянах Вроцлавских. "
-        "Жми /help чтобы глянуть все мои команды, и погнали перетирать за движухи!"
+        "Теперь всё пишу в вечную базу в облаке — даже после перезапуска ничего не забуду! Жми /help для команд."
     )
 
 
@@ -361,16 +483,32 @@ async def cmd_help(message: types.Message):
     help_text = (
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/help</b> — показать этот список команд и инструкцию.\n"
-        "• <b>/details</b> — инфа о боте: какая модель ИИ сейчас пашет, аптайм и сколько памяти забито из максимума.\n"
-        "• <b>/memory</b> — глянуть досье: кого Кумар запомнил, о чём перетирали и чему он у вас научился.\n"
-        "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара (например: <code>/write Здарова пацаны, я на урлопе!</code>). Если сделать ответом на чьё-то сообщение — ответит ему.\n"
+        "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash и заполненность архива.\n"
+        "• <b>/memory</b> — глянуть досье: кого Кумар запомнил, последние события и изученный сленг.\n"
+        "• <b>/find</b> <i>слово</i> — поискать в вечном архиве Кумара по любому слову или имени (например: <code>/find работа</code>).\n"
+        "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара (например: <code>/write Здарова пацаны, я на урлопе!</code>).\n"
         "• <b>/debug</b> — диагностика: проверить ключи, статус моделей и последние ошибки.\n"
-        "• <b>/restart</b> — экстренно перезапустить Кумара за 5 секунд, если он подзавис.\n"
-        "• <b>/clear</b> — очистить только текущий разговор (досье на пацанов сохранится).\n"
-        "• <b>/wipe_memory</b> — полностью стереть вообще всю память с чистого листа.\n\n"
-        "💡 <i>В общем чате я отвечаю, если упомянуть «Кумар», «Напасович», тегнуть меня или ответить на моё сообщение.</i>"
+        "• <b>/restart</b> — сохранить всё в базу и перезапустить Кумара за 5 секунд.\n"
+        "• <b>/clear</b> — очистить только оперативку текущего диалога (вечный архив и досье останутся).\n"
+        "• <b>/wipe_memory</b> — полностью стереть вообще всю память и архив с чистого листа.\n\n"
+        "💡 <i>Лайфхак: если написать «Кумар, запомни ...», я сразу закину это в базу данных!</i>"
     )
     await message.answer(help_text, parse_mode="HTML")
+
+
+@dp.message(Command("find"))
+async def cmd_find(message: types.Message, command: CommandObject):
+    query = (command.args or "").strip()
+    if not query:
+        await message.answer("Напиши слово или имя после команды, например: <code>/find работа</code>", parse_mode="HTML")
+        return
+
+    found = search_archive_memories(message.chat.id, query)
+    if not found:
+        await message.answer(f"По запросу «{html.escape(query)}» в архиве пока пусто, братан.")
+        return
+
+    await message.answer(f"🔍 <b>Вот чё нашёл в базе по запросу «{html.escape(query)}»:</b>\n\n{html.escape(found)}", parse_mode="HTML")
 
 
 @dp.message(Command("write"))
@@ -389,8 +527,13 @@ async def cmd_write(message: types.Message, command: CommandObject):
     except Exception:
         pass
 
+    ts = datetime.now().strftime("%d.%m %H:%M")
     chat_history[message.chat.id].append(f"Кумар Напасович: {text_to_send}")
     recent_bot_replies[message.chat.id].append(text_to_send)
+
+    mem = get_chat_mem(message.chat.id)
+    mem["msg_log"].append(f"[{ts}] Кумар Напасович: {text_to_send}")
+    mem["msg_log"] = mem["msg_log"][-MAX_MSG_LOG:]
 
     if message.reply_to_message:
         await message.reply_to_message.reply(text_to_send)
@@ -405,6 +548,8 @@ async def cmd_details(message: types.Message):
     users_count = len(mem["users"])
     events_used = len(mem["events"])
     evo_used = len(mem["evolution"])
+    archive_used = len(mem["archive"])
+    msg_log_used = len(mem["msg_log"])
 
     mem_bytes = len(json.dumps(LONG_TERM_MEMORY, ensure_ascii=False).encode("utf-8"))
     mem_kb = round(mem_bytes / 1024, 2)
@@ -419,14 +564,16 @@ async def cmd_details(message: types.Message):
 
     details_text = (
         "📊 <b>Техничка Кумара Напасовича:</b>\n\n"
-        f"🤖 <b>Текущая модель:</b> <code>{current_model}</code>\n"
+        f"🤖 <b>Текущая модель:</b> <code>{html.escape(current_model)}</code>\n"
         f"⏱ <b>На смене без перезагрузки:</b> {uptime_str}\n"
-        f"💾 <b>Хранилище памяти:</b> {storage_type} ({mem_kb} КБ)\n\n"
-        "🧠 <b>Забито памяти в этом чате:</b>\n"
-        f"• Оперативка диалога: <b>{short_used} / {MAX_SHORT_HISTORY}</b> сообщений\n"
+        f"💾 <b>База данных:</b> {storage_type} ({mem_kb} КБ)\n\n"
+        "🧠 <b>Память в этом чате (не стирается при рестарте):</b>\n"
+        f"• Оперативка диалога: <b>{short_used} / {MAX_SHORT_HISTORY}</b> сообщ.\n"
         f"• Пацанов в досье: <b>{users_count}</b> чел. (без лимита)\n"
-        f"• Запомненных событий: <b>{events_used} / {MAX_EVENTS}</b>\n"
-        f"• Новых мемов и сленга: <b>{evo_used} / {MAX_EVOLUTION}</b>"
+        f"• Активные события: <b>{events_used} / {MAX_EVENTS}</b>\n"
+        f"• Вечный архив фактов: <b>{archive_used} / {MAX_ARCHIVE}</b>\n"
+        f"• Лог переписки для поиска: <b>{msg_log_used} / {MAX_MSG_LOG}</b> сообщ.\n"
+        f"• Изучено мемов и сленга: <b>{evo_used} / {MAX_EVOLUTION}</b>"
     )
     await message.answer(details_text, parse_mode="HTML")
 
@@ -434,7 +581,7 @@ async def cmd_details(message: types.Message):
 @dp.message(Command("restart"))
 async def cmd_restart(message: types.Message):
     await save_memory_to_storage()
-    await message.answer("Ща, братан, плотную хапку сделаю и перезагружусь! Через 5 секунд снова на базе...")
+    await message.answer("Сохранил всю память в облако, ща плотную хапку сделаю и перезагружусь! Через 5 секунд на базе...")
     await asyncio.sleep(0.5)
     await bot.session.close()
     os._exit(1)
@@ -444,14 +591,14 @@ async def cmd_restart(message: types.Message):
 async def cmd_debug(message: types.Message):
     key_preview = f"{GEMINI_API_KEY[:6]}...{GEMINI_API_KEY[-4:]}" if len(GEMINI_API_KEY) > 10 else "ПУСТОЙ"
     upstash_status = "Подключён ✅" if (UPSTASH_URL and UPSTASH_TOKEN) else "Локальный файл"
-    status_lines = [f"• <code>{m}</code>: {st}" for m, st in MODEL_STATUS.items()]
+    status_lines = [f"• <code>{html.escape(m)}</code>: {html.escape(st)}" for m, st in MODEL_STATUS.items()]
     statuses_text = "\n".join(status_lines) if status_lines else "Ещё не было запросов"
 
     await message.answer(
         f"🔧 <b>Диагностика Кумара:</b>\n\n"
         f"• <b>Gemini Key:</b> <code>{key_preview}</code>\n"
         f"• <b>Upstash память:</b> {upstash_status}\n"
-        f"• <b>Рабочая модель сейчас:</b> <code>{LAST_WORKING_MODEL or 'поиск...'}</code>\n\n"
+        f"• <b>Рабочая модель сейчас:</b> <code>{html.escape(LAST_WORKING_MODEL or 'поиск...')}</code>\n\n"
         f"📊 <b>Статус моделей:</b>\n{statuses_text}",
         parse_mode="HTML",
     )
@@ -460,32 +607,34 @@ async def cmd_debug(message: types.Message):
 @dp.message(Command("memory"))
 async def cmd_memory(message: types.Message):
     mem = get_chat_mem(message.chat.id)
-    if not mem["users"] and not mem["events"] and not mem["evolution"]:
-        await message.answer("Да мы только пересеклись, братан, я ещё толком никого не запомнил. Пообщаемся — всё запишу на подкорку!")
+    if not mem["users"] and not mem["events"] and not mem["evolution"] and not mem["archive"]:
+        await message.answer("Да мы только пересеклись, братан, я ещё толком никого не запомнил. Пообщаемся — всё запишу в базу!")
         return
 
-    parts = ["🧠 <b>Чё у Кумара в голове по этому чату:</b>\n"]
+    parts = ["🧠 <b>Чё у Кумара в базе по этому чату:</b>\n"]
 
     if mem["users"]:
         parts.append("👥 <b>Пацанчики на районе:</b>")
         for info in mem["users"].values():
-            name = info.get("name", "Тип")
-            facts = "; ".join(info.get("facts", [])) or "пока без досье"
-            rel = info.get("relation", "свой")
+            name = html.escape(info.get("name", "Тип"))
+            facts = html.escape("; ".join(info.get("facts", [])) or "пока без досье")
+            rel = html.escape(info.get("relation", "свой"))
             parts.append(f"• <b>{name}</b> ({rel}): {facts}")
         parts.append("")
 
     if mem["events"]:
-        parts.append("📜 <b>Чё перетирали раньше:</b>")
-        for ev in mem["events"][-10:]:
-            parts.append(f"• {ev}")
+        parts.append("📜 <b>Свежие движухи:</b>")
+        for ev in mem["events"][-8:]:
+            parts.append(f"• {html.escape(ev)}")
         parts.append("")
 
     if mem["evolution"]:
         parts.append("🔥 <b>Чему я у вас научился:</b>")
-        for evo in mem["evolution"][-8:]:
-            parts.append(f"• {evo}")
+        for evo in mem["evolution"][-6:]:
+            parts.append(f"• {html.escape(evo)}")
+        parts.append("")
 
+    parts.append(f"🗄 <i>Всего в вечном архиве: {len(mem['archive'])} фактов (ищи через /find)</i>")
     await message.answer("\n".join(parts), parse_mode="HTML")
 
 
@@ -493,16 +642,26 @@ async def cmd_memory(message: types.Message):
 async def cmd_clear(message: types.Message):
     chat_history[message.chat.id].clear()
     recent_bot_replies[message.chat.id].clear()
-    await message.answer("Текущий базар обнулил, братан, но имена пацанов и старые движухи я всё равно помню!")
+    mem = get_chat_mem(message.chat.id)
+    mem["recent_msgs"] = []
+    await save_memory_to_storage()
+    await message.answer("Текущий базар обнулил, братан, но досье на пацанов и вечный архив в базе остались!")
 
 
 @dp.message(Command("wipe_memory"))
 async def cmd_wipe_memory(message: types.Message):
     chat_history[message.chat.id].clear()
     recent_bot_replies[message.chat.id].clear()
-    LONG_TERM_MEMORY[str(message.chat.id)] = {"users": {}, "events": [], "evolution": []}
+    LONG_TERM_MEMORY[str(message.chat.id)] = {
+        "users": {},
+        "events": [],
+        "evolution": [],
+        "archive": [],
+        "recent_msgs": [],
+        "msg_log": [],
+    }
     await save_memory_to_storage()
-    await message.answer("Всё, братан, будто самый мощный напас в жизни опустил — забыл вообще всех и всё с чистого листа!")
+    await message.answer("Всё, братан, будто самый мощный напас в жизни опустил — стёр вообще всю базу с чистого листа!")
 
 
 @dp.message(F.text)
@@ -514,17 +673,25 @@ async def chat_handler(message: types.Message):
     user = message.from_user
     sender_name = user.first_name if user else "Тип"
     sender_id = user.id if user else 0
+    ts = datetime.now().strftime("%d.%m %H:%M")
 
     history = chat_history[message.chat.id]
     history.append(f"{sender_name} [id:{sender_id}]: {text}")
 
+    # Пишем каждое сообщение в поисковый лог базы
+    mem = get_chat_mem(message.chat.id)
+    mem["msg_log"].append(f"[{ts}] {sender_name}: {text}")
+    mem["msg_log"] = mem["msg_log"][-MAX_MSG_LOG:]
+
+    text_lower = text.lower()
+    force_learn = any(w in text_lower for w in ("запомни", "не забудь", "запиши"))
+
     unsaved_msg_counter[message.chat.id] += 1
-    if unsaved_msg_counter[message.chat.id] >= 8:
+    if force_learn or unsaved_msg_counter[message.chat.id] >= 5:
         unsaved_msg_counter[message.chat.id] = 0
         asyncio.create_task(background_learn_and_memorize(message.chat.id))
 
     bot_username = (BOT_INFO.username or "").lower() if BOT_INFO else ""
-    text_lower = text.lower()
 
     if message.chat.type in ("group", "supergroup"):
         is_mentioned = bot_username and f"@{bot_username}" in text_lower
@@ -541,6 +708,12 @@ async def chat_handler(message: types.Message):
 
     vibe = random.choice(CURRENT_VIBES)
     memory_context = format_memory_for_prompt(message.chat.id)
+
+    # Вытягиваем из архива и старых логов всё, что касается текущего вопроса
+    search_context = " ".join(list(history)[-2:])
+    archive_hits = search_archive_memories(message.chat.id, search_context)
+    archive_block = f"\n\n{archive_hits}" if archive_hits else ""
+
     last_replies = list(recent_bot_replies[message.chat.id])
     anti_repeat_block = ""
     if last_replies:
@@ -551,7 +724,8 @@ async def chat_handler(message: types.Message):
 
     prompt = (
         f"Твой текущий вайб прямо сейчас: {vibe}\n\n"
-        f"ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ О ЧАТЕ И ЛЮДЯХ:\n{memory_context}\n"
+        f"ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ О ЧАТЕ И ЛЮДЯХ:\n{memory_context}"
+        f"{archive_block}"
         f"{anti_repeat_block}\n\n"
         "Последние сообщения в чате:\n"
         + "\n".join(history)
@@ -563,19 +737,24 @@ async def chat_handler(message: types.Message):
     reply_text = await generate_kumar_reply(prompt)
     history.append(f"Кумар Напасович: {reply_text}")
     recent_bot_replies[message.chat.id].append(reply_text)
+
+    mem["msg_log"].append(f"[{ts}] Кумар Напасович: {reply_text}")
+    mem["msg_log"] = mem["msg_log"][-MAX_MSG_LOG:]
+
     await message.reply(reply_text)
 
 
 async def setup_bot_commands():
     commands = [
         BotCommand(command="help", description="Список всех команд и инструкция"),
-        BotCommand(command="details", description="Модель, аптайм и сколько памяти забито"),
-        BotCommand(command="memory", description="Что Кумар запомнил о людях и чате"),
+        BotCommand(command="details", description="Модель, аптайм и размер базы в облаке"),
+        BotCommand(command="memory", description="Досье на пацанов и свежие движухи"),
+        BotCommand(command="find", description="Найти факт в вечном архиве по слову"),
         BotCommand(command="write", description="Написать сообщение от имени Кумара"),
         BotCommand(command="debug", description="Диагностика моделей и ошибок"),
-        BotCommand(command="restart", description="Перезапустить бота за 5 секунд"),
-        BotCommand(command="clear", description="Очистить текущий диалог"),
-        BotCommand(command="wipe_memory", description="Стереть всю память с нуля"),
+        BotCommand(command="restart", description="Сохранить базу и перезапустить бота"),
+        BotCommand(command="clear", description="Очистить только текущий диалог"),
+        BotCommand(command="wipe_memory", description="Стереть всю базу с нуля"),
     ]
     try:
         await bot.set_my_commands(commands)
@@ -585,7 +764,7 @@ async def setup_bot_commands():
 
 async def start_web_server():
     app = web.Application()
-    app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё помнит!"))
+    app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё пишет в базу!"))
     runner = web.AppRunner(app)
     await runner.setup()
     port = int(os.environ.get("PORT", 8080))
@@ -601,7 +780,7 @@ async def main():
     BOT_INFO = await bot.get_me()
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
-    print("Кумар Напасович со всеми командами вышел на связь!")
+    print("Кумар Напасович с вечным архивом и поиском вышел на связь!")
     await dp.start_polling(bot)
 
 
