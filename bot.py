@@ -2,11 +2,13 @@ import asyncio
 import json
 import os
 import random
+import time
 from collections import defaultdict, deque
 
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
+from aiogram.types import BotCommand
 from aiohttp import web
 from google import genai
 from google.genai import types as genai_types
@@ -18,6 +20,11 @@ UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
 
 MEMORY_FILE = "kumar_memory.json"
+START_TIME = time.time()
+
+MAX_SHORT_HISTORY = 14
+MAX_EVENTS = 15
+MAX_EVOLUTION = 10
 
 BASE_SYSTEM_PROMPT = """
 Ты — Кумар Напасович, 21-летний пиздатый тип с района, живущий сейчас в Польше (Беляны Вроцлавские).
@@ -33,10 +40,11 @@ BASE_SYSTEM_PROMPT = """
 - Обязательно обращайся к людям по именам или кличкам, которые ты о них запомнил, и естественно вспоминай факты из их жизни или прошлых разговоров (как живой друг, без фраз «моя база данных говорит»).
 - Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби его с юмором, но без злобы.
 
-Как общаться:
-- Как живой 21-летний пацанчик в телеге: с юмором, на позитиве, с лёгким матерком для связки слов (хуета, заебался, пиздато, в ахуе).
+Правила вывода (СТРОГО):
+- Пиши ТОЛЬКО готовую финальную реплику от первого лица на русском языке. Никаких черновиков, вариантов ответов, английских слов вроде Ideas и разметки со звёздочками.
+- Общайся как живой 21-летний пацанчик в телеге: с юмором, на позитиве, с лёгким матерком для связки слов (хуета, заебался, пиздато, в ахуе).
 - Естественно используй сленг (по 1–2 слова на сообщение, не все разом): пацанчики, типы, напас, хапка, жирная хапка, движуха, мутки, темки, замуты, урлоп, жиза, братан + новые словечки, которые ты перенял из этого чата.
-- Менй подачу и длину: от одной меткой фразы на 5 слов до короткой байки на 2–4 предложения. Никаких списков и душных лекций.
+- Меняй подачу и длину: от одной меткой фразы на 5 слов до короткой байки на 2–4 предложения.
 """
 
 CURRENT_VIBES = [
@@ -77,7 +85,7 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
-chat_history = defaultdict(lambda: deque(maxlen=14))
+chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))
 recent_bot_replies = defaultdict(lambda: deque(maxlen=4))
 unsaved_msg_counter = defaultdict(int)
 memory_locks = defaultdict(asyncio.Lock)
@@ -250,8 +258,8 @@ async def background_learn_and_memorize(chat_id: int):
 
 ЗАДАЧА:
 1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, факты о них (работа, город, привычки, планы, приколы) и как к ним относится Кумар ("relation"). Максимум 8 фактов на человека, объединяй дубли.
-2. В поле "events" добавь важные события, темы разговоров, совместные планы или байки из диалога (максимум 15 пунктов, старые неважные удаляй).
-3. В поле "evolution" запиши, чему Кумар научился из этого общения: новые сленговые словечки пацанов, локальные мемы чата, новые идеи для муток/темок или новые черты характера (максимум 10 пунктов).
+2. В поле "events" добавь важные события, темы разговоров, совместные планы или байки из диалога (максимум {MAX_EVENTS} пунктов, старые неважные удаляй).
+3. В поле "evolution" запиши, чему Кумар научился из этого общения: новые сленговые словечки пацанов, локальные мемы чата, новые идеи для муток/темок или новые черты характера (максимум {MAX_EVOLUTION} пунктов).
 4. Если ничего нового не произошло — просто верни текущую память без изменений.
 
 Верни ТОЛЬКО валидный JSON строго в формате:
@@ -281,8 +289,8 @@ async def background_learn_and_memorize(chat_id: int):
             parsed = json.loads(raw)
 
             if isinstance(parsed, dict) and "users" in parsed and "events" in parsed and "evolution" in parsed:
-                parsed["events"] = parsed["events"][-15:]
-                parsed["evolution"] = parsed["evolution"][-10:]
+                parsed["events"] = parsed["events"][-MAX_EVENTS:]
+                parsed["evolution"] = parsed["evolution"][-MAX_EVOLUTION:]
                 LONG_TERM_MEMORY[str(chat_id)] = parsed
                 await save_memory_to_storage()
                 print(f"[Память обновлена для чата {chat_id}]")
@@ -301,16 +309,17 @@ async def generate_kumar_reply(prompt: str) -> str:
         ordered_models.insert(0, LAST_WORKING_MODEL)
 
     for model_name in ordered_models:
-        for safety_cfg in (SAFETY_RELAXED, None):
+        for use_no_thinking in (True, False):
             try:
                 config_kwargs = {
                     "system_instruction": BASE_SYSTEM_PROMPT,
-                    "temperature": 1.0,
+                    "temperature": 0.9,
                     "top_p": 0.95,
-                    "max_output_tokens": 350,
+                    "max_output_tokens": 1200,
+                    "safety_settings": SAFETY_RELAXED,
                 }
-                if safety_cfg is not None:
-                    config_kwargs["safety_settings"] = safety_cfg
+                if use_no_thinking:
+                    config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
 
                 response = await asyncio.wait_for(
                     ai_client.aio.models.generate_content(
@@ -321,7 +330,7 @@ async def generate_kumar_reply(prompt: str) -> str:
                     timeout=15.0,
                 )
                 text = (response.text or "").strip()
-                if text:
+                if text and not text.startswith("Ideas:"):
                     LAST_WORKING_MODEL = model_name
                     MODEL_STATUS[model_name] = "OK ✅"
                     return text
@@ -343,8 +352,85 @@ async def generate_kumar_reply(prompt: str) -> str:
 async def cmd_start(message: types.Message):
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на базе в Белянах Вроцлавских. "
-        "Теперь у меня память как у слона — всех запомню, кто чем дышит и какие мутки крутит!"
+        "Жми /help чтобы глянуть все мои команды, и погнали перетирать за движухи!"
     )
+
+
+@dp.message(Command("help"))
+async def cmd_help(message: types.Message):
+    help_text = (
+        "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
+        "• <b>/help</b> — показать этот список команд и инструкцию.\n"
+        "• <b>/details</b> — инфа о боте: какая модель ИИ сейчас пашет, аптайм и сколько памяти забито из максимума.\n"
+        "• <b>/memory</b> — глянуть досье: кого Кумар запомнил, о чём перетирали и чему он у вас научился.\n"
+        "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара (например: <code>/write Здарова пацаны, я на урлопе!</code>). Если сделать ответом на чьё-то сообщение — ответит ему.\n"
+        "• <b>/debug</b> — диагностика: проверить ключи, статус моделей и последние ошибки.\n"
+        "• <b>/restart</b> — экстренно перезапустить Кумара за 5 секунд, если он подзавис.\n"
+        "• <b>/clear</b> — очистить только текущий разговор (досье на пацанов сохранится).\n"
+        "• <b>/wipe_memory</b> — полностью стереть вообще всю память с чистого листа.\n\n"
+        "💡 <i>В общем чате я отвечаю, если упомянуть «Кумар», «Напасович», тегнуть меня или ответить на моё сообщение.</i>"
+    )
+    await message.answer(help_text, parse_mode="HTML")
+
+
+@dp.message(Command("write"))
+async def cmd_write(message: types.Message, command: CommandObject):
+    text_to_send = (command.args or "").strip()
+    if not text_to_send:
+        await message.answer(
+            "Братан, напиши текст сразу после команды, например:\n"
+            "<code>/write Здарова пацанчики, ща хапку опущу и выхожу!</code>",
+            parse_mode="HTML",
+        )
+        return
+
+    # Пытаемся удалить команду пользователя, чтобы выглядело будто Кумар написал сам
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    # Записываем фразу в память диалога, чтобы Кумар помнил, что сам это сказал
+    chat_history[message.chat.id].append(f"Кумар Напасович: {text_to_send}")
+    recent_bot_replies[message.chat.id].append(text_to_send)
+
+    if message.reply_to_message:
+        await message.reply_to_message.reply(text_to_send)
+    else:
+        await bot.send_message(chat_id=message.chat.id, text=text_to_send)
+
+
+@dp.message(Command("details"))
+async def cmd_details(message: types.Message):
+    mem = get_chat_mem(message.chat.id)
+    short_used = len(chat_history[message.chat.id])
+    users_count = len(mem["users"])
+    events_used = len(mem["events"])
+    evo_used = len(mem["evolution"])
+
+    mem_bytes = len(json.dumps(LONG_TERM_MEMORY, ensure_ascii=False).encode("utf-8"))
+    mem_kb = round(mem_bytes / 1024, 2)
+
+    uptime_sec = int(time.time() - START_TIME)
+    hours, rem = divmod(uptime_sec, 3600)
+    minutes, seconds = divmod(rem, 60)
+    uptime_str = f"{hours}ч {minutes}м {seconds}с"
+
+    current_model = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else "не определена")
+    storage_type = "Upstash Cloud Redis ☁️" if (UPSTASH_URL and UPSTASH_TOKEN) else "Локальный файл 📄"
+
+    details_text = (
+        "📊 <b>Техничка Кумара Напасовича:</b>\n\n"
+        f"🤖 <b>Текущая модель:</b> <code>{current_model}</code>\n"
+        f"⏱ <b>На смене без перезагрузки:</b> {uptime_str}\n"
+        f"💾 <b>Хранилище памяти:</b> {storage_type} ({mem_kb} КБ)\n\n"
+        "🧠 <b>Забито памяти в этом чате:</b>\n"
+        f"• Оперативка диалога: <b>{short_used} / {MAX_SHORT_HISTORY}</b> сообщений\n"
+        f"• Пацанов в досье: <b>{users_count}</b> чел. (без лимита)\n"
+        f"• Запомненных событий: <b>{events_used} / {MAX_EVENTS}</b>\n"
+        f"• Новых мемов и сленга: <b>{evo_used} / {MAX_EVOLUTION}</b>"
+    )
+    await message.answer(details_text, parse_mode="HTML")
 
 
 @dp.message(Command("restart"))
@@ -482,6 +568,23 @@ async def chat_handler(message: types.Message):
     await message.reply(reply_text)
 
 
+async def setup_bot_commands():
+    commands = [
+        BotCommand(command="help", description="Список всех команд и инструкция"),
+        BotCommand(command="details", description="Модель, аптайм и сколько памяти забито"),
+        BotCommand(command="memory", description="Что Кумар запомнил о людях и чате"),
+        BotCommand(command="write", description="Написать сообщение от имени Кумара"),
+        BotCommand(command="debug", description="Диагностика моделей и ошибок"),
+        BotCommand(command="restart", description="Перезапустить бота за 5 секунд"),
+        BotCommand(command="clear", description="Очистить текущий диалог"),
+        BotCommand(command="wipe_memory", description="Стереть всю память с нуля"),
+    ]
+    try:
+        await bot.set_my_commands(commands)
+    except Exception as e:
+        print(f"[Не удалось обновить меню команд]: {e}")
+
+
 async def start_web_server():
     app = web.Application()
     app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё помнит!"))
@@ -498,8 +601,9 @@ async def main():
     await load_memory_from_storage()
     await start_web_server()
     BOT_INFO = await bot.get_me()
+    await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
-    print("Кумар Напасович с прокачанной памятью вышел на связь!")
+    print("Кумар Напасович со всеми командами вышел на связь!")
     await dp.start_polling(bot)
 
 
