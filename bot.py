@@ -118,7 +118,7 @@ MODEL_STATUS = {}
 LAST_WORKING_MODEL = None
 LONG_TERM_MEMORY = {}
 
-# Ожидание ручного ввода от пользователя: { user_id: {"action": str, "chat_id": int, "msg_id": int} }
+# Ожидание ручного ввода от пользователя: { user_id: {"action": str, "chat_id": int, ...} }
 USER_INPUT_STATE = {}
 
 
@@ -648,7 +648,6 @@ async def cmd_info(message: types.Message):
     user_dossier = mem["users"].get(str(user.id))
     dossier_facts = html.escape("; ".join(user_dossier.get("facts", []))) if user_dossier else "пока присматриваюсь"
 
-    # Считаем сколько сообщений этот человек написал в текущем чате по логу
     prefix = f"] {user.first_name}:"
     msg_count = sum(1 for line in mem["msg_log"] if prefix in line)
 
@@ -673,7 +672,6 @@ async def cmd_salary(message: types.Message):
     user = message.from_user
     if not user:
         return
-    # Сбрасываем старый незавершённый ввод, если был
     USER_INPUT_STATE.pop(user.id, None)
     text, kb = render_salary_view(user)
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
@@ -690,7 +688,6 @@ async def cmd_admin(message: types.Message, command: CommandObject):
 
     raw_pass = (command.args or "").strip()
 
-    # Удаляем сообщение с паролем в чате для безопасности
     if raw_pass:
         try:
             await message.delete()
@@ -724,7 +721,6 @@ async def cmd_admin(message: types.Message, command: CommandObject):
         await message.answer("❌ Неверный пароль от админки, братан.")
         return
 
-    # Если вызвали просто /admin без пароля
     USER_INPUT_STATE[user.id] = {"action": "admin_pass", "chat_id": message.chat.id}
     await message.answer(
         "🔐 <b>Вход в админ-панель</b>\n"
@@ -739,6 +735,9 @@ async def admin_callback_handler(callback: types.CallbackQuery):
     if not user or not is_admin(user.id):
         await callback.answer("⛔ У тебя нет прав администратора! Введи /admin и пароль.", show_alert=True)
         return
+
+    # Сбрасываем режим ожидания ввода при любом нажатии кнопки админки
+    USER_INPUT_STATE.pop(user.id, None)
 
     parts = callback.data.split(":")
     action = parts[1]
@@ -824,7 +823,7 @@ async def admin_callback_handler(callback: types.CallbackQuery):
 
         await callback.message.edit_text(
             "💬 <b>Чаты и переписки Кумара:</b>\n"
-            "Нажми на любой чат, чтобы прочитать последние сообщения:",
+            "Нажми на нужный чат или юзера, чтобы прочитать диалог и написать ему от имени бота:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode="HTML",
         )
@@ -839,6 +838,7 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             return
 
         meta = mem.get("chat_meta", {})
+        ctype = meta.get("type", "")
         title = html.escape(meta.get("title") or f"Чат {target_cid}")
         last_act = html.escape(meta.get("last_active") or "неизвестно")
         logs = mem.get("msg_log") or mem.get("recent_msgs") or []
@@ -846,7 +846,6 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         if not logs:
             body = "<i>Сообщений в логе пока нет.</i>"
         else:
-            # Берём последние 16 реплик и обрезаем длинные, чтобы уложиться в лимит Telegram (4096 символов)
             recent_lines = [html.escape(line[:220]) for line in logs[-16:]]
             body = "\n".join(recent_lines)
 
@@ -855,11 +854,87 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             f"🆔 ID: <code>{html.escape(target_cid)}</code> | 🕒 Активность: {last_act}\n\n"
             f"{body}"
         )
+
+        write_btn_text = "✉️ Написать в ЛС от имени бота" if ctype == "private" else "✉️ Написать в этот чат от бота"
+        kb_rows = [
+            [InlineKeyboardButton(text=write_btn_text, callback_data=f"adm:msg:{target_cid}")],
+        ]
+
+        # Если открыта группа и в ней есть запомненные участники — даём кнопку выбрать юзера для ЛС
+        if ctype != "private" and mem.get("users"):
+            kb_rows.append([
+                InlineKeyboardButton(text="👤 Написать участнику в ЛС", callback_data=f"adm:dmlist:{target_cid}")
+            ])
+
+        kb_rows.append([InlineKeyboardButton(text="🔄 Обновить переписку", callback_data=f"adm:view:{target_cid}")])
+        kb_rows.append([InlineKeyboardButton(text="⬅️ К списку чатов", callback_data="adm:chats")])
+
+        await callback.message.edit_text(
+            view_text[:4000],
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows),
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "dmlist" and len(parts) >= 3:
+        group_cid = parts[2]
+        mem = LONG_TERM_MEMORY.get(group_cid)
+        if not isinstance(mem, dict) or not mem.get("users"):
+            await callback.answer("Участники пока не записаны в базу", show_alert=True)
+            return
+
+        buttons = []
+        for uid, uinfo in list(mem["users"].items())[:15]:
+            uname = uinfo.get("name", f"Юзер {uid}")
+            buttons.append([
+                InlineKeyboardButton(
+                    text=f"✉️ {uname} (ID {uid})"[:55],
+                    callback_data=f"adm:msg:{uid}:{group_cid}",
+                )
+            ])
+        buttons.append([InlineKeyboardButton(text="⬅️ Назад к переписке", callback_data=f"adm:view:{group_cid}")])
+
+        await callback.message.edit_text(
+            "👤 <b>Кому написать в ЛС от имени Кумара?</b>\n"
+            "<i>Примечание: бот сможет отправить ЛС, если юзер хотя бы раз писал боту /start в личку.</i>",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "msg" and len(parts) >= 3:
+        target_cid = parts[2]
+        back_cid = parts[3] if len(parts) >= 4 else target_cid
+
+        target_mem = LONG_TERM_MEMORY.get(target_cid)
+        if isinstance(target_mem, dict) and target_mem.get("chat_meta", {}).get("title"):
+            target_label = html.escape(target_mem["chat_meta"]["title"])
+        else:
+            # Ищем имя в досье группы, если открывали через список участников
+            group_mem = LONG_TERM_MEMORY.get(back_cid)
+            u_info = group_mem.get("users", {}).get(target_cid) if isinstance(group_mem, dict) else None
+            target_label = html.escape(u_info["name"]) if isinstance(u_info, dict) and u_info.get("name") else f"ID {target_cid}"
+
+        USER_INPUT_STATE[user.id] = {
+            "action": "adm_send_dm",
+            "chat_id": callback.message.chat.id,
+            "target_cid": target_cid,
+            "back_cid": back_cid,
+            "target_label": target_label,
+        }
+
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔄 Обновить переписку", callback_data=f"adm:view:{target_cid}")],
-            [InlineKeyboardButton(text="⬅️ К списку чатов", callback_data="adm:chats")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"adm:view:{back_cid}")]
         ])
-        await callback.message.edit_text(view_text[:4000], reply_markup=kb, parse_mode="HTML")
+        await callback.message.edit_text(
+            f"✉️ <b>Отправка сообщения от имени Кумара</b>\n"
+            f"Получатель: <b>{target_label}</b> (<code>{html.escape(target_cid)}</code>)\n\n"
+            "Напиши следующим сообщением текст, который бот должен отправить:",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
         await callback.answer()
         return
 
@@ -1227,6 +1302,56 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             await message.answer("❌ Неверный пароль от админки.")
         return True
 
+    if action == "adm_send_dm":
+        USER_INPUT_STATE.pop(user.id, None)
+        if not is_admin(user.id):
+            await message.answer("⛔ Нет прав администратора.")
+            return True
+
+        target_cid_str = state["target_cid"]
+        back_cid_str = state.get("back_cid", target_cid_str)
+        target_label = state.get("target_label", target_cid_str)
+
+        try:
+            target_cid_int = int(target_cid_str)
+            await bot.send_message(chat_id=target_cid_int, text=raw)
+
+            # Записываем отправленное сообщение в историю и лог получателя, чтобы Кумар помнил это
+            ts = datetime.now().strftime("%d.%m %H:%M")
+            chat_history[target_cid_int].append(f"Кумар Напасович: {raw}")
+            recent_bot_replies[target_cid_int].append(raw)
+
+            target_mem = get_chat_mem(target_cid_int)
+            target_mem["msg_log"].append(f"[{ts}] Кумар Напасович: {raw}")
+            target_mem["msg_log"] = target_mem["msg_log"][-MAX_MSG_LOG:]
+            await save_memory_to_storage()
+
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✉️ Написать ещё", callback_data=f"adm:msg:{target_cid_str}:{back_cid_str}")],
+                [InlineKeyboardButton(text="⬅️ К переписке", callback_data=f"adm:view:{back_cid_str}")],
+                [InlineKeyboardButton(text="🏠 В админ-панель", callback_data="adm:main")],
+            ])
+            await message.answer(
+                f"✅ <b>Сообщение успешно отправлено от имени Кумара!</b>\n"
+                f"Получатель: <b>{target_label}</b>\n"
+                f"Текст: <i>{html.escape(raw)}</i>",
+                reply_markup=kb,
+                parse_mode="HTML",
+            )
+        except Exception as e:
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Назад к переписке", callback_data=f"adm:view:{back_cid_str}")],
+                [InlineKeyboardButton(text="🏠 В админ-панель", callback_data="adm:main")],
+            ])
+            await message.answer(
+                f"❌ <b>Не удалось отправить сообщение.</b>\n"
+                f"Причина: пользователь ещё ни разу не запускал бота в личке (<code>/start</code>) или заблокировал его.\n\n"
+                f"<i>Детали: {html.escape(str(e)[:120])}</i>",
+                reply_markup=kb,
+                parse_mode="HTML",
+            )
+        return True
+
     if action in ("sal_add_hours", "sal_sub_hours", "sal_set_rate"):
         cleaned = raw.replace(",", ".")
         try:
@@ -1273,7 +1398,6 @@ async def chat_handler(message: types.Message):
     if not text or text.startswith("/"):
         return
 
-    # Если пользователь вводит пароль админки или цифры для /salary — перехватываем здесь
     if await handle_pending_user_input(message):
         return
 
@@ -1390,7 +1514,7 @@ async def main():
     BOT_INFO = await bot.get_me()
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
-    print("Кумар Напасович с админкой и учётом зарплаты вышел на связь!")
+    print("Кумар Напасович с админкой и отправкой в ЛС вышел на связь!")
     await dp.start_polling(bot)
 
 
