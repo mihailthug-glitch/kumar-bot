@@ -51,33 +51,6 @@ KEBAB_PLACES = [
     "Kebab King (Wrocław)",
 ]
 
-CHILL_PLAYLIST = [
-    ("Miyagi & Andy Panda — Kosandra", "Плавный кач, под плотную хапку заходит как родной."),
-    ("Скриптонит — Положение", "Тягучий, жирный бит — чисто залипнуть и словить вайб."),
-    ("Jah Khalib — Лейла", "Мягкий, тёплый звук на максимальном чилле."),
-    ("Bob Marley — Three Little Birds", "Классика раскумара, после неё вообще похуй на любую суету."),
-    ("Damian Marley — Welcome to Jamrock", "Плотный рагга-кач, сразу хочется выйти на район."),
-    ("Wiz Khalifa & Snoop Dogg — Young, Wild & Free", "Гимн чилла и урлопа, база на все времена."),
-    ("Mac Miller — Self Care", "Космический, обволакивающий бит для вечернего расслабона."),
-    ("Tame Impala — The Less I Know The Better", "Психоделический грув, уносит куда-то далеко от хостела."),
-    ("Каспийский Груз — Табор уходит в небо", "Душевный пацанский вайб под вечерний перекур."),
-    ("Ноггано — Застрахуй братуху", "Чисто поугарать с пацанами на хате."),
-    ("Miyagi & Эндшпиль — I Got Love", "Вечный хит на позитиве, качает любую компанию."),
-    ("Nujabes — Feather", "Идеальный джазовый лоу-фай, чтобы выдохнуть после смены."),
-    ("Cymande — Dove", "Старый добрый фанк-соул, под который время замедляется."),
-    ("Кишлак — Я уёбываю в джаз", "Меланхоличный ночной вайб, если хочется залипнуть в окно."),
-    ("Travis Scott — ASTROTHUNDER", "Невесомый звук для полного отлёта."),
-    ("A$AP Rocky — L$D", "Тягучий, гипнотический трек — чисто закрыть глаза и чиллить."),
-    ("Баста & Смоки Мо — Каменные цветы", "Тяжёлый, вязкий бит с пацанской атмосферой."),
-    ("Snoop Dogg — Gin and Juice", "Солнечный калифорнийский раскумар."),
-    ("Chet Faker — Gold", "Гипнотический ритм для ночных посиделок."),
-    ("Gorillaz — Clint Eastwood", "Легендарный грув, который никогда не надоедает."),
-    ("Massive Attack — Teardrop", "Глубокий трип-хоп для полного релакса."),
-    ("Скриптонит — Цепи", "Мрачноватый, но дико качающий звук."),
-    ("Miyagi — Captain", "Спокойный, уверенный вайб на чилле."),
-    ("Red Hot Chili Peppers — Californication", "Лёгкий, атмосферный рок под вечерний закат."),
-]
-
 STOP_WORDS = {
     "что", "как", "где", "когда", "почему", "зачем", "кто", "кого", "кому", "кем",
     "это", "тот", "эта", "эти", "там", "тут", "здесь", "потом", "вообще", "просто",
@@ -101,28 +74,28 @@ BASE_SYSTEM_PROMPT = """
 - Вспоминай факты из своей биографии редко (примерно в 1 сообщении из 5–6) и только тогда, когда в чате реально зашла речь про работу, бабки, смены, выходные или ментов.
 
 Твоя память и база данных:
-- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, личную статистику смен/урлопов/кебабов собеседника и результаты поиска по архиву старых сообщений.
-- Если собеседник спрашивает, сколько у него урлопов, когда он брал урлоп, сколько часов отработал, какая у него зарплата или сколько кебабов он съел — ОБЯЗАТЕЛЬНО назови точные цифры и даты из блока «ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ».
-- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — опирайся на эти факты и отвечай уверенно, как живой друг, который реально всё помнит (без фраз «согласно моей базе данных»).
+- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, личную статистику смен/урлопов/напасов собеседника и результаты поиска по архиву старых сообщений.
+- Если собеседник спрашивает про свои напасы, баланс, кебабы, авторитет или зарплату — ОБЯЗАТЕЛЬНО назови точные цифры из блока «ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ».
+- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — опирайся на эти факты и отвечай уверенно, как живой друг, который реально всё помнит.
 - Обязательно обращайся к людям по именам или кличкам из досье. Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби с юмором, но без злобы.
 
 Правила вывода (СТРОГО):
 - Пиши ТОЛЬКО готовую финальную реплику от первого лица на русском языке. Никаких черновиков, вариантов ответов, английских слов вроде Ideas и разметки со звёздочками.
 - Общайся как живой 21-летний пацанчик в телеге: с юмором, на позитиве, с лёгким матерком для связки слов (хуета, заебался, пиздато, в ахуе).
-- Естественно используй сленг в меру (по 1 слову на сообщение, не пихай все слова подряд): пацанчики, типы, напас, хапка, движуха, мутки, темки, замуты, урлоп, жиза, братан + новые словечки, которые ты перенял из этого чата.
+- Естественно используй сленг в меру: пацанчики, типы, напас, хапка, движуха, мутки, темки, замуты, урлоп, жиза, братан + новые словечки из чата.
 - Меняй подачу и длину: от одной меткой фразы на 4–6 слов до короткой реплики на 2–3 предложения.
 """
 
 EXCUSE_SYSTEM_PROMPT = """
 Ты — Кумар Напасович, гений жизненных отмазок и мастер красиво выкрутиться из любой передряги.
-Тебе дают ситуацию, в которую попал твой братан. Твоя задача — придумать максимально правдоподобную, живую и убедительную отмазку в его пользу, в которую реально поверят (начальник, координатор, девушка, друг или препод).
+Тебе дают ситуацию, в которую попал твой братан. Твоя задача — придумать максимально правдоподобную, живую и убедительную отмазку в его пользу, в которую реально поверят.
 
 Формат ответа (СТРОГО):
-1. Сначала напиши сам текст отмазки от первого лица (без кавычек и без мата, если это для работы/учёбы, чтобы можно было сразу скопировать и отправить собеседнику).
-2. Через пустую строку добавь 1–2 коротких совета от себя (от лица Кумара, по-пацански), как лучше эту отмазку подать, чтобы не спалиться.
+1. Сначала напиши сам текст отмазки от первого лица (без кавычек и без мата, чтобы можно было сразу скопировать и отправить).
+2. Через пустую строку добавь 1–2 коротких совета от себя (от лица Кумара, по-пацански), как лучше эту отмазку подать.
 
 Правила:
-- Не придумывай сказки про инопланетян — причина должна быть жизненной, логичной и труднопроверяемой.
+- Причина должна быть жизненной, логичной и труднопроверяемой.
 - Не используй звёздочки (**), решётки (#) и другую Markdown-разметку — пиши чистым текстом.
 - Не упоминай склад SHEIN, завод LG или Молдову, если сама ситуация этого не касается.
 """
@@ -186,7 +159,7 @@ def now_local() -> datetime:
     return datetime.now(LOCAL_TZ)
 
 
-# ==================== РАБОТА С ГЛОБАЛЬНЫМИ ДАННЫМИ ====================
+# ==================== РАБОТА С ГЛОБАЛЬНЫМИ ДАННЫМИ И ЭКОНОМИКОЙ НАПАСОВ ====================
 
 def get_global_data() -> dict:
     if "_global" not in LONG_TERM_MEMORY or not isinstance(LONG_TERM_MEMORY["_global"], dict):
@@ -194,7 +167,7 @@ def get_global_data() -> dict:
     g = LONG_TERM_MEMORY["_global"]
     g.setdefault("admins", [])
     g.setdefault("salaries", {})
-    g.setdefault("kebabs", {})
+    g.setdefault("economy", {})  # {user_id: {"napas_balance": int, "authority": int, "kebabs_count": int, "last_free_ts": float}}
     if not isinstance(g.get("alarms"), list):
         g["alarms"] = []
     return g
@@ -210,6 +183,24 @@ def grant_admin(user_id: int):
         g["admins"].append(user_id)
 
 
+def get_user_economy(user_id: int) -> dict:
+    g = get_global_data()
+    uid = str(user_id)
+    if uid not in g["economy"] or not isinstance(g["economy"][uid], dict):
+        g["economy"][uid] = {
+            "balance": 50,  # Стартовый подгон напасов новичку
+            "authority": 10,
+            "kebabs": 0,
+            "last_free_ts": 0.0,
+        }
+    e = g["economy"][uid]
+    e.setdefault("balance", 50)
+    e.setdefault("authority", 10)
+    e.setdefault("kebabs", 0)
+    e.setdefault("last_free_ts", 0.0)
+    return e
+
+
 def get_user_salary(user_id: int) -> dict:
     g = get_global_data()
     uid = str(user_id)
@@ -222,17 +213,6 @@ def get_user_salary(user_id: int) -> dict:
     if not isinstance(s.get("urlops"), list):
         s["urlops"] = []
     return s
-
-
-def get_user_kebab_stats(user_id: int) -> dict:
-    g = get_global_data()
-    uid = str(user_id)
-    if uid not in g["kebabs"] or not isinstance(g["kebabs"][uid], dict):
-        g["kebabs"][uid] = {"spots": {spot: 0 for spot in KEBAB_PLACES}}
-    k = g["kebabs"][uid]
-    if not isinstance(k.get("spots"), dict) or not k["spots"]:
-        k["spots"] = {spot: 0 for spot in KEBAB_PLACES}
-    return k
 
 
 def fmt_num(val: float) -> str:
@@ -316,7 +296,7 @@ def parse_alarm_datetime(raw: str) -> datetime | None:
     return None
 
 
-# ==================== СИСТЕМА БЭКАПОВ В UPSTASH (3 ПОСЛЕДНИЕ ВЕРСИИ) ====================
+# ==================== СИСТЕМА БЭКАПОВ В UPSTASH ====================
 
 async def load_backups_list() -> list[dict]:
     if UPSTASH_URL and UPSTASH_TOKEN:
@@ -376,7 +356,6 @@ async def create_memory_backup(reason: str = "Авто-бэкап при обн�
     snap_hash = hashlib.md5(snapshot_str.encode("utf-8")).hexdigest()[:12]
 
     backups = await load_backups_list()
-    # Если это авто-бэкап при рестарте и база не менялась с последнего снимка — не плодим дубли
     if reason.startswith("Авто") and backups and backups[-1].get("hash") == snap_hash:
         return False, "Изменений с прошлого бэкапа не было"
 
@@ -661,6 +640,11 @@ def format_memory_for_prompt(chat_id: int) -> str:
 
 
 def format_sender_personal_stats(user_id: int, sender_name: str) -> str:
+    econ = get_user_economy(user_id)
+    bal = econ["balance"]
+    auth = econ["authority"]
+    kebs = econ["kebabs"]
+
     sal = get_user_salary(user_id)
     hours = float(sal["hours"])
     rate = float(sal["rate"])
@@ -668,16 +652,13 @@ def format_sender_personal_stats(user_id: int, sender_name: str) -> str:
     urlops = sal.get("urlops", [])
     urlops_str = ", ".join(str(d) for d in urlops) if urlops else "ещё не брал"
 
-    keb = get_user_kebab_stats(user_id)
-    spots = keb.get("spots", {})
-    total_kebabs = sum(int(v) for v in spots.values())
-    spots_breakdown = ", ".join(f"{k}: {v}" for k, v in spots.items() if int(v) > 0) or "пока 0"
-
     return (
         f"ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ ({sender_name}, ID {user_id}):\n"
+        f"- Баланс напасов: {bal} шт.\n"
+        f"- Авторитет: {auth} pts\n"
+        f"- Съедено кебабов: {kebs} шт.\n"
         f"- Взято урлопов: {len(urlops)} шт. (даты: {urlops_str})\n"
-        f"- Отработано часов: {fmt_num(hours)} ч., ставка: {fmt_num(rate)} zł/ч, к выплате: {fmt_num(total)} zł\n"
-        f"- Съедено кебабов всего: {total_kebabs} шт. ({spots_breakdown})"
+        f"- Отработано часов: {fmt_num(hours)} ч., ставка: {fmt_num(rate)} zł/ч, к выплате: {fmt_num(total)} zł"
     )
 
 
@@ -969,60 +950,55 @@ def render_salary_view(user: types.User, banner: str = "") -> tuple[str, InlineK
     return text, kb
 
 
-def render_kebab_card(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
-    keb = get_user_kebab_stats(user.id)
-    spots: dict = keb["spots"]
-    total = sum(int(v) for v in spots.values())
+def render_kebab_view(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    econ = get_user_economy(user.id)
+    bal = econ["balance"]
+    auth = econ["authority"]
+    kebs = econ["kebabs"]
     name = html.escape(user.first_name or "Братан")
 
-    lines = []
-    if banner:
-        lines.append(f"{banner}\n")
-    lines.append(f"🥙 <b>Кебаб-трекер — {name}</b>")
-    lines.append("📍 <i>Ближайшие точки (Беляны / Вроцлав) и твой счёт:</i>\n")
-
-    buttons = []
-    for idx, (place, count) in enumerate(spots.items()):
-        c = int(count)
-        lines.append(f"• <b>{html.escape(place)}</b> — <b>{c}</b> шт.")
-        short_name = place[:28] + ("…" if len(place) > 28 else "")
-        buttons.append([
-            InlineKeyboardButton(text=f"➕ {short_name} ({c})", callback_data=f"kebab_plus_{idx}"),
-            InlineKeyboardButton(text="➖", callback_data=f"kebab_minus_{idx}"),
-        ])
-
-    lines.append(f"\n🔥 <b>Всего съедено кебабов:</b> <b>{total}</b> шт.")
-
-    maps_link = "[https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie](https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie)"
-    buttons.append([InlineKeyboardButton(text="➕ Добавить свою кебабную", callback_data="kebab_new")])
-    buttons.append([InlineKeyboardButton(text="🗺 Открыть кебабные на карте", url=maps_link)])
-
-    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=buttons)
-
-
-def render_music_card(prev_index: int = -1) -> tuple[str, InlineKeyboardMarkup]:
-    pool = [i for i in range(len(CHILL_PLAYLIST)) if i != prev_index]
-    idx = random.choice(pool) if pool else 0
-    title, vibe_note = CHILL_PLAYLIST[idx]
-
-    query = urllib.parse.quote_plus(title)
-    yt_link = f"[https://www.youtube.com/results?search_query=](https://www.youtube.com/results?search_query=){query}"
-    sp_link = f"[https://open.spotify.com/search/](https://open.spotify.com/search/){query}"
-
+    header = f"{banner}\n\n" if banner else ""
     text = (
-        "🎧 <b>Музло для плотного раскумара:</b>\n\n"
-        f"🎵 <b>{html.escape(title)}</b>\n"
-        f"💬 <i>{html.escape(vibe_note)}</i>\n\n"
-        "Жми кнопку ниже, врубай на полную и чилль:"
+        f"{header}"
+        f"🥙 <b>Кебаб-трекер & Магазин — {name}</b>\n\n"
+        f"🚬 <b>Твои напасы:</b> <b>{bal}</b> шт.\n"
+        f"🔥 <b>Авторитет:</b> <b>{auth}</b> pts\n"
+        f"🌯 <b>Съедено кебабов:</b> <b>{kebs}</b> шт.\n\n"
+        "📍 <i>Ближайшие точки (Беляны Вроцлавские / Вроцлав):</i>\n"
+        "• Berlin Doner Kebap (Aleja Bielany)\n"
+        "• Zahir Kebab (Bielany / Wrocław)\n"
+        "• Bafra Kebab (Bielany Wrocławskie)\n"
+        "• Kebab King (Wrocław)\n\n"
+        "🛒 <b>Хочешь поднять авторитет или рискнуть? Загляни в магазин: /shop</b>"
+    )
+    maps_link = "[https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie](https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie)"
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🛒 Открыть Магазин (/shop)", callback_data="shop:main")],
+        [InlineKeyboardButton(text="🗺 Ближайшие кебабные на карте", url=maps_link)],
+        [InlineKeyboardButton(text="🔄 Обновить", callback_data="kebab:main")],
+    ])
+    return text, kb
+
+
+def render_shop_view(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
+    econ = get_user_economy(user.id)
+    bal = econ["balance"]
+    name = html.escape(user.first_name or "Братан")
+
+    header = f"{banner}\n\n" if banner else ""
+    text = (
+        f"{header}"
+        f"🛒 <b>Районный Магазин у Кумара — {name}</b>\n\n"
+        f"🚬 <b>Твой баланс:</b> <b>{bal}</b> напасов\n\n"
+        "1️⃣ 🌯 <b>Купить кебаб</b> (Цена: <b>15 напасов</b>)\n"
+        "    └ <i>Дает +1 к кебабам и <b>+5 к авторитету</b>.</i>\n\n"
+        "2️⃣ 🎲 <b>Пойти на замут</b> (Цена: <b>60 напасов</b>)\n"
+        "    └ <i>Рисковая тема: 60% шанс поднять от 40 до 100 напасов, и 40% шанс словить «ненаход» и потерять 60 напасов.</i>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="▶️ YouTube", url=yt_link),
-            InlineKeyboardButton(text="💚 Spotify", url=sp_link),
-        ],
-        [
-            InlineKeyboardButton(text="🎲 Скинуть другой трек", callback_data=f"music_reroll_{idx}"),
-        ],
+        [InlineKeyboardButton(text="🌯 Купить кебаб (15 напасов)", callback_data="shop:buy_kebab")],
+        [InlineKeyboardButton(text="🎲 Пойти на замут (60 напасов)", callback_data="shop:zamut")],
+        [InlineKeyboardButton(text="🥙 Назад к кебабам", callback_data="kebab:main")],
     ])
     return text, kb
 
@@ -1066,14 +1042,14 @@ def render_alarm_view(user: types.User, chat_id: int, banner: str = "") -> tuple
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-# ==================== ОБЫЧНЫЕ КОМАНДЫ БОТА ====================
+# ==================== ОВЕРДФРАФ И ОСНОВНЫЕ КОМАНДЫ ====================
 
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     update_chat_meta(message)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть все команды, /gen для отмазок, /kebab для кебаб-трекера, /music для музла или /salary для учёта смен!"
+        "Жми /help чтобы глянуть все команды, /free чтобы забрать ежедневные напасы, /shop для покупок или /kebab для трекера!"
     )
 
 
@@ -1081,23 +1057,174 @@ async def cmd_start(message: types.Message):
 async def cmd_help(message: types.Message):
     help_text = (
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
-        "• <b>/gen</b> <i>ситуация</i> — генератор железных оправданий и отмазок.\n"
-        "• <b>/kebab</b> — ближайшие кебабные и счётчик съеденных кебабов.\n"
-        "• <b>/music</b> — скинуть трек для плотного раскумара.\n"
+        "• <b>/free</b> — забрать ежедневный бонус (от 1 до 35 напасов).\n"
+        "• <b>/shop</b> — районный магазин (купить кебаб за 15 или пойти на замут за 60).\n"
+        "• <b>/pay [кол-во]</b> — передать напасы пацану (ответом на его сообщение).\n"
+        "• <b>/kebab</b> — кебаб-трекер и твоя статистика.\n"
+        "• <b>/info</b> — баланс напасов, авторитет, кебабы и статус.\n"
+        "• <b>/gen</b> <i>ситуация</i> — генератор железных отмазок.\n"
         "• <b>/alarm</b> — поставить напоминание на точную дату и время.\n"
         "• <b>/salary</b> — учёт часов, ставки, зарплаты и урлопов.\n"
-        "• <b>/info</b> — твоя статистика аккаунта и статус доступа.\n"
-        "• <b>/admin</b> — админ-панель (чаты, ЛС от бота, бэкапы и откат).\n"
+        "• <b>/admin</b> — админ-панель управления и бэкапы.\n"
         "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash.\n"
-        "• <b>/memory</b> — досье: кого Кумар запомнил, события и изученный сленг.\n"
+        "• <b>/memory</b> — досье: кого Кумар запомнил и изученный сленг.\n"
         "• <b>/find</b> <i>слово</i> — поиск по вечному архиву переписки.\n"
         "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара.\n"
-        "• <b>/debug</b> — диагностика ключей, моделей и ошибок.\n"
+        "• <b>/debug</b> — диагностика моделей и ошибок.\n"
         "• <b>/restart</b> — сохранить базу и перезапустить бота за 5 секунд.\n"
         "• <b>/clear</b> — очистить оперативку текущего диалога.\n"
         "• <b>/wipe_memory</b> — полностью стереть память этого чата с нуля."
     )
     await message.answer(help_text, parse_mode="HTML")
+
+
+@dp.message(Command("free"))
+async def cmd_free(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    econ = get_user_economy(user.id)
+    now_ts = now_local().timestamp()
+    cooldown = 24 * 3600  # 24 часа
+
+    if now_ts - econ["last_free_ts"] < cooldown:
+        left_sec = int(cooldown - (now_ts - econ["last_free_ts"]))
+        hours, rem = divmod(left_sec, 3600)
+        mins = rem // 60
+        await message.reply(
+            f"⏳ Братан, ты уже получал халявные напасы сегодня! Следующий подгон будет через <b>{hours} ч. {mins} мин.</b>"
+        )
+        return
+
+    reward = random.randint(1, 35)
+    econ["balance"] += reward
+    econ["last_free_ts"] = now_ts
+    await save_memory_to_storage()
+
+    await message.reply(
+        f"🎁 <b>Красава, братан!</b> Кумар выделил тебе ежедневный подгон.\n"
+        f"➕ На твой счёт зачислено: <b>{reward} напасов</b>!\n"
+        f"💰 Текущий баланс: <b>{econ['balance']} напасов</b>."
+    )
+
+
+@dp.message(Command("pay"))
+async def cmd_pay(message: types.Message, command: CommandObject):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    if not message.reply_to_message or not message.reply_to_message.from_user:
+        await message.reply("⚠️ Чтобы передать напасы, ответь командой <code>/pay 50</code> на сообщение того пацана, кому хочешь скинуть!")
+        return
+
+    target_user = message.reply_to_message.from_user
+    if target_user.id == user.id:
+        await message.reply("⚠️ Самому себе переводить напасы — это шизофрения, братан.")
+        return
+
+    args = (command.args or "").strip()
+    if not args.isdigit():
+        await message.reply("⚠️ Укажи корректное количество напасов числом, например: <code>/pay 25</code>", parse_mode="HTML")
+        return
+
+    amount = int(args)
+    if amount <= 0:
+        await message.reply("⚠️ Количество должно быть больше нуля.")
+        return
+
+    sender_econ = get_user_economy(user.id)
+    if sender_econ["balance"] < amount:
+        await message.reply(f"❌ Не хватает напасов, братан! У тебя на балансе только <b>{sender_econ['balance']}</b> шт.", parse_mode="HTML")
+        return
+
+    target_econ = get_user_economy(target_user.id)
+    sender_econ["balance"] -= amount
+    target_econ["balance"] += amount
+    await save_memory_to_storage()
+
+    target_name = html.escape(target_user.first_name or "Братан")
+    sender_name = html.escape(user.first_name or "Братан")
+
+    await message.reply(
+        f"🤝 <b>Перевод успешно выполнен!</b>\n"
+        f"👤 <b>{sender_name}</b> скинул <b>{amount} напасов</b> для <b>{target_name}</b>.\n"
+        f"💰 Твой баланс: {sender_econ['balance']} напасов."
+    )
+
+
+@dp.message(Command("shop"))
+async def cmd_shop(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    USER_INPUT_STATE.pop(user.id, None)
+    text, kb = render_shop_view(user)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.callback_query(F.data.startswith("shop:"))
+async def shop_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "main":
+        text, kb = render_shop_view(user)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    econ = get_user_economy(user.id)
+
+    if action == "buy_kebab":
+        cost = 15
+        if econ["balance"] < cost:
+            await callback.answer(f"❌ Мало напасов! Нужно {cost}, а у тебя {econ['balance']}.", show_alert=True)
+            return
+
+        econ["balance"] -= cost
+        econ["kebabs"] += 1
+        econ["authority"] += 5
+        await save_memory_to_storage()
+
+        banner = f"✅ Ты успешно заточил кебаб за {cost} напасов! (+1 кебаб, +5 авторитета)."
+        text, kb = render_shop_view(user, banner=banner)
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer("Приятного аппетита, бро! 🌯")
+        return
+
+    if action == "zamut":
+        cost = 60
+        if econ["balance"] < cost:
+            await callback.answer(f"❌ Для замута нужно минимум {cost} напасов (у тебя {econ['balance']}).", show_alert=True)
+            return
+
+        econ["balance"] -= cost
+        # 40% шанс ненахода, 60% шанс профита
+        roll = random.random()
+        if roll < 0.40:
+            await save_memory_to_storage()
+            banner = "❌ <b>Брат, невезуха... У тебя ненаход!</b> Менты прижали или тема сорвалась, 60 напасов улетели в трубу."
+            text, kb = render_shop_view(user, banner=banner)
+            await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+            await callback.answer("Ненаход...", show_alert=True)
+        else:
+            profit = random.randint(40, 100)
+            econ["balance"] += profit
+            econ["authority"] += 10
+            await save_memory_to_storage()
+            banner = f"🔥 <b>Замут прошёл успешно!</b> Тема выгорела на ура. Ты поднял <b>+{profit} напасов</b> и +10 к авторитету!"
+            text, kb = render_shop_view(user, banner=banner)
+            await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+            await callback.answer(f"+{profit} напасов профита!", show_alert=True)
+        return
 
 
 @dp.message(Command("kebab"))
@@ -1106,80 +1233,20 @@ async def cmd_kebab(message: types.Message):
     if not user:
         return
     USER_INPUT_STATE.pop(user.id, None)
-    text, kb = render_kebab_card(user)
+    text, kb = render_kebab_view(user)
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
-@dp.callback_query(F.data.startswith("kebab_"))
-async def kebab_buttons_handler(callback: types.CallbackQuery):
+@dp.callback_query(F.data.startswith("kebab:"))
+async def kebab_callback_handler(callback: types.CallbackQuery):
     user = callback.from_user
     if not user:
         return
-
-    data = callback.data
-
-    if data == "kebab_main":
-        USER_INPUT_STATE.pop(user.id, None)
-        text, kb = render_kebab_card(user)
+    parts = callback.data.split(":")
+    if len(parts) >= 2 and parts[1] == "main":
+        text, kb = render_kebab_view(user)
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
         await callback.answer()
-        return
-
-    if data == "kebab_new":
-        USER_INPUT_STATE[user.id] = {"action": "keb_add_spot", "chat_id": callback.message.chat.id}
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="kebab_main")]])
-        await callback.message.edit_text(
-            "🥙 <b>Добавление новой кебабной</b>\n"
-            "Напиши следующим сообщением название точки (например: <code>Piri Piri Wrocław</code>):",
-            reply_markup=kb,
-            parse_mode="HTML",
-        )
-        await callback.answer()
-        return
-
-    if data.startswith("kebab_plus_") or data.startswith("kebab_minus_"):
-        is_plus = data.startswith("kebab_plus_")
-        idx_str = data.rsplit("_", 1)[-1]
-        if not idx_str.isdigit():
-            await callback.answer()
-            return
-
-        idx = int(idx_str)
-        keb = get_user_kebab_stats(user.id)
-        keys = list(keb["spots"].keys())
-        if not (0 <= idx < len(keys)):
-            await callback.answer("Точка не найдена")
-            return
-
-        spot = keys[idx]
-        cur = int(keb["spots"].get(spot, 0))
-        if is_plus:
-            keb["spots"][spot] = cur + 1
-            toast = f"+1 кебаб ({spot[:22]}) 🥙"
-        else:
-            keb["spots"][spot] = max(0, cur - 1)
-            toast = f"-1 кебаб ({spot[:22]})"
-
-        await save_memory_to_storage()
-        text, kb = render_kebab_card(user)
-        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
-        await callback.answer(toast)
-        return
-
-
-@dp.message(Command("music"))
-async def cmd_music(message: types.Message):
-    text, kb = render_music_card(prev_index=-1)
-    await message.answer(text, reply_markup=kb, parse_mode="HTML")
-
-
-@dp.callback_query(F.data.startswith("music_reroll_"))
-async def music_reroll_handler(callback: types.CallbackQuery):
-    idx_str = callback.data.rsplit("_", 1)[-1]
-    prev_idx = int(idx_str) if idx_str.isdigit() else -1
-    text, kb = render_music_card(prev_index=prev_idx)
-    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
-    await callback.answer("Лови свежий трек! 🎧")
 
 
 @dp.message(Command("gen"))
@@ -1254,12 +1321,10 @@ async def cmd_info(message: types.Message):
     prefix = f"] {user.first_name}:"
     msg_count = sum(1 for line in mem["msg_log"] if prefix in line)
 
+    econ = get_user_economy(user.id)
     sal = get_user_salary(user.id)
     total_sal = round(float(sal["hours"]) * float(sal["rate"]), 2)
     urlops = sal.get("urlops", [])
-
-    keb = get_user_kebab_stats(user.id)
-    total_kebabs = sum(int(v) for v in keb["spots"].values())
 
     info_text = (
         "🪪 <b>Статистика твоего аккаунта:</b>\n\n"
@@ -1267,11 +1332,13 @@ async def cmd_info(message: types.Message):
         f"• <b>Юзернейм:</b> {username_str}\n"
         f"• <b>Telegram ID:</b> <code>{user.id}</code>\n"
         f"• <b>Статус аккаунта:</b> <b>{status_label}</b>\n\n"
-        f"💬 <b>Активность в этом чате:</b> ~{msg_count} сообщ. в логе\n"
+        f"🚬 <b>Напасы:</b> <b>{econ['balance']}</b> шт.\n"
+        f"🔥 <b>Авторитет:</b> <b>{econ['authority']}</b> pts\n"
+        f"🌯 <b>Съедено кебабов:</b> <b>{econ['kebabs']}</b> шт.\n\n"
+        f"💬 <b>Активность в чате:</b> ~{msg_count} сообщ. в логе\n"
         f"🧠 <b>Досье у Кумара:</b> {dossier_facts}\n"
         f"💸 <b>Учёт смен (/salary):</b> {fmt_num(float(sal['hours']))} ч. × {fmt_num(float(sal['rate']))} zł = <b>{fmt_num(total_sal)} zł</b>\n"
-        f"🏖 <b>Взято урлопов:</b> <b>{len(urlops)}</b>\n"
-        f"🥙 <b>Заточено кебабов (/kebab):</b> <b>{total_kebabs}</b> шт."
+        f"🏖 <b>Взято урлопов:</b> <b>{len(urlops)}</b>"
     )
     await message.answer(info_text, parse_mode="HTML")
 
@@ -1363,7 +1430,6 @@ async def render_admin_backups_screen(banner: str = "") -> tuple[str, InlineKeyb
     if not backups:
         lines.append("📭 Сохранённых бэкапов пока нет.")
     else:
-        # Показываем от самого свежего к более старому
         for idx, b in enumerate(reversed(backups), start=1):
             b_id = str(b.get("id", ""))
             b_ts = html.escape(str(b.get("ts", "неизвестно")))
@@ -2234,14 +2300,11 @@ async def handle_pending_user_input(message: types.Message) -> bool:
     if action == "keb_add_spot":
         USER_INPUT_STATE.pop(user.id, None)
         spot_name = raw[:45]
-        keb = get_user_kebab_stats(user.id)
-        if spot_name not in keb["spots"]:
-            keb["spots"][spot_name] = 0
-            await save_memory_to_storage()
-            banner = f"✅ Точка <b>{html.escape(spot_name)}</b> добавлена!"
-        else:
-            banner = f"ℹ️ Точка <b>{html.escape(spot_name)}</b> уже есть в списке."
-        text, kb = render_kebab_card(user, banner=banner)
+        if spot_name not in KEBAB_PLACES:
+            KEBAB_PLACES.append(spot_name)
+        await save_memory_to_storage()
+        banner = f"✅ Точка <b>{html.escape(spot_name)}</b> добавлена в список!"
+        text, kb = render_kebab_view(user, banner=banner)
         await message.answer(text, reply_markup=kb, parse_mode="HTML")
         return True
 
@@ -2333,7 +2396,7 @@ async def chat_handler(message: types.Message):
         asyncio.create_task(background_learn_and_memorize(message.chat.id))
 
     bot_username = (BOT_INFO.username or "").lower() if BOT_INFO else ""
-    is_personal_stat_ask = bool(re.search(r"(сколько|какие|когда).{0,25}(урлоп|кебаб|кебас)|мои\s+(урлоп|кебаб)", text_lower))
+    is_personal_stat_ask = bool(re.search(r"(сколько|какие|когда).{0,25}(урлоп|кебаб|напас|авторитет)|мои\s+(урлоп|кебаб|напас)", text_lower))
 
     if message.chat.type in ("group", "supergroup"):
         is_mentioned = bot_username and f"@{bot_username}" in text_lower
@@ -2377,12 +2440,11 @@ async def chat_handler(message: types.Message):
 
     fallback_reply = None
     if is_personal_stat_ask:
+        econ = get_user_economy(sender_id)
         sal = get_user_salary(sender_id)
         urlops = sal.get("urlops", [])
-        keb = get_user_kebab_stats(sender_id)
-        total_k = sum(int(v) for v in keb["spots"].values())
         dates_part = f" (брал: {', '.join(str(d) for d in urlops)})" if urlops else ""
-        fallback_reply = f"Братан, по базе у тебя {len(urlops)} урлоп(ов){dates_part} и {total_k} заточенных кебабов."
+        fallback_reply = f"Братан, по базе у тебя {econ['balance']} напасов, {econ['authority']} авторитета, {econ['kebabs']} кебабов и {len(urlops)} урлоп(ов){dates_part}."
 
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
@@ -2399,12 +2461,14 @@ async def chat_handler(message: types.Message):
 async def setup_bot_commands():
     commands = [
         BotCommand(command="help", description="Список всех команд и инструкция"),
+        BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
+        BotCommand(command="shop", description="Районный магазин (кебаб и замуты)"),
+        BotCommand(command="pay", description="Передать напасы пацану (ответом)"),
+        BotCommand(command="kebab", description="Кебаб-трекер и статистика"),
+        BotCommand(command="info", description="Твой баланс, авторитет и кебабы"),
         BotCommand(command="gen", description="Генератор железных оправданий и отмазок"),
-        BotCommand(command="kebab", description="Ближайшие кебабные и счётчик кебабов"),
-        BotCommand(command="music", description="Музончик для плотного раскумара"),
         BotCommand(command="alarm", description="Напоминание на точную дату и время"),
         BotCommand(command="salary", description="Отработанные часы, зарплата и урлопы"),
-        BotCommand(command="info", description="Статистика твоего аккаунта и статус"),
         BotCommand(command="admin", description="Админ-панель управления и бэкапы"),
         BotCommand(command="details", description="Модель, аптайм и размер базы в облаке"),
         BotCommand(command="memory", description="Досье на пацанов и свежие движухи"),
@@ -2435,14 +2499,13 @@ async def main():
     global BOT_INFO
     await discover_working_models()
     await load_memory_from_storage()
-    # Автоматический снимок состояния базы при каждом деплое/обновлении (хранятся 3 последние версии)
     await create_memory_backup(reason="Авто-бэкап при запуске после обновы")
     await start_web_server()
     BOT_INFO = await bot.get_me()
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
     asyncio.create_task(alarm_watcher_loop())
-    print("Кумар Напасович с системой бэкапов и новыми /kebab и /music вышел на связь!")
+    print("Кумар Напасович с экономикой напасов, магазином и замутами вышел на связь!")
     await dp.start_polling(bot)
 
 
