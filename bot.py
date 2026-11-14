@@ -110,6 +110,20 @@ BASE_SYSTEM_PROMPT = """
 - Меняй подачу и длину: от одной меткой фразы на 4–6 слов до короткой реплики на 2–3 предложения.
 """
 
+EXCUSE_SYSTEM_PROMPT = """
+Ты — Кумар Напасович, гений жизненных отмазок и мастер красиво выкрутиться из любой передряги.
+Тебе дают ситуацию, в которую попал твой братан. Твоя задача — придумать максимально правдоподобную, живую и убедительную отмазку в его пользу, в которую реально поверят (начальник, координатор, девушка, друг или препод).
+
+Формат ответа (СТРОГО):
+1. Сначала напиши сам текст отмазки от первого лица (без кавычек и без мата, если это для работы/учёбы, чтобы можно было сразу скопировать и отправить собеседнику).
+2. Через пустую строку добавь 1–2 коротких совета от себя (от лица Кумара, по-пацански), как лучше эту отмазку подать, чтобы не спалиться (например, записать голосовое сонным голосом, скинуть фотку и т.д.).
+
+Правила:
+- Не придумывай сказки про инопланетян — причина должна быть жизненной, логичной и труднопроверяемой (сбой связи/банка, бытовой форс-мажор, транспорт, внезапное недомогание и т.п.).
+- Не используй звёздочки (**), решётки (#) и другую Markdown-разметку — пиши чистым текстом.
+- Не упоминай склад SHEIN, завод LG или Молдову, если сама ситуация этого не касается.
+"""
+
 CURRENT_VIBES = [
     "На максимальном расслабоне, отвечаешь коротко, метко и с пацанским угаром.",
     "В отличном настроении, поддерживаешь любую тему пацанов, шутишь по-братски.",
@@ -162,6 +176,7 @@ LAST_WORKING_MODEL = None
 LONG_TERM_MEMORY = {}
 
 USER_INPUT_STATE = {}
+GEN_CACHE: dict[str, str] = {}
 
 
 def now_local() -> datetime:
@@ -249,7 +264,6 @@ def parse_alarm_datetime(raw: str) -> datetime | None:
     text = raw.strip().lower()
     now = now_local()
 
-    # Формат относительного смещения: +15м, +30m, +2ч, +1h
     rel_match = re.fullmatch(r"\+?\s*(\d{1,4})\s*(м|мин|m|min|ч|час|часа|часов|h|hr)", text)
     if rel_match:
         amount = int(rel_match.group(1))
@@ -260,7 +274,6 @@ def parse_alarm_datetime(raw: str) -> datetime | None:
             return now + timedelta(hours=amount)
         return now + timedelta(minutes=amount)
 
-    # Формат только времени: ЧЧ:ММ (если время сегодня уже прошло — ставим на завтра)
     time_only = re.fullmatch(r"(\d{1,2})[:.](\d{2})", text)
     if time_only:
         h, m = int(time_only.group(1)), int(time_only.group(2))
@@ -271,7 +284,6 @@ def parse_alarm_datetime(raw: str) -> datetime | None:
             return candidate
         return None
 
-    # Формат даты и времени: ДД.ММ.ГГГГ ЧЧ:ММ или ДД.ММ ЧЧ:ММ
     dt_match = re.fullmatch(
         r"(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?\s+(\d{1,2})[:.](\d{2})",
         text,
@@ -292,7 +304,6 @@ def parse_alarm_datetime(raw: str) -> datetime | None:
 
         try:
             candidate = datetime(year, month, day, hour, minute, 0, tzinfo=LOCAL_TZ)
-            # Если год не был указан и дата уже прошла больше чем на день — переносим на следующий год
             if year_raw is None and candidate < now - timedelta(hours=12):
                 candidate = datetime(year + 1, month, day, hour, minute, 0, tzinfo=LOCAL_TZ)
             return candidate
@@ -649,7 +660,11 @@ async def background_learn_and_memorize(chat_id: int):
             print(f"[Фоновое обучение пропущено]: {e}")
 
 
-async def generate_kumar_reply(prompt: str, fallback_text: str | None = None) -> str:
+async def generate_kumar_reply(
+    prompt: str,
+    fallback_text: str | None = None,
+    system_override: str | None = None,
+) -> str:
     global LAST_WORKING_MODEL
     if not ACTIVE_MODELS:
         await discover_working_models()
@@ -659,11 +674,13 @@ async def generate_kumar_reply(prompt: str, fallback_text: str | None = None) ->
         ordered_models.remove(LAST_WORKING_MODEL)
         ordered_models.insert(0, LAST_WORKING_MODEL)
 
+    sys_prompt = system_override or BASE_SYSTEM_PROMPT
+
     for model_name in ordered_models:
         for use_no_thinking in (True, False):
             try:
                 config_kwargs = {
-                    "system_instruction": BASE_SYSTEM_PROMPT,
+                    "system_instruction": sys_prompt,
                     "temperature": 0.9,
                     "top_p": 0.95,
                     "max_output_tokens": 1200,
@@ -700,6 +717,42 @@ async def generate_kumar_reply(prompt: str, fallback_text: str | None = None) ->
         return fallback_text
 
     return "Бля, братан, дневной лимит бесплатных запросов в Google API на сегодня выгорел (429)! Либо чутка подожди, либо создай новый ключ в новом проекте AI Studio. Глянь /debug"
+
+
+async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
+    clean_sit = situation.strip()[:400]
+    req_id = uuid.uuid4().hex[:8]
+    GEN_CACHE[req_id] = clean_sit
+    if len(GEN_CACHE) > 100:
+        oldest_key = next(iter(GEN_CACHE))
+        GEN_CACHE.pop(oldest_key, None)
+
+    prompt = (
+        f"Ситуация пользователя: «{clean_sit}»\n"
+        f"Номер варианта: #{variant_seed} (придумай свежую, оригинальную причину, непохожую на банальные).\n"
+        "Сгенерируй готовую отмазку от первого лица и короткий совет, как её продать:"
+    )
+    fallback = (
+        "Извини, пожалуйста, у меня резко вырубился телефон из-за сбоя прошивки, будильник не сработал и связь появилась только сейчас. Уже решаю вопрос, скоро буду на связи.\n\n"
+        "Совет от Кумара: запиши это голосовым чуть хриплым голосом, будто реально только очухался и в панике разгребаешь движ."
+    )
+    raw_excuse = await generate_kumar_reply(
+        prompt,
+        fallback_text=fallback,
+        system_override=EXCUSE_SYSTEM_PROMPT,
+    )
+    # Убираем случайные звёздочки, если модель всё же их поставила
+    cleaned_excuse = raw_excuse.replace("**", "").strip()
+
+    text = (
+        "🎭 <b>Генератор оправданий от Кумара:</b>\n\n"
+        f"📌 <b>Ситуация:</b> <i>{html.escape(clean_sit)}</i>\n\n"
+        f"{html.escape(cleaned_excuse)}"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎲 Другой вариант отмазки", callback_data=f"gen:retry:{req_id}")]
+    ])
+    return text, kb
 
 
 # ==================== ФОНОВЫЙ НАБЛЮДАТЕЛЬ НАПОМИНАНИЙ (/alarm) ====================
@@ -911,7 +964,7 @@ async def cmd_start(message: types.Message):
     update_chat_meta(message)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть все команды, /kebab для кебаб-трекера, /music для музла под раскумар или /alarm для напоминалок!"
+        "Жми /help чтобы глянуть все команды, /gen для генератора отмазок, /kebab для кебаб-трекера или /salary для учёта смен!"
     )
 
 
@@ -919,6 +972,7 @@ async def cmd_start(message: types.Message):
 async def cmd_help(message: types.Message):
     help_text = (
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
+        "• <b>/gen</b> <i>ситуация</i> — генератор железных оправданий и отмазок.\n"
         "• <b>/info</b> — твоя статистика аккаунта и статус доступа.\n"
         "• <b>/salary</b> — учёт часов, ставки, зарплаты и урлопов.\n"
         "• <b>/kebab</b> — ближайшие кебабные и счётчик съеденных кебабов.\n"
@@ -935,6 +989,60 @@ async def cmd_help(message: types.Message):
         "• <b>/wipe_memory</b> — полностью стереть память этого чата с нуля."
     )
     await message.answer(help_text, parse_mode="HTML")
+
+
+@dp.message(Command("gen"))
+async def cmd_gen(message: types.Message, command: CommandObject):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    situation = (command.args or "").strip()
+    if not situation:
+        USER_INPUT_STATE[user.id] = {"action": "gen_situation", "chat_id": message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="gen:cancel")]])
+        await message.answer(
+            "🎭 <b>Генератор оправданий от Кумара</b>\n\n"
+            "Опиши следующим сообщением ситуацию, из которой надо красиво выкрутиться "
+            "(например: <code>проспал на смену на 2 часа</code> или <code>забыл про встречу с девушкой</code>):",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return
+
+    USER_INPUT_STATE.pop(user.id, None)
+    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
+    text, kb = await build_excuse_response(situation, variant_seed=1)
+    await message.reply(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.callback_query(F.data.startswith("gen:"))
+async def gen_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "cancel":
+        USER_INPUT_STATE.pop(user.id, None)
+        await callback.message.delete()
+        await callback.answer("Отменено")
+        return
+
+    if action == "retry" and len(parts) >= 3:
+        req_id = parts[2]
+        situation = GEN_CACHE.get(req_id)
+        if not situation:
+            await callback.answer("Запрос устарел, введи /gen заново", show_alert=True)
+            return
+
+        await callback.answer("Придумываю другой вариант...")
+        text, kb = await build_excuse_response(situation, variant_seed=random.randint(2, 99))
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        return
 
 
 @dp.message(Command("info"))
@@ -1802,6 +1910,13 @@ async def handle_pending_user_input(message: types.Message) -> bool:
     action = state["action"]
     raw = (message.text or "").strip()
 
+    if action == "gen_situation":
+        USER_INPUT_STATE.pop(user.id, None)
+        await bot.send_chat_action(chat_id=message.chat.id, action="typing")
+        text, kb = await build_excuse_response(raw, variant_seed=1)
+        await message.reply(text, reply_markup=kb, parse_mode="HTML")
+        return True
+
     if action == "admin_pass":
         USER_INPUT_STATE.pop(user.id, None)
         try:
@@ -2088,6 +2203,7 @@ async def chat_handler(message: types.Message):
 async def setup_bot_commands():
     commands = [
         BotCommand(command="help", description="Список всех команд и инструкция"),
+        BotCommand(command="gen", description="Генератор железных оправданий и отмазок"),
         BotCommand(command="info", description="Статистика твоего аккаунта и статус"),
         BotCommand(command="salary", description="Отработанные часы, зарплата и урлопы"),
         BotCommand(command="kebab", description="Ближайшие кебабные и счётчик кебабов"),
@@ -2128,7 +2244,7 @@ async def main():
     await setup_bot_commands()
     await bot.delete_webhook(drop_pending_updates=True)
     asyncio.create_task(alarm_watcher_loop())
-    print("Кумар Напасович с кебаб-трекером, музыкой и напоминалками вышел на связь!")
+    print("Кумар Напасович с генератором отмазок вышел на связь!")
     await dp.start_polling(bot)
 
 
