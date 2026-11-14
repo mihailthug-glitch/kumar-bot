@@ -240,6 +240,40 @@ def resolve_user_display_name(uid_str: str) -> str:
     return f"Пацан #{uid_str[-4:]}"
 
 
+def find_user_id_by_name_query(query: str, chat_id: int) -> int | None:
+    q = query.strip().lstrip("@").lower()
+    if not q:
+        return None
+    if q.isdigit():
+        return int(q)
+
+    g = get_global_data()
+    for uid_str, econ in g.get("economy", {}).items():
+        if not isinstance(econ, dict) or not uid_str.isdigit():
+            continue
+        nick = str(econ.get("nickname", "")).strip().lower()
+        name = str(econ.get("name", "")).strip().lower()
+        if q == nick or q == name:
+            return int(uid_str)
+
+    mem = get_chat_mem(chat_id)
+    for uid_str, uinfo in mem.get("users", {}).items():
+        if isinstance(uinfo, dict) and uid_str.isdigit():
+            uname = str(uinfo.get("name", "")).strip().lower()
+            if q == uname or (len(q) >= 3 and q in uname):
+                return int(uid_str)
+
+    for uid_str, econ in g.get("economy", {}).items():
+        if not isinstance(econ, dict) or not uid_str.isdigit():
+            continue
+        nick = str(econ.get("nickname", "")).strip().lower()
+        name = str(econ.get("name", "")).strip().lower()
+        if len(q) >= 3 and (q in nick or q in name):
+            return int(uid_str)
+
+    return None
+
+
 def has_kebab_shop(econ: dict) -> bool:
     biz = econ.get("kebab_shop")
     return isinstance(biz, dict) and bool(biz.get("owned"))
@@ -1489,7 +1523,7 @@ def build_instruction_text() -> str:
         "• 🚘 <b>BMW E39 (30 000 напасов)</b> — сокращает ожидание на замуте с 10 секунд до <b>5 секунд</b>.\n"
         "• 🖤 <b>Бумер (50 000 напасов)</b> — делает замут <b>моментальным (0 сек.)</b>!\n"
         "• 🏡 <b>Дом (50 000 напасов)</b> — сразу даёт <b>+5 000 к авторитету</b> и отображается в <code>/info</code>.\n"
-        "• 🥙 <b>Кебабная (100 000 напасов)</b> — приносит <b>1 000 напасов</b> и <b>100 авторитета</b> в час! Можно нанять <b>1 любого игрока</b> и выставить ему зарплату в час (максимум до <b>500 напасов</b> и <b>30 авторитета</b> в час).\n\n"
+        "• 🥙 <b>Кебабная (100 000 напасов)</b> — приносит <b>1 000 напасов</b> и <b>100 авторитета</b> в час! Можно нанять <b>1 любого игрока</b> и выставить ему зарплату в час (максимум до <b>500 напасов</b> и <b>30 авторитета</b> в час). Управление через <code>/mykebab</code> или <code>/shop</code>.\n\n"
         "⚔️ <b>Дуэли (/duel):</b>\n"
         "• Победитель забирает ставку напасов и <b>5% авторитета</b> проигравшего!\n\n"
         "🎲 <b>Как работает «Пойти на замут» (60 напасов):</b>\n"
@@ -1549,7 +1583,7 @@ async def cmd_start(message: types.Message):
         get_user_economy(message.from_user.id, message.from_user.first_name)
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
-        "Жми /help чтобы глянуть все команды, /free чтобы забрать ежедневные напасы, /shop для покупок, кебабной и казино, /instruction чтобы узнать про плюшки, или /name чтобы поставить свой игровой ник!"
+        "Жми /help чтобы глянуть все команды, /free чтобы забрать ежедневные напасы, /shop для покупок, кебабной и казино, /mykebab чтобы управлять своей кебабной, или /name чтобы поставить свой игровой ник!"
     )
 
 
@@ -1559,6 +1593,7 @@ async def cmd_help(message: types.Message):
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/free</b> — забрать ежедневный бонус (от 1 до 35 напасов).\n"
         "• <b>/shop</b> — магазин (кебаб, замут, казино, ништяки, тачки, дом, кебабная).\n"
+        "• <b>/mykebab</b> — управление твоей кебабной, найм и зарплата работника.\n"
         "• <b>/instruction</b> — подробная инфа про все плюшки из магазина.\n"
         "• <b>/casino</b> — быстро открыть рулетку казино.\n"
         "• <b>/name</b> <i>ник</i> — установить свой игровой никнейм.\n"
@@ -1566,7 +1601,7 @@ async def cmd_help(message: types.Message):
         "• <b>/duel [ставка]</b> — вызвать пацана на дуэль (ответом на сообщение).\n"
         "• <b>/pay [кол-во]</b> — передать напасы пацану (ответом на сообщение).\n"
         "• <b>/givenapas [кол-во]</b> — админская выдача напасов пацану (ответом).\n"
-        "• <b>/kebab</b> — кебаб-трекер, твоя кебабная и статистика.\n"
+        "• <b>/kebab</b> — кебаб-трекер и статистика.\n"
         "• <b>/info</b> — твой баланс, авторитет, бизнес, дом и ништяки.\n"
         "• <b>/findi</b> — посмотреть статистику пацана (ответом на его сообщение).\n"
         "• <b>/gen</b> <i>ситуация</i> — генератор железных отмазок.\n"
@@ -2009,7 +2044,7 @@ async def cmd_givenapas(message: types.Message, command: CommandObject):
     )
 
 
-# ==================== МАГАЗИН (/shop), КЕБАБНАЯ И КАЗИНО (/casino) ====================
+# ==================== МАГАЗИН (/shop), КЕБАБНАЯ (/mykebab) И КАЗИНО (/casino) ====================
 
 @dp.message(Command("shop"))
 async def cmd_shop(message: types.Message):
@@ -2020,6 +2055,18 @@ async def cmd_shop(message: types.Message):
     if accrue_kebab_shops():
         await save_memory_to_storage()
     text, kb = render_shop_view(user)
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@dp.message(Command("mykebab"))
+async def cmd_mykebab(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    USER_INPUT_STATE.pop(user.id, None)
+    if accrue_kebab_shops():
+        await save_memory_to_storage()
+    text, kb = render_kebab_shop_view(user)
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
@@ -2062,16 +2109,25 @@ async def kebab_shop_callback_handler(callback: types.CallbackQuery):
     if action == "hire_menu":
         USER_INPUT_STATE[user.id] = {"action": "kbiz_hire_target", "chat_id": callback.message.chat.id}
         g = get_global_data()
+        seen_ids = set()
         candidates = []
+
+        mem = get_chat_mem(callback.message.chat.id)
+        for uid_str in mem.get("users", {}).keys():
+            if uid_str == str(user.id) or not uid_str.isdigit():
+                continue
+            uid_int = int(uid_str)
+            seen_ids.add(uid_int)
+            candidates.append((uid_int, resolve_user_display_name(uid_str)))
+
         for uid_str, u_econ in g.get("economy", {}).items():
-            if not isinstance(u_econ, dict) or uid_str == str(user.id):
+            if not isinstance(u_econ, dict) or uid_str == str(user.id) or not uid_str.isdigit():
                 continue
-            try:
-                uid_int = int(uid_str)
-            except ValueError:
+            uid_int = int(uid_str)
+            if uid_int in seen_ids:
                 continue
-            disp = resolve_user_display_name(uid_str)
-            candidates.append((uid_int, disp))
+            seen_ids.add(uid_int)
+            candidates.append((uid_int, resolve_user_display_name(uid_str)))
 
         rows = []
         for c_id, c_name in candidates[:12]:
@@ -2082,7 +2138,7 @@ async def kebab_shop_callback_handler(callback: types.CallbackQuery):
 
         await callback.message.edit_text(
             "👷 <b>Найм работника в твою кебабную</b>\n\n"
-            "Выбери игрока из списка ниже ИЛИ отправь следующим сообщением его <b>Telegram ID</b> (либо перешли сюда любое его сообщение):",
+            "Нажми на игрока из списка ниже ИЛИ ответь на это сообщение его <b>ником / Telegram ID</b> (можно также переслать сюда любое его сообщение):",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
             parse_mode="HTML",
         )
@@ -2146,7 +2202,7 @@ async def kebab_shop_callback_handler(callback: types.CallbackQuery):
         ])
         await callback.message.edit_text(
             "💰 <b>Зарплата работника в напасах (в час)</b>\n"
-            "Введи число от <code>0</code> до <code>500</code> или выбери кнопку ниже:",
+            "Введи число от <code>0</code> до <code>500</code> (ответом на это сообщение) или выбери кнопку ниже:",
             reply_markup=kb,
             parse_mode="HTML",
         )
@@ -2179,7 +2235,7 @@ async def kebab_shop_callback_handler(callback: types.CallbackQuery):
         ])
         await callback.message.edit_text(
             "🔥 <b>Зарплата работника в авторитете (в час)</b>\n"
-            "Введи число от <code>0</code> до <code>30</code> или выбери кнопку ниже:",
+            "Введи число от <code>0</code> до <code>30</code> (ответом на это сообщение) или выбери кнопку ниже:",
             reply_markup=kb,
             parse_mode="HTML",
         )
@@ -3590,11 +3646,11 @@ async def handle_pending_user_input(message: types.Message) -> bool:
         if message.forward_from and not message.forward_from.is_bot:
             target_uid = message.forward_from.id
             get_user_economy(target_uid, message.forward_from.first_name)
-        elif raw.isdigit():
-            target_uid = int(raw)
+        else:
+            target_uid = find_user_id_by_name_query(raw, message.chat.id)
 
         if not target_uid:
-            await message.answer("⚠️ Не понял, кого нанимать. Перешли сообщение игрока сюда или введи его числовой Telegram ID:")
+            await message.answer("⚠️ Не нашёл такого игрока. Выбери кнопкой выше, перешли сообщение игрока сюда или введи его ник / Telegram ID:")
             return True
 
         if target_uid == user.id:
@@ -3729,7 +3785,7 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             "target_uid": target_uid,
         }
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="adm:main")]])
-        await callback_or_msg_send = await message.answer(
+        await message.answer(
             f"🎯 Цель выбрана (ID: <code>{target_uid}</code>).\n\n"
             "Теперь отправь число напасов, которое нужно начислить (например: <code>150</code> или <code>-50</code> для списания):",
             reply_markup=kb,
@@ -4029,6 +4085,7 @@ async def setup_bot_commands():
         BotCommand(command="help", description="Список всех команд и инструкция"),
         BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
         BotCommand(command="shop", description="Магазин, казино, кебабная, тачки и дом"),
+        BotCommand(command="mykebab", description="Управление своей кебабной и работником"),
         BotCommand(command="instruction", description="Инструкция по плюшкам из магазина"),
         BotCommand(command="casino", description="Рулетка казино (Красный/Чёрный/Зелёный)"),
         BotCommand(command="name", description="Изменить свой игровой никнейм"),
@@ -4036,7 +4093,7 @@ async def setup_bot_commands():
         BotCommand(command="duel", description="Вызвать пацана на дуэль (ответом)"),
         BotCommand(command="pay", description="Передать напасы пацану (ответом)"),
         BotCommand(command="givenapas", description="Выдать напасы админкой (ответом)"),
-        BotCommand(command="kebab", description="Кебаб-трекер, твоя кебабная и статистика"),
+        BotCommand(command="kebab", description="Кебаб-трекер и статистика"),
         BotCommand(command="info", description="Твой баланс, авторитет, бизнес, дом и ништяки"),
         BotCommand(command="findi", description="Статистика пацана (ответом на сообщение)"),
         BotCommand(command="gen", description="Генератор железных оправданий и отмазок"),
