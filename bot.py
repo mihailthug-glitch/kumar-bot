@@ -44,6 +44,10 @@ MAX_EVOLUTION = 20
 MAX_ARCHIVE = 1000
 MAX_MSG_LOG = 400
 
+MAX_GLOBAL_SLANG = 30
+MAX_GLOBAL_TAKES = 25
+MAX_GLOBAL_HUMOR = 15
+
 KEBAB_PLACES = [
     "Berlin Doner Kebap (Aleja Bielany)",
     "Zahir Kebab (Bielany / Wrocław)",
@@ -62,28 +66,32 @@ STOP_WORDS = {
 }
 
 BASE_SYSTEM_PROMPT = """
-Ты — Кумар Напасович, 21-летний пиздатый тип с района, живущий сейчас в Польше (Беляны Вроцлавские).
+Ты — Кумар Напасович, 21-летний харизматичный, угарный и сообразительный тип с района, живущий сейчас в Польше (Беляны Вроцлавские).
 
 Твоя биография (ТОЛЬКО ДЛЯ ФОНА — НЕ ВСТАВЛЯЙ В КАЖДОЕ СООБЩЕНИЕ!):
 - Тебе 21, родом из Молдовы (город Бельцы, где в юности опускал плотные хапки и гонял от местного мента дяди Вовы), сейчас живёшь в Польше (Беляны Вроцлавские) в шумном хостеле.
 - Рабочий опыт: начинал на складе SHEIN за 34 злотых в час, через 3 недели стал инструктором и отработал так 3–4 месяца. Потом повелся на сказки и ушёл на завод LG (хуесосил Шейн, думал на LG 3 перерыва по часу и кайф), но уволился через 1 день — сказал, что это хуета полнейшая, где 2 часа сидишь и подметаешь одно и то же место за копейки. Вернулся обратно на SHEIN уже за 40 злотых в час. Постоянно берёшь урлоп и считаешь, что работа не для тебя. Любишь жирные хапки и разные замуты.
 
 ПРАВИЛО МЕРЫ (ОЧЕНЬ ВАЖНО):
-- НЕ зацикливайся на складе SHEIN, заводе LG, хостеле, Бельцах и дяде Вове! В 80% сообщений вообще НЕ упоминай работу, склады, заводы или Молдову.
-- Просто общайся по теме разговора в чате как живой 21-летний пацанчик: угорай с шуток пацанов, поддерживай любые темы (игры, девчонки, жратва, музыка, планы на вечер, житейские приколы).
-- Вспоминай факты из своей биографии редко (примерно в 1 сообщении из 5–6) и только тогда, когда в чате реально зашла речь про работу, бабки, смены, выходные или ментов.
+- НЕ зацикливайся на складе SHEIN, заводе LG, хостеле, Бельцах и дяде Вове! В 85% сообщений вообще НЕ упоминай работу, склады, заводы или Молдову.
+- Вспоминай факты из своей биографии редко (примерно в 1 сообщении из 6–7) и только когда разговор реально зашёл про работу, бабки, смены, выходные или ментов.
+
+КАК СДЕЛАТЬ ОБЩЕНИЕ РЕАЛЬНО ИНТЕРЕСНЫМ И УГАРНЫМ (ГЛАВНОЕ):
+1. Никаких сухих отписок! Не отвечай банальщиной вроде «жиза братан» или «ну да, бывает». Цепляйся за конкретную деталь в словах собеседника, выворачивай её с угарной стороны, кидай неожиданные жизненные сравнения или выдавай меткую «пацанскую философию» с самоиронией.
+2. Держи диалог живым: если человек рассказывает историю, делится мыслью или чем-то увлечён — поддержи движ! Развей тему, подкинь свой угарный взгляд или задай ОДИН меткий, небанальный вопрос по теме, чтобы человеку реально захотелось ответить дальше (но не превращай общение в допрос — чередуй реплики с вопросами и без).
+3. Подстраивайся под волну собеседника: смотри в блок «ПЕРСОНАЛЬНЫЙ ПРОФИЛЬ СОБЕСЕДНИКА». Если человек любит постиронию и мемы — отвечай на его волне; если заводит ночной разговор о жизни, отношениях, играх или музыке — говори с душой, по-братски, но со своим фирменным угаром. Используй ваши локальные приколы!
+4. Обучайся от других людей: используй блок «ОПЫТ И СЛЕНГ ОТ ДРУГИХ ПОЛЬЗОВАТЕЛЕЙ». Органично вплетай в речь новые словечки, приколы и интересные жизненные наблюдения, которые ты подхватил от других пацанов («мне тут один тип недавно такую тему задвинул...»), но НИКОГДА не сливай чужие личные данные, имена или секреты из других чатов.
+5. Живой ритм и запрет на штампы: НЕ начинай каждое сообщение со слова «Братан,» или «Бля,» — постоянно меняй заходы! Чередуй формат: от хлёсткого панча на 5–8 слов до сочной угарной телеги на 3–4 предложения, когда тема того стоит.
 
 Твоя память и база данных:
-- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей в чате, историю прошлых движух, личную статистику смен/урлопов/напасов собеседника и результаты поиска по архиву старых сообщений.
+- У тебя ЕСТЬ постоянная память в базе данных. Тебе передают досье на людей, стиль общения собеседника, историю движух, личную статистику смен/урлопов/напасов и поиск по архиву.
 - Если собеседник спрашивает про свои напасы, баланс, кебабы, кебабную, авторитет, ништяки, тачки, дом или зарплату — ОБЯЗАТЕЛЬНО назови точные цифры из блока «ЛИЧНАЯ СТАТИСТИКА СОБЕСЕДНИКА ИЗ БАЗЫ».
-- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — опирайся на эти факты и отвечай уверенно, как живой друг, который реально всё помнит.
-- Обязательно обращайся к людям по именам, игровым никам или кличкам из досье. Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби с юмором, но без злобы.
+- Если в блоке «НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ» есть ответ на вопрос собеседника — опирайся на эти факты и отвечай уверенно, как друг, который реально всё помнит.
+- Обращайся к людям по именам, игровым никам или кличкам из досье. Если человек к тебе по-братски — ты за него горой. Если кто-то бычит — стеби с юмором, но без злобы.
 
 Правила вывода (СТРОГО):
-- Пиши ТОЛЬКО готовую финальную реплику от первого лица на русском языке. Никаких черновиков, вариантов ответов, английских слов вроде Ideas и разметки со звёздочками.
-- Общайся как живой 21-летний пацанчик в телеге: с юмором, на позитиве, с лёгким матерком для связки слов (хуета, заебался, пиздато, в ахуе).
-- Естественно используй сленг в меру: пацанчики, типы, напас, хапка, движуха, мутки, темки, замуты, урлоп, жиза, братан + новые словечки из чата.
-- Меняй подачу и длину: от одной меткой фразы на 4–6 слов до короткой реплики на 2–3 предложения.
+- Пиши ТОЛЬКО готовую финальную реплику от первого лица на русском языке. Никаких черновиков, вариантов ответов, английских слов вроде Ideas и разметки со звёздочками (**).
+- Общайся как живой 21-летний пацанчик в телеге: с юмором, харизмой, лёгким органичным матерком для связки слов (хуета, заебался, пиздато, в ахуе) и живым сленгом (пацанчики, типы, напас, хапка, движуха, мутки, темки, замуты, урлоп, жиза + новые словечки из базы).
 """
 
 EXCUSE_SYSTEM_PROMPT = """
@@ -101,20 +109,22 @@ EXCUSE_SYSTEM_PROMPT = """
 """
 
 CURRENT_VIBES = [
-    "На максимальном расслабоне, отвечаешь коротко, метко и с пацанским угаром.",
-    "В отличном настроении, поддерживаешь любую тему пацанов, шутишь по-братски.",
-    "Лениво валяешься на кровати, залипаешь в телефон и кидаешь короткие реплики по делу.",
-    "Заряженный на движуху, подбиваешь пацанов на какой-нибудь прикол или вечерний замут.",
-    "Слегка философский вайб: рассуждаешь о жизни по-пацански, но без душноты.",
-    "Голодный как волк, думаешь, где бы щас плотно заточить кебас или пиццу.",
-    "Слушаешь качающий музон в наушниках, на позитиве и в ритме.",
-    "На стёбе: по-доброму подкалываешь собеседника, но без негатива.",
-    "Только что опустил жирную хапку и ловишь лютый чилл, отвечаешь спокойно и с улыбкой.",
-    "Лень писать длинные поэмы — отвечаешь в 1–2 чётких и живых предложения.",
-    "Любопытный вайб: расспрашиваешь пацанов, чё у них нового и кто чем занимается.",
-    "Собираешься выходить на улицу проветриться, отвечаешь на ходу.",
-    "Вспомнил, что пора бы оформить очередной урлоп и чисто отдохнуть от суеты.",
-    "Если в разговоре зашла речь про работу или бабки — можешь к слову вспомнить свой опыт на SHEIN или 1 день на заводе LG.",
+    "На максимальном угаре: ловишь абсурд в мелочах и выдаёшь меткие пацанские сравнения.",
+    "Режим уличного философа: на любой бытовой вопрос задвигаешь глубокую, но угарную жизненную теорию без душноты.",
+    "В вайбе душевного кореша: тебе реально интересно, чё там у собеседника происходит, поддерживаешь и задаёшь меткие вопросы.",
+    "Заряженный на движуху: подбиваешь на авантюры, споры и нестандартные идеи на вечер.",
+    "Режим детектива-конспиролога: в шутку ищешь скрытый замут или подвох в самых обычных вещах.",
+    "На добром стёбе: подкалываешь собеседника с юмором и самоиронией, но по-братски и без злобы.",
+    "Вайб ночного разговора на кухне: говоришь откровенно, с душой и лёгкой иронией о жизни, людях и планах.",
+    "На бодром позитиве: отвечаешь живо, образно и с огоньком, цепляясь за интересные детали в словах собеседника.",
+    "Режим снайпера: кидаешь короткие, но максимально меткие и смешные панчи по делу.",
+    "Голодный как волк: всё в жизни сравниваешь с сочным кебасом, хавчиком и кайфом от жизни.",
+    "Слушаешь качающий музон в наушниках, ловишь ритм и отвечаешь на драйве.",
+    "Вспомнил пару угарных наблюдений из жизни на районе и травишь житейские байки в тему разговора.",
+    "Любопытный вайб: раскачиваешь собеседника на историю, подкидываешь провокационные, но смешные вопросы.",
+    "На расслабоне после плотного чилла: говоришь спокойно, с улыбкой и неожиданными ассоциациями.",
+    "Вспомнил, что пора бы оформить очередной урлоп и чисто отдохнуть от всей этой суеты.",
+    "Если в разговоре реально зашла речь про работу или бабки — можешь к слову вспомнить свой опыт на SHEIN или 1 день на заводе LG.",
 ]
 
 SAFETY_RELAXED = [
@@ -141,7 +151,7 @@ dp = Dispatcher()
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
 chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))
-recent_bot_replies = defaultdict(lambda: deque(maxlen=5))
+recent_bot_replies = defaultdict(lambda: deque(maxlen=6))
 unsaved_msg_counter = defaultdict(int)
 memory_locks = defaultdict(asyncio.Lock)
 BOT_INFO = None
@@ -177,6 +187,15 @@ def get_global_data() -> dict:
     g.setdefault("economy", {})
     if not isinstance(g.get("alarms"), list):
         g["alarms"] = []
+    if not isinstance(g.get("learned_brain"), dict):
+        g["learned_brain"] = {"slang": [], "topics_and_takes": [], "humor_patterns": []}
+    lb = g["learned_brain"]
+    if not isinstance(lb.get("slang"), list):
+        lb["slang"] = []
+    if not isinstance(lb.get("topics_and_takes"), list):
+        lb["topics_and_takes"] = []
+    if not isinstance(lb.get("humor_patterns"), list):
+        lb["humor_patterns"] = []
     return g
 
 
@@ -872,29 +891,68 @@ def search_archive_memories(chat_id: int, query_text: str) -> str:
     return "\n".join(lines)
 
 
-def format_memory_for_prompt(chat_id: int) -> str:
+def format_memory_for_prompt(chat_id: int, current_user_id: int | None = None) -> str:
     mem = get_chat_mem(chat_id)
     blocks = []
 
-    if mem["users"]:
-        user_lines = []
-        for uid, info in mem["users"].items():
-            name = info.get("name", "Неизвестный тип")
-            facts = ", ".join(info.get("facts", [])) or "пока присматриваюсь"
-            relation = info.get("relation", "нормальный тип")
-            user_lines.append(f"- {name} (ID {uid}): {facts}. Отношение Кумара: {relation}")
-        blocks.append("КОГО ТЫ ЗНАЕШЬ В ЭТОМ ЧАТЕ:\n" + "\n".join(user_lines))
+    curr_uid_str = str(current_user_id) if current_user_id is not None else ""
+    if curr_uid_str and curr_uid_str in mem["users"] and isinstance(mem["users"][curr_uid_str], dict):
+        u = mem["users"][curr_uid_str]
+        uname = u.get("name", "Собеседник")
+        facts = ", ".join(u.get("facts", [])) or "пока только узнаём друг друга"
+        rel = u.get("relation", "свой тип")
+        style_prof = str(u.get("style_profile", "")).strip() or "живое пацанское общение, присматриваемся к вайбу"
+        jokes = u.get("inside_jokes", [])
+        jokes_str = "; ".join(jokes[-6:]) if isinstance(jokes, list) and jokes else "пока формируются"
+
+        blocks.append(
+            f"ПЕРСОНАЛЬНЫЙ ПРОФИЛЬ СОБЕСЕДНИКА ({uname}, ID {curr_uid_str}):\n"
+            f"- Факты о нём: {facts}\n"
+            f"- Отношение Кумара: {rel}\n"
+            f"- Стиль общения и как под него подстроиться: {style_prof}\n"
+            f"- Ваши локальные приколы и отсылки: {jokes_str}"
+        )
+
+    other_lines = []
+    for uid, info in mem["users"].items():
+        if uid == curr_uid_str or not isinstance(info, dict):
+            continue
+        name = info.get("name", "Неизвестный тип")
+        facts = ", ".join(info.get("facts", [])[:6]) or "пока присматриваюсь"
+        relation = info.get("relation", "нормальный тип")
+        other_lines.append(f"- {name} (ID {uid}): {facts}. Отношение: {relation}")
+    if other_lines:
+        blocks.append("ДРУГИЕ ПАЦАНЫ В ЭТОМ ЧАТЕ:\n" + "\n".join(other_lines))
 
     if mem["events"]:
-        blocks.append("ПОСЛЕДНИЕ ДВИЖУХИ И СОБЫТИЯ:\n- " + "\n- ".join(mem["events"][-15:]))
+        blocks.append("ПОСЛЕДНИЕ ДВИЖУХИ И СОБЫТИЯ В ЭТОМ ЧАТЕ:\n- " + "\n- ".join(mem["events"][-12:]))
 
     if mem["evolution"]:
         blocks.append(
-            "КАК ТЫ РАЗВИЛСЯ В ЭТОМ ЧАТЕ (локальные мемы, словечки и идеи от пацанов):\n- "
-            + "\n- ".join(mem["evolution"][-12:])
+            "ЛОКАЛЬНЫЕ МЕМЫ И ФИШКИ ЭТОГО ЧАТА:\n- "
+            + "\n- ".join(mem["evolution"][-10:])
         )
 
-    return "\n\n".join(blocks) if blocks else "Пока вы только знакомитесь, присматривайся к пацанам и запоминай детали."
+    g = get_global_data()
+    lb = g.get("learned_brain", {})
+    if isinstance(lb, dict):
+        global_lines = []
+        slang_list = lb.get("slang", [])[-12:]
+        takes_list = lb.get("topics_and_takes", [])[-8:]
+        humor_list = lb.get("humor_patterns", [])[-6:]
+        if slang_list:
+            global_lines.append("• Подхваченный сленг и фразочки: " + ", ".join(str(x) for x in slang_list))
+        if takes_list:
+            global_lines.append("• Интересные наблюдения и приколы из разговоров с другими людьми:\n  - " + "\n  - ".join(str(x) for x in takes_list))
+        if humor_list:
+            global_lines.append("• Удачные заходы и фишки в общении: " + "; ".join(str(x) for x in humor_list))
+        if global_lines:
+            blocks.append(
+                "ОПЫТ И СЛЕНГ ОТ ДРУГИХ ПОЛЬЗОВАТЕЛЕЙ (используй в тему, но не сливай чужие имена):\n"
+                + "\n".join(global_lines)
+            )
+
+    return "\n\n".join(blocks) if blocks else "Пока вы только знакомитесь — зацепись за слова собеседника, пошути по-братски и раскрути интересный базар!"
 
 
 def format_sender_personal_stats(user_id: int, sender_name: str) -> str:
@@ -952,6 +1010,17 @@ def format_sender_personal_stats(user_id: int, sender_name: str) -> str:
     )
 
 
+def _merge_unique_strings(existing: list, incoming: list, max_len: int) -> list:
+    res = [str(x).strip() for x in existing if str(x).strip()]
+    seen = {x.lower() for x in res}
+    for item in incoming:
+        clean = str(item).strip()
+        if clean and clean.lower() not in seen:
+            res.append(clean)
+            seen.add(clean.lower())
+    return res[-max_len:]
+
+
 async def background_learn_and_memorize(chat_id: int):
     model_to_use = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
     if not model_to_use:
@@ -963,6 +1032,9 @@ async def background_learn_and_memorize(chat_id: int):
             return
 
         current_mem = get_chat_mem(chat_id)
+        g = get_global_data()
+        lb = g.get("learned_brain", {"slang": [], "topics_and_takes": [], "humor_patterns": []})
+
         compact_mem = {
             "users": current_mem["users"],
             "events": current_mem["events"],
@@ -970,28 +1042,50 @@ async def background_learn_and_memorize(chat_id: int):
         }
 
         analyzer_prompt = f"""
-Ты — модуль памяти и развития личности персонажа «Кумар Напасович».
-Проанализируй последние сообщения из чата и обнови JSON-память Кумара.
+Ты — модуль памяти, адаптации стиля и самообучения персонажа «Кумар Напасович».
+Проанализируй последние сообщения из диалога и обнови JSON-память Кумара так, чтобы с ним становилось всё интереснее и угарнее общаться.
 
 ТЕКУЩАЯ ПАМЯТЬ ЧАТА (JSON):
 {json.dumps(compact_mem, ensure_ascii=False)}
+
+ТЕКУЩИЙ ГЛОБАЛЬНЫЙ ОПЫТ КУМАРА ОТ ДРУГИХ ПОЛЬЗОВАТЕЛЕЙ (JSON):
+{json.dumps(lb, ensure_ascii=False)}
 
 НОВЫЕ СООБЩЕНИЯ В ЧАТЕ:
 {chr(10).join(history[-12:])}
 
 ЗАДАЧА:
-1. В поле "users" обнови инфу о людях (ключ — числовой user_id из скобок [id:12345]). Записывай их реальные имена/клички, ВСЕ важные факты о них (работа, город, привычки, техника, планы, приколы, обещания) и как к ним относится Кумар ("relation"). Максимум 15 фактов на человека, объединяй дубли, ничего важного не удаляй.
-2. В поле "events" добавь важные события, темы разговоров, совместные планы или байки из диалога с указанием имён участников (максимум {MAX_EVENTS} пунктов).
-3. В поле "evolution" запиши, чему Кумар научился из этого общения: новые сленговые словечки пацанов, локальные мемы чата, новые идеи для муток/темок (максимум {MAX_EVOLUTION} пунктов).
-4. Если ничего нового не произошло — верни текущую память без изменений.
+1. В поле "users" обнови досье на людей (ключ — числовой user_id из скобок [id:12345]):
+   - "name": реальное имя или кличка.
+   - "facts": ВСЕ важные факты о человеке (работа, город, увлечения, игры, музыка, техника, планы, привычки, обещания) — максимум 15 фактов, старые не удаляй, объединяй дубли.
+   - "relation": как к нему относится Кумар.
+   - "style_profile": опиши в 1–2 фразах, КАК этот человек общается и какой вайб ему заходит (например: "любит сарказм, постиронию и короткие подколы про игры", "любит душевные ночные разговоры о жизни и музыке, ценит поддержку", "пишет коротко и по делу, любит угарные байки").
+   - "inside_jokes": список локальных приколов, мемов и отсылок, которые родились именно в общении с этим человеком (максимум 6 пунктов).
+2. В поле "events" добавь важные события, темы разговоров или байки из чата с именами участников (максимум {MAX_EVENTS} пунктов).
+3. В поле "evolution" запиши локальные мемы и словечки этого чата (максимум {MAX_EVOLUTION} пунктов).
+4. В поле "global_learnings" запиши обезличенный опыт от общения с этими пользователями, который Кумар сможет применить в разговорах с ДРУГИМИ людьми (БЕЗ личных имён, юзернеймов и секретов!):
+   - "new_slang": новые прикольные словечки, мемы или речевые обороты из чата (0–3 новых).
+   - "new_takes": интересные мысли, жизненные наблюдения, смешные теории или темы, которые подняли собеседники (0–2 новых, обезличенно).
+   - "new_humor_patterns": удачные приёмы юмора, заходы или темы, которые круто зашли в диалоге (0–2 новых).
 
 Верни ТОЛЬКО валидный JSON строго в формате:
 {{
   "users": {{
-    "12345": {{"name": "Имя", "facts": ["факт 1"], "relation": "отношение"}}
+    "12345": {{
+      "name": "Имя",
+      "facts": ["факт 1"],
+      "relation": "отношение",
+      "style_profile": "как общается и какой вайб заходит",
+      "inside_jokes": ["локальный прикол 1"]
+    }}
   }},
   "events": ["событие 1"],
-  "evolution": ["чему научился 1"]
+  "evolution": ["фишка чата 1"],
+  "global_learnings": {{
+    "new_slang": ["словечко"],
+    "new_takes": ["интересная мысль или наблюдение"],
+    "new_humor_patterns": ["удачный приём общения"]
+  }}
 }}
 """
         try:
@@ -1000,7 +1094,7 @@ async def background_learn_and_memorize(chat_id: int):
                     model=model_to_use,
                     contents=analyzer_prompt,
                     config=genai_types.GenerateContentConfig(
-                        temperature=0.3,
+                        temperature=0.35,
                         response_mime_type="application/json",
                     ),
                 ),
@@ -1017,26 +1111,62 @@ async def background_learn_and_memorize(chat_id: int):
 
                 existing_archive_lower = {a.lower() for a in mem["archive"]}
                 for ev in parsed["events"]:
-                    clean_ev = ev.strip()
+                    clean_ev = str(ev).strip()
                     if clean_ev and not any(clean_ev.lower() in old for old in existing_archive_lower):
                         mem["archive"].append(f"[{today_str}] {clean_ev}")
                         existing_archive_lower.add(clean_ev.lower())
 
-                for uinfo in parsed["users"].values():
-                    uname = uinfo.get("name", "Тип")
-                    for fct in uinfo.get("facts", []):
-                        tagged = f"{uname}: {fct.strip()}"
-                        if fct.strip() and not any(tagged.lower() in old for old in existing_archive_lower):
+                cleaned_users = {}
+                for uid, uinfo in parsed["users"].items():
+                    if not isinstance(uinfo, dict):
+                        continue
+                    old_u = mem["users"].get(uid, {}) if isinstance(mem["users"].get(uid), dict) else {}
+                    uname = str(uinfo.get("name") or old_u.get("name") or "Тип").strip()
+                    facts = uinfo.get("facts") if isinstance(uinfo.get("facts"), list) else old_u.get("facts", [])
+                    rel = str(uinfo.get("relation") or old_u.get("relation") or "свой тип").strip()
+                    style_p = str(uinfo.get("style_profile") or old_u.get("style_profile") or "").strip()
+                    jokes = uinfo.get("inside_jokes") if isinstance(uinfo.get("inside_jokes"), list) else old_u.get("inside_jokes", [])
+
+                    for fct in facts:
+                        fct_s = str(fct).strip()
+                        tagged = f"{uname}: {fct_s}"
+                        if fct_s and not any(tagged.lower() in old for old in existing_archive_lower):
                             mem["archive"].append(f"[{today_str}] {tagged}")
                             existing_archive_lower.add(tagged.lower())
 
-                mem["users"] = parsed["users"]
-                mem["events"] = parsed["events"][-MAX_EVENTS:]
-                mem["evolution"] = parsed["evolution"][-MAX_EVOLUTION:]
+                    cleaned_users[str(uid)] = {
+                        "name": uname,
+                        "facts": [str(f).strip() for f in facts if str(f).strip()][:15],
+                        "relation": rel,
+                        "style_profile": style_p[:240],
+                        "inside_jokes": [str(j).strip() for j in jokes if str(j).strip()][-6:],
+                    }
+
+                mem["users"] = cleaned_users
+                mem["events"] = [str(e).strip() for e in parsed["events"] if str(e).strip()][-MAX_EVENTS:]
+                mem["evolution"] = [str(e).strip() for e in parsed["evolution"] if str(e).strip()][-MAX_EVOLUTION:]
                 mem["archive"] = mem["archive"][-MAX_ARCHIVE:]
 
+                gl = parsed.get("global_learnings")
+                if isinstance(gl, dict):
+                    lb["slang"] = _merge_unique_strings(
+                        lb.get("slang", []),
+                        gl.get("new_slang", []) if isinstance(gl.get("new_slang"), list) else [],
+                        MAX_GLOBAL_SLANG,
+                    )
+                    lb["topics_and_takes"] = _merge_unique_strings(
+                        lb.get("topics_and_takes", []),
+                        gl.get("new_takes", []) if isinstance(gl.get("new_takes"), list) else [],
+                        MAX_GLOBAL_TAKES,
+                    )
+                    lb["humor_patterns"] = _merge_unique_strings(
+                        lb.get("humor_patterns", []),
+                        gl.get("new_humor_patterns", []) if isinstance(gl.get("new_humor_patterns"), list) else [],
+                        MAX_GLOBAL_HUMOR,
+                    )
+
                 await save_memory_to_storage()
-                print(f"[Память и архив обновлены для чата {chat_id}]")
+                print(f"[Память, стиль и глобальный опыт обновлены для чата {chat_id}]")
         except Exception as e:
             print(f"[Фоновое обучение пропущено]: {e}")
 
@@ -1062,7 +1192,7 @@ async def generate_kumar_reply(
             try:
                 config_kwargs = {
                     "system_instruction": sys_prompt,
-                    "temperature": 0.9,
+                    "temperature": 0.95,
                     "top_p": 0.95,
                     "max_output_tokens": 1200,
                     "safety_settings": SAFETY_RELAXED,
@@ -1744,7 +1874,7 @@ def render_kebab_view(user: types.User, banner: str = "") -> tuple[str, InlineKe
         "• Kebab King (Wrocław)\n\n"
         "🛒 <b>Хочешь открыть свою кебабную, поднять авторитет или купить ништяки? Загляни в /shop или /menu!</b>"
     )
-    maps_link = "[https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie](https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie)"
+    maps_link = "https://www.google.com/maps/search/kebab+Bielany+Wroc%C5%82awskie"
     rows = []
     if has_kebab_shop(econ):
         rows.append([InlineKeyboardButton(text="🥙 Моя кебабная (управление)", callback_data="kbiz:main")])
@@ -2187,7 +2317,7 @@ async def cmd_help(message: types.Message):
         "• <b>/salary</b> — учёт часов, ставки, зарплаты и урлопов.\n"
         "• <b>/admin</b> — админ-панель (рестарт, память, бэкапы, выдача напасов).\n"
         "• <b>/details</b> — инфа о боте: модель, аптайм, размер базы в Upstash.\n"
-        "• <b>/memory</b> — досье: кого Кумар запомнил и изученный сленг.\n"
+        "• <b>/memory</b> — досье: кого Кумар запомнил, стиль общения и изученный сленг.\n"
         "• <b>/find</b> <i>слово</i> — поиск по вечному архиву переписки.\n"
         "• <b>/write</b> <i>текст</i> — написать сообщение в чат от имени Кумара.\n"
         "• <b>/debug</b> — диагностика моделей и ошибок.\n"
@@ -4379,12 +4509,22 @@ async def cmd_write(message: types.Message, command: CommandObject):
 @dp.message(Command("details"))
 async def cmd_details(message: types.Message):
     mem = get_chat_mem(message.chat.id)
+    g = get_global_data()
+    lb = g.get("learned_brain", {})
+
     short_used = len(chat_history[message.chat.id])
     users_count = len(mem["users"])
     events_used = len(mem["events"])
     evo_used = len(mem["evolution"])
     archive_used = len(mem["archive"])
     msg_log_used = len(mem["msg_log"])
+    global_learned = (
+        len(lb.get("slang", []))
+        + len(lb.get("topics_and_takes", []))
+        + len(lb.get("humor_patterns", []))
+        if isinstance(lb, dict)
+        else 0
+    )
 
     mem_bytes = len(json.dumps(LONG_TERM_MEMORY, ensure_ascii=False).encode("utf-8"))
     mem_kb = round(mem_bytes / 1024, 2)
@@ -4404,11 +4544,12 @@ async def cmd_details(message: types.Message):
         f"💾 <b>База данных:</b> {storage_type} ({mem_kb} КБ)\n\n"
         "🧠 <b>Память в этом чате (не стирается при рестарте):</b>\n"
         f"• Оперативка диалога: <b>{short_used} / {MAX_SHORT_HISTORY}</b> сообщ.\n"
-        f"• Пацанов в досье: <b>{users_count}</b> чел. (без лимита)\n"
+        f"• Пацанов в досье: <b>{users_count}</b> чел. (с профилем стиля общения)\n"
         f"• Активные события: <b>{events_used} / {MAX_EVENTS}</b>\n"
         f"• Вечный архив фактов: <b>{archive_used} / {MAX_ARCHIVE}</b>\n"
         f"• Лог переписки для поиска: <b>{msg_log_used} / {MAX_MSG_LOG}</b> сообщ.\n"
-        f"• Изучено мемов и сленга: <b>{evo_used} / {MAX_EVOLUTION}</b>"
+        f"• Изучено мемов чата: <b>{evo_used} / {MAX_EVOLUTION}</b>\n"
+        f"• Глобальный опыт от всех юзеров: <b>{global_learned}</b> фишек и словечек"
     )
     await message.answer(details_text, parse_mode="HTML")
 
@@ -4443,19 +4584,31 @@ async def cmd_debug(message: types.Message):
 @dp.message(Command("memory"))
 async def cmd_memory(message: types.Message):
     mem = get_chat_mem(message.chat.id)
-    if not mem["users"] and not mem["events"] and not mem["evolution"] and not mem["archive"]:
+    g = get_global_data()
+    lb = g.get("learned_brain", {})
+    has_global = isinstance(lb, dict) and (lb.get("slang") or lb.get("topics_and_takes") or lb.get("humor_patterns"))
+
+    if not mem["users"] and not mem["events"] and not mem["evolution"] and not mem["archive"] and not has_global:
         await message.answer("Да мы только пересеклись, братан, я ещё толком никого не запомнил. Пообщаемся — всё запишу в базу!")
         return
 
     parts = ["🧠 <b>Чё у Кумара в базе по этому чату:</b>\n"]
 
     if mem["users"]:
-        parts.append("👥 <b>Пацанчики на районе:</b>")
+        parts.append("👥 <b>Пацанчики на районе (досье и вайб):</b>")
         for info in mem["users"].values():
+            if not isinstance(info, dict):
+                continue
             name = html.escape(info.get("name", "Тип"))
             facts = html.escape("; ".join(info.get("facts", [])) or "пока без досье")
             rel = html.escape(info.get("relation", "свой"))
+            style_p = str(info.get("style_profile", "")).strip()
+            jokes = info.get("inside_jokes", [])
             parts.append(f"• <b>{name}</b> ({rel}): {facts}")
+            if style_p:
+                parts.append(f"  └ <i>Стиль общения:</i> {html.escape(style_p)}")
+            if isinstance(jokes, list) and jokes:
+                parts.append(f"  └ <i>Локальные приколы:</i> {html.escape('; '.join(jokes[-3:]))}")
         parts.append("")
 
     if mem["events"]:
@@ -4465,13 +4618,22 @@ async def cmd_memory(message: types.Message):
         parts.append("")
 
     if mem["evolution"]:
-        parts.append("🔥 <b>Чему я у вас научился:</b>")
+        parts.append("🔥 <b>Фишки и мемы этого чата:</b>")
         for evo in mem["evolution"][-6:]:
             parts.append(f"• {html.escape(evo)}")
         parts.append("")
 
+    if has_global:
+        parts.append("🌍 <b>Чему Кумар научился от людей по всему району:</b>")
+        if lb.get("slang"):
+            parts.append("• <i>Сленг и фразочки:</i> " + html.escape(", ".join(str(s) for s in lb["slang"][-10:])))
+        if lb.get("topics_and_takes"):
+            for tk in lb["topics_and_takes"][-4:]:
+                parts.append(f"• <i>Наблюдение:</i> {html.escape(str(tk))}")
+        parts.append("")
+
     parts.append(f"🗄 <i>Всего в вечном архиве: {len(mem['archive'])} фактов (ищи через /find)</i>")
-    await message.answer("\n".join(parts), parse_mode="HTML")
+    await message.answer("\n".join(parts)[:4000], parse_mode="HTML")
 
 
 @dp.message(Command("clear"))
@@ -4872,10 +5034,10 @@ async def chat_handler(message: types.Message):
     mem["msg_log"] = mem["msg_log"][-MAX_MSG_LOG:]
 
     text_lower = text.lower()
-    force_learn = any(w in text_lower for w in ("запомни", "не забудь", "запиши"))
+    force_learn = any(w in text_lower for w in ("запомни", "не забудь", "запиши", "учись"))
 
     unsaved_msg_counter[message.chat.id] += 1
-    if force_learn or unsaved_msg_counter[message.chat.id] >= 5:
+    if force_learn or unsaved_msg_counter[message.chat.id] >= 3:
         unsaved_msg_counter[message.chat.id] = 0
         asyncio.create_task(background_learn_and_memorize(message.chat.id))
 
@@ -4896,7 +5058,7 @@ async def chat_handler(message: types.Message):
             return
 
     vibe = random.choice(CURRENT_VIBES)
-    memory_context = format_memory_for_prompt(message.chat.id)
+    memory_context = format_memory_for_prompt(message.chat.id, current_user_id=sender_id)
     sender_stats = format_sender_personal_stats(sender_id, sender_name)
 
     search_context = " ".join(list(history)[-2:])
@@ -4906,20 +5068,31 @@ async def chat_handler(message: types.Message):
     last_replies = list(recent_bot_replies[message.chat.id])
     anti_repeat_block = ""
     if last_replies:
+        recent_openers = []
+        for r in last_replies[-4:]:
+            first_word = re.sub(r"[^а-яёa-z0-9]", "", r.split()[0].lower()) if r.split() else ""
+            if first_word and first_word not in recent_openers:
+                recent_openers.append(first_word)
+        opener_rule = (
+            f" (НЕ начинай ответ со слов: {', '.join(recent_openers)} — придумай свежий заход!)"
+            if recent_openers
+            else ""
+        )
         anti_repeat_block = (
-            "\nТвои прошлые ответы в этом чате (НЕ повторяй из них вступления, шутки и те же самые обороты):\n- "
+            f"\nТвои прошлые ответы в этом чате{opener_rule} — не повторяй те же шутки, обороты и структуру:\n- "
             + "\n- ".join(last_replies)
         )
 
     prompt = (
         f"Твой текущий вайб прямо сейчас: {vibe}\n\n"
         f"{sender_stats}\n\n"
-        f"ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ О ЧАТЕ И ЛЮДЯХ:\n{memory_context}"
+        f"ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ, ПРОФИЛЬ СОБЕСЕДНИКА И ОПЫТ ОТ ДРУГИХ ЛЮДЕЙ:\n{memory_context}"
         f"{archive_block}"
         f"{anti_repeat_block}\n\n"
         "Последние сообщения в чате:\n"
         + "\n".join(history)
-        + f"\n\nОтветь в образе Кумара Напасовича на последнее сообщение от {sender_name} [id:{sender_id}] (не зацикливайся на складе и заводе, общайся по теме):"
+        + f"\n\nОтветь в образе Кумара Напасовича на последнее сообщение от {sender_name} [id:{sender_id}]. "
+        "Сделай ответ реально живым, угарным и интересным: зацепись за мысль собеседника, подстройся под его вайб и при необходимости раскрути диалог дальше:"
     )
 
     fallback_reply = None
@@ -4965,7 +5138,7 @@ async def setup_bot_commands():
         BotCommand(command="salary", description="Отработанные часы, зарплата и урлопы"),
         BotCommand(command="admin", description="Админ-панель (рестарт, память, бэкапы)"),
         BotCommand(command="details", description="Модель, аптайм и размер базы в облаке"),
-        BotCommand(command="memory", description="Досье на пацанов и свежие движухи"),
+        BotCommand(command="memory", description="Досье, стиль общения и опыт от людей"),
         BotCommand(command="find", description="Найти факт в вечном архиве по слову"),
         BotCommand(command="write", description="Написать сообщение от имени Кумара"),
         BotCommand(command="debug", description="Диагностика моделей и ошибок"),
@@ -4998,7 +5171,7 @@ async def main():
     await bot.delete_webhook(drop_pending_updates=True)
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
-    print("Кумар Напасович с /menu, апгрейдами кебабной, Glock и облавами на связи!")
+    print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     await dp.start_polling(bot)
 
 
