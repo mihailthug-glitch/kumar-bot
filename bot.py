@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command, CommandObject
-from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import BotCommand, BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from aiohttp import web
 from google import genai
 from google.genai import types as genai_types
@@ -147,12 +147,15 @@ memory_locks = defaultdict(asyncio.Lock)
 BOT_INFO = None
 
 ACTIVE_MODELS = []
+ACTIVE_IMAGE_MODELS = []
 MODEL_STATUS = {}
 LAST_WORKING_MODEL = None
+LAST_WORKING_IMAGE_MODEL = None
 LONG_TERM_MEMORY = {}
 
 USER_INPUT_STATE = {}
 GEN_CACHE: dict[str, str] = {}
+PIC_CACHE: dict[str, str] = {}
 ACTIVE_DUELS: dict[str, dict] = {}
 ACTIVE_ZAMUTS: set[int] = set()
 POLICE_ENCOUNTERS: dict[str, dict] = {}
@@ -640,12 +643,13 @@ def extract_stems(text: str) -> set[str]:
 
 
 async def discover_working_models():
-    global ACTIVE_MODELS
+    global ACTIVE_MODELS, ACTIVE_IMAGE_MODELS
     if not GEMINI_API_KEY:
         MODEL_STATUS["key"] = "Пустой GEMINI_API_KEY"
         return
 
     found = []
+    found_img = []
     skip_words = (
         "embedding", "imagen", "veo", "aqa", "tts", "audio",
         "live", "robotics", "computer-use", "deep-research", "image", "omni"
@@ -656,10 +660,15 @@ async def discover_working_models():
         async for m in pager:
             raw_name = getattr(m, "name", "") or ""
             name = raw_name.replace("models/", "")
+            low = name.lower()
             actions = getattr(m, "supported_actions", None) or []
-            if "generateContent" in actions and "gemini" in name.lower():
-                if not any(w in name.lower() for w in skip_words):
+            if "generateContent" in actions and "gemini" in low:
+                if not any(w in low for w in skip_words):
                     found.append(name)
+                elif "image" in low:
+                    found_img.append(name)
+            elif "imagen" in low and ("predict" in actions or "generateImages" in actions or not actions):
+                found_img.append(name)
     except Exception as e:
         MODEL_STATUS["list_error"] = str(e)[:150]
 
@@ -677,7 +686,22 @@ async def discover_working_models():
             return 4
         return 5
 
+    def img_model_priority(m_name: str) -> int:
+        low = m_name.lower()
+        if "2.5-flash-image" in low:
+            return 0
+        if "imagen-3.0" in low or "imagen-4.0-fast" in low:
+            return 1
+        if "imagen-4.0" in low:
+            return 2
+        if "2.0-flash" in low and "image" in low:
+            return 3
+        if "image" in low:
+            return 4
+        return 5
+
     found.sort(key=model_priority)
+    found_img.sort(key=img_model_priority)
 
     backups = [
         "gemini-4-hydrogen",
@@ -690,8 +714,21 @@ async def discover_working_models():
         if b not in found:
             found.append(b)
 
+    img_backups = [
+        "gemini-2.5-flash-image",
+        "imagen-3.0-generate-002",
+        "imagen-4.0-fast-generate-001",
+        "imagen-4.0-generate-001",
+        "gemini-2.0-flash-preview-image-generation",
+    ]
+    for ib in img_backups:
+        if ib not in found_img:
+            found_img.append(ib)
+
     ACTIVE_MODELS = found[:6]
+    ACTIVE_IMAGE_MODELS = found_img[:6]
     print(f"Активные модели Кумара: {ACTIVE_MODELS}")
+    print(f"Модели картинок Кумара: {ACTIVE_IMAGE_MODELS}")
 
 
 def get_chat_mem(chat_id: int) -> dict:
@@ -1096,6 +1133,142 @@ async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[
         [InlineKeyboardButton(text="🎲 Другой вариант отмазки", callback_data=f"gen:retry:{req_id}")]
     ])
     return text, kb
+
+
+async def generate_kumar_image(prompt: str) -> tuple[bytes | None, str | None, str | None]:
+    global LAST_WORKING_IMAGE_MODEL
+    if not ACTIVE_IMAGE_MODELS:
+        await discover_working_models()
+
+    ordered_models = list(ACTIVE_IMAGE_MODELS)
+    if LAST_WORKING_IMAGE_MODEL and LAST_WORKING_IMAGE_MODEL in ordered_models:
+        ordered_models.remove(LAST_WORKING_IMAGE_MODEL)
+        ordered_models.insert(0, LAST_WORKING_IMAGE_MODEL)
+
+    last_err_kind = ""
+
+    for model_name in ordered_models:
+        try:
+            if "imagen" in model_name.lower():
+                response = await asyncio.wait_for(
+                    ai_client.aio.models.generate_images(
+                        model=model_name,
+                        prompt=prompt,
+                        config=genai_types.GenerateImagesConfig(
+                            number_of_images=1,
+                            output_mime_type="image/jpeg",
+                            aspect_ratio="1:1",
+                        ),
+                    ),
+                    timeout=45.0,
+                )
+                gen_imgs = getattr(response, "generated_images", None) or []
+                if gen_imgs:
+                    img_obj = getattr(gen_imgs[0], "image", None)
+                    img_bytes = getattr(img_obj, "image_bytes", None)
+                    if img_bytes:
+                        LAST_WORKING_IMAGE_MODEL = model_name
+                        MODEL_STATUS[model_name] = "OK 🖼️"
+                        return img_bytes, "kumar_pic.jpg", None
+                MODEL_STATUS[model_name] = "Пустой ответ (без картинки)"
+            else:
+                response = await asyncio.wait_for(
+                    ai_client.aio.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=genai_types.GenerateContentConfig(
+                            response_modalities=["IMAGE", "TEXT"],
+                            safety_settings=SAFETY_RELAXED,
+                        ),
+                    ),
+                    timeout=45.0,
+                )
+                for cand in (getattr(response, "candidates", None) or []):
+                    content = getattr(cand, "content", None)
+                    for part in (getattr(content, "parts", None) or []):
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            img_bytes = inline.data
+                            mime = (getattr(inline, "mime_type", None) or "image/png").lower()
+                            ext = "jpg" if ("jpeg" in mime or "jpg" in mime) else "png"
+                            LAST_WORKING_IMAGE_MODEL = model_name
+                            MODEL_STATUS[model_name] = "OK 🖼️"
+                            return img_bytes, f"kumar_pic.{ext}", None
+                MODEL_STATUS[model_name] = "Ответ без изображения"
+        except Exception as e:
+            err_str = str(e)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                MODEL_STATUS[model_name] = "429 (исчерпан лимит картинок/квота)"
+                last_err_kind = "429"
+            elif "404" in err_str or "NOT_FOUND" in err_str:
+                MODEL_STATUS[model_name] = "404 (модель картинок недоступна)"
+            elif "SAFETY" in err_str.upper() or "BLOCKED" in err_str.upper():
+                MODEL_STATUS[model_name] = "Заблокировано фильтром безопасности"
+                last_err_kind = "safety"
+            else:
+                MODEL_STATUS[model_name] = err_str[:120]
+                if not last_err_kind:
+                    last_err_kind = err_str[:120]
+
+    if last_err_kind == "429":
+        return None, None, (
+            "Бля, братан, лимит бесплатной генерации картинок в Google API на этот ключ сейчас исчерпан (429)! "
+            "Попробуй позже или глянь /debug"
+        )
+    if last_err_kind == "safety":
+        return None, None, (
+            "Не, братан, гугловский фильтр такое рисовать не пускает. Попробуй перефразировать запрос попроще!"
+        )
+    return None, None, (
+        "Чёт нейросеть сейчас не смогла нарисовать эту картинку — либо модель генерации недоступна на текущем API-ключе, "
+        "либо запрос не прошёл. Глянь /debug"
+    )
+
+
+async def send_generated_pic_reply(target_msg: types.Message, raw_prompt: str):
+    clean_prompt = raw_prompt.strip()[:600]
+    req_id = uuid.uuid4().hex[:8]
+    PIC_CACHE[req_id] = clean_prompt
+    if len(PIC_CACHE) > 100:
+        oldest_key = next(iter(PIC_CACHE))
+        PIC_CACHE.pop(oldest_key, None)
+
+    status_msg = None
+    try:
+        status_msg = await target_msg.reply("🎨 <i>Кумар достал баллончики и рисует подгон...</i>", parse_mode="HTML")
+    except Exception:
+        pass
+
+    await bot.send_chat_action(chat_id=target_msg.chat.id, action="upload_photo")
+    img_bytes, filename, err_text = await generate_kumar_image(clean_prompt)
+
+    if status_msg:
+        try:
+            await status_msg.delete()
+        except Exception:
+            pass
+
+    if not img_bytes:
+        await target_msg.reply(f"⚠️ {html.escape(err_text or 'Не удалось сгенерировать картинку.')}", parse_mode="HTML")
+        return
+
+    caption = (
+        "🎨 <b>Подгон от Кумара:</b>\n"
+        f"📌 <i>{html.escape(clean_prompt)}</i>"
+    )
+    if len(caption) > 1024:
+        caption = caption[:1020] + "..."
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Перерисовать", callback_data=f"pic:retry:{req_id}")]
+    ])
+    photo_file = BufferedInputFile(img_bytes, filename=filename or "kumar_pic.png")
+    await target_msg.reply_photo(
+        photo=photo_file,
+        caption=caption,
+        reply_markup=kb,
+        parse_mode="HTML",
+    )
 
 
 # ==================== ФОНОВЫЕ НАБЛЮДАТЕЛИ (/alarm И КЕБАБНЫЕ) ====================
@@ -2009,6 +2182,7 @@ async def cmd_help(message: types.Message):
         "• <b>/info</b> — твой баланс, авторитет, бизнес, дом и ништяки.\n"
         "• <b>/findi</b> — посмотреть статистику пацана (ответом на его сообщение).\n"
         "• <b>/gen</b> <i>ситуация</i> — генератор железных отмазок.\n"
+        "• <b>/pic</b> <i>запрос</i> — генератор картинок по описанию.\n"
         "• <b>/alarm</b> — поставить напоминание на точную дату и время.\n"
         "• <b>/salary</b> — учёт часов, ставки, зарплаты и урлопов.\n"
         "• <b>/admin</b> — админ-панель (рестарт, память, бэкапы, выдача напасов).\n"
@@ -3347,6 +3521,57 @@ async def gen_callback_handler(callback: types.CallbackQuery):
         return
 
 
+@dp.message(Command("pic"))
+async def cmd_pic(message: types.Message, command: CommandObject):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    prompt_text = (command.args or "").strip()
+    if not prompt_text:
+        USER_INPUT_STATE[user.id] = {"action": "pic_prompt", "chat_id": message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="pic:cancel")]])
+        await message.answer(
+            "🎨 <b>Генератор картинок от Кумара</b>\n\n"
+            "Напиши следующим сообщением, чё надо нарисовать "
+            "(например: <code>кот в спортивках адидас курит на лавочке в Польше</code> или <code>киберпанк кебабная ночью под дождём</code>):",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return
+
+    USER_INPUT_STATE.pop(user.id, None)
+    await send_generated_pic_reply(message, prompt_text)
+
+
+@dp.callback_query(F.data.startswith("pic:"))
+async def pic_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    action = parts[1]
+
+    if action == "cancel":
+        USER_INPUT_STATE.pop(user.id, None)
+        await callback.message.delete()
+        await callback.answer("Отменено")
+        return
+
+    if action == "retry" and len(parts) >= 3:
+        req_id = parts[2]
+        prompt_text = PIC_CACHE.get(req_id)
+        if not prompt_text:
+            await callback.answer("Запрос устарел, введи /pic заново", show_alert=True)
+            return
+
+        await callback.answer("Рисую новый вариант...")
+        await send_generated_pic_reply(callback.message, prompt_text)
+        return
+
+
 @dp.message(Command("info"))
 async def cmd_info(message: types.Message):
     user = message.from_user
@@ -4380,6 +4605,11 @@ async def handle_pending_user_input(message: types.Message) -> bool:
         await message.reply(text, reply_markup=kb, parse_mode="HTML")
         return True
 
+    if action == "pic_prompt":
+        USER_INPUT_STATE.pop(user.id, None)
+        await send_generated_pic_reply(message, raw)
+        return True
+
     if action == "admin_pass":
         USER_INPUT_STATE.pop(user.id, None)
         try:
@@ -4730,6 +4960,7 @@ async def setup_bot_commands():
         BotCommand(command="info", description="Твой баланс, авторитет, бизнес, дом и ништяки"),
         BotCommand(command="findi", description="Статистика пацана (ответом на сообщение)"),
         BotCommand(command="gen", description="Генератор железных оправданий и отмазок"),
+        BotCommand(command="pic", description="Сгенерировать картинку по описанию"),
         BotCommand(command="alarm", description="Напоминание на точную дату и время"),
         BotCommand(command="salary", description="Отработанные часы, зарплата и урлопы"),
         BotCommand(command="admin", description="Админ-панель (рестарт, память, бэкапы)"),
