@@ -38,8 +38,9 @@ BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
 START_TIME = time.time()
 
-BOT_VERSION = "2.6.1"
+BOT_VERSION = "2.6.2"
 UPDATE_NOTES = [
+    "🆕 Админ-консоль в /admin — user, addbal, setbal, setauth, sush, event, backup, logs…",
     "🔧 Стартовый баланс новых игроков: 5 500 напасов",
     "🔧 /free: если баланс < 2 000 — минимум 2 000 напасов с халявы",
     "🔧 Админка: переписки с пагинацией, больше сообщений видно",
@@ -190,6 +191,7 @@ POLICE_ENCOUNTERS: dict[str, dict] = {}
 CASINO_BETS: dict[int, int] = defaultdict(lambda: 50)
 # Сушняк: mission_id -> mission dict (дублируется в get_global_data()["sushnyak_missions"] для персиста)
 ACTIVE_SUSHNYAK: dict[str, dict] = {}
+ADMIN_ACTION_LOG: deque = deque(maxlen=80)
 
 
 def now_local() -> datetime:
@@ -2478,8 +2480,434 @@ def render_businesses_view(user: types.User, banner: str = "") -> tuple[str, Inl
 
 # ==================== UI-КЛАВИАТУРЫ И КАРТОЧКИ ====================
 
+
+# ==================== АДМИН-КОНСОЛЬ ====================
+
+VALID_CONSOLE_ITEMS = {
+    "house", "boomer", "bmw_e39", "glock", "flashlight", "bulik", "bat",
+}
+
+CONSOLE_HELP = (
+    "⌨️ <b>Админ-консоль Кумара</b>\n\n"
+    "<b>Игроки:</b>\n"
+    "• <code>user ник|id</code> — карточка игрока\n"
+    "• <code>find запрос</code> — поиск по нику/имени/id\n"
+    "• <code>addbal ник|id число</code> — начислить напасы\n"
+    "• <code>setbal ник|id число</code> — выставить баланс\n"
+    "• <code>setauth ник|id число</code> — выставить авторитет\n"
+    "• <code>giveitem ник|id item</code> — выдать предмет\n"
+    "• <code>takeitem ник|id item</code> — забрать предмет\n"
+    "• <code>resetcd free ник|id</code> — сбросить кулдаун /free\n\n"
+    "<b>Предметы:</b> <code>house boomer bmw_e39 glock flashlight bulik bat</code>\n\n"
+    "<b>Сушняк / ивенты:</b>\n"
+    "• <code>sush list</code> — активные миссии\n"
+    "• <code>sush close id|all</code> — закрыть миссию\n"
+    "• <code>event list</code> — текущий ивент\n"
+    "• <code>event force</code> — форс-спавн ивента\n"
+    "• <code>event clear</code> — снять активный ивент\n\n"
+    "<b>Прочее:</b>\n"
+    "• <code>stats</code> — сводка по району\n"
+    "• <code>top bal|auth</code> — топ-10\n"
+    "• <code>clan list</code> / <code>clan dissolve id</code>\n"
+    "• <code>backup</code> — ручной бэкап\n"
+    "• <code>logs [error]</code> — последние действия/ошибки\n"
+    "• <code>help</code> — эта справка\n\n"
+    "<i>Напиши команду следующим сообщением.</i>"
+)
+
+
+def log_admin_action(text_line: str, *, is_error: bool = False):
+    ts = now_local().strftime("%d.%m %H:%M:%S")
+    tag = "ERR" if is_error else "OK"
+    ADMIN_ACTION_LOG.appendleft(f"[{ts}] [{tag}] {text_line}")
+
+
+def _console_resolve_uid(token: str, chat_id: int = 0) -> tuple[int | None, str]:
+    token = (token or "").strip().lstrip("@")
+    if not token:
+        return None, "Пустой идентификатор."
+    if token.isdigit():
+        uid = int(token)
+        return uid, resolve_user_display_name(str(uid))
+    found = find_user_id_by_name_query(token, chat_id)
+    if found:
+        return found, resolve_user_display_name(str(found))
+    return None, f"Игрок «{token}» не найден."
+
+
+def _console_player_card(uid: int) -> str:
+    econ = get_user_economy(uid)
+    name = html.escape(resolve_user_display_name(str(uid)))
+    nick = html.escape(str(econ.get("nickname") or "—"))
+    bal = int(econ.get("balance", 0))
+    auth = int(econ.get("authority", 0))
+    title = html.escape(get_title(auth))
+    kebs = int(econ.get("kebabs", 0))
+    items = econ.get("items", [])
+    items_str = html.escape(format_items_list(items, econ))
+    clan = get_clan(econ.get("clan_id"))
+    clan_str = html.escape(f"{clan.get('emoji', '🏴')} {clan.get('name')}") if clan else "нет"
+    last_free = float(econ.get("last_free_ts", 0) or 0)
+    last_act = float(econ.get("last_active_ts", 0) or 0)
+    now_ts = now_local().timestamp()
+    free_left = max(0, int(24 * 3600 - (now_ts - last_free))) if last_free else 0
+    if free_left <= 0:
+        free_str = "доступен сейчас"
+    else:
+        free_str = f"через {free_left // 3600}ч {(free_left % 3600) // 60}м"
+    act_str = "никогда"
+    if last_act > 0:
+        ago = int(now_ts - last_act)
+        if ago < 3600:
+            act_str = f"{ago // 60} мин. назад"
+        elif ago < 86400:
+            act_str = f"{ago // 3600} ч. назад"
+        else:
+            act_str = f"{ago // 86400} дн. назад"
+    admin_mark = " 👑" if is_admin(uid) else ""
+    return (
+        f"👤 <b>{name}</b>{admin_mark}\n"
+        f"🆔 <code>{uid}</code> | ник: <b>{nick}</b>\n"
+        f"🏆 {title}\n"
+        f"🚬 Баланс: <b>{bal}</b> | 🔥 Авторитет: <b>{auth}</b>\n"
+        f"🌯 Кебабов: <b>{kebs}</b>\n"
+        f"🏴 Бригада: {clan_str}\n"
+        f"🎁 /free: {free_str}\n"
+        f"🕒 Активность: {act_str}\n"
+        f"🎒 {items_str}"
+    )
+
+
+async def run_admin_console(admin_user: types.User, raw_cmd: str, chat_id: int) -> str:
+    """Выполняет одну команду консоли. Возвращает HTML-текст ответа."""
+    line = (raw_cmd or "").strip()
+    if not line:
+        return "⚠️ Пустая команда. Напиши <code>help</code>."
+
+    # убрать ведущий /
+    if line.startswith("/"):
+        line = line[1:].strip()
+
+    parts = line.split()
+    cmd = parts[0].lower()
+    args = parts[1:]
+    admin_name = get_player_name(admin_user)
+
+    try:
+        if cmd in ("help", "?", "h"):
+            return CONSOLE_HELP
+
+        if cmd == "stats":
+            g = get_global_data()
+            eco = g.get("economy", {})
+            players = sum(1 for k, v in eco.items() if k.isdigit() and isinstance(v, dict))
+            rich = sum(1 for v in eco.values() if isinstance(v, dict) and int(v.get("balance", 0)) >= 10000)
+            clans = len(g.get("clans", {}) or {})
+            store = _sushnyak_store()
+            sush_n = sum(1 for m in store.values() if isinstance(m, dict) and m.get("status") in ("walking", "athletes_attack"))
+            now_ts = now_local().timestamp()
+            events = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_ts]
+            chats_n = sum(1 for k in LONG_TERM_MEMORY if k != "_global")
+            duels_n = len(ACTIVE_DUELS)
+            log_admin_action(f"{admin_name}: stats")
+            return (
+                f"📊 <b>Сводка района</b>\n\n"
+                f"• Игроков в экономике: <b>{players}</b>\n"
+                f"• С балансом ≥10k: <b>{rich}</b>\n"
+                f"• Бригад: <b>{clans}</b>\n"
+                f"• Чатов в памяти: <b>{chats_n}</b>\n"
+                f"• Активных сушняков: <b>{sush_n}</b>\n"
+                f"• Активных ивентов: <b>{len(events)}</b>\n"
+                f"• Открытых дуэлей: <b>{duels_n}</b>"
+            )
+
+        if cmd == "user" and args:
+            uid, _ = _console_resolve_uid(args[0], chat_id)
+            if not uid:
+                return f"⚠️ {_}"
+            log_admin_action(f"{admin_name}: user {uid}")
+            return _console_player_card(uid)
+
+        if cmd == "find" and args:
+            q = " ".join(args)
+            g = get_global_data()
+            hits = []
+            ql = q.lower().lstrip("@")
+            for uid_str, econ in g.get("economy", {}).items():
+                if not uid_str.isdigit() or not isinstance(econ, dict):
+                    continue
+                nick = str(econ.get("nickname", "")).lower()
+                name = str(econ.get("name", "")).lower()
+                if ql == uid_str or ql in nick or ql in name or (len(ql) >= 3 and (ql in nick or ql in name)):
+                    hits.append((int(uid_str), resolve_user_display_name(uid_str), int(econ.get("balance", 0)), int(econ.get("authority", 0))))
+            if not hits:
+                return f"🔍 По запросу «{html.escape(q)}» никого не нашёл."
+            hits = hits[:15]
+            lines = [f"🔍 <b>Найдено ({len(hits)}):</b>"]
+            for uid, name, bal, auth in hits:
+                lines.append(f"• <b>{html.escape(name)}</b> <code>{uid}</code> — {bal}🚬 / {auth}🔥")
+            log_admin_action(f"{admin_name}: find {q}")
+            return "\n".join(lines)
+
+        if cmd in ("addbal", "setbal", "setauth") and len(args) >= 2:
+            uid, uname = _console_resolve_uid(args[0], chat_id)
+            if not uid:
+                return f"⚠️ {uname}"
+            try:
+                amount = int(args[1].replace("+", ""))
+            except ValueError:
+                return "⚠️ Число должно быть целым."
+            econ = get_user_economy(uid)
+            if cmd == "addbal":
+                econ["balance"] = max(0, int(econ.get("balance", 0)) + amount)
+                msg = f"✅ {html.escape(uname)}: баланс {amount:+d} → <b>{econ['balance']}</b>"
+            elif cmd == "setbal":
+                if amount < 0:
+                    return "⚠️ Баланс не может быть отрицательным."
+                econ["balance"] = amount
+                msg = f"✅ {html.escape(uname)}: баланс = <b>{amount}</b>"
+            else:
+                if amount < 0:
+                    return "⚠️ Авторитет не может быть отрицательным."
+                econ["authority"] = amount
+                msg = f"✅ {html.escape(uname)}: авторитет = <b>{amount}</b> ({html.escape(get_title(amount))})"
+            await save_memory_to_storage()
+            log_admin_action(f"{admin_name}: {cmd} {uid} {amount}")
+            return msg
+
+        if cmd in ("giveitem", "takeitem") and len(args) >= 2:
+            uid, uname = _console_resolve_uid(args[0], chat_id)
+            if not uid:
+                return f"⚠️ {uname}"
+            item = args[1].lower().strip()
+            if item not in VALID_CONSOLE_ITEMS:
+                return "⚠️ Предмет: <code>house boomer bmw_e39 glock flashlight bulik bat</code>"
+            econ = get_user_economy(uid)
+            items = econ.setdefault("items", [])
+            if not isinstance(items, list):
+                items = []
+                econ["items"] = items
+            if cmd == "giveitem":
+                if item in items:
+                    return f"⚠️ У {html.escape(uname)} уже есть <code>{item}</code>."
+                items.append(item)
+                if item == "house":
+                    econ["authority"] = int(econ.get("authority", 0)) + 5000
+                msg = f"✅ Выдал <code>{item}</code> → {html.escape(uname)}"
+            else:
+                if item not in items:
+                    return f"⚠️ У {html.escape(uname)} нет <code>{item}</code>."
+                items.remove(item)
+                msg = f"✅ Забрал <code>{item}</code> у {html.escape(uname)}"
+            await save_memory_to_storage()
+            log_admin_action(f"{admin_name}: {cmd} {uid} {item}")
+            return msg
+
+        if cmd == "resetcd" and len(args) >= 2 and args[0].lower() == "free":
+            uid, uname = _console_resolve_uid(args[1], chat_id)
+            if not uid:
+                return f"⚠️ {uname}"
+            econ = get_user_economy(uid)
+            econ["last_free_ts"] = 0.0
+            await save_memory_to_storage()
+            log_admin_action(f"{admin_name}: resetcd free {uid}")
+            return f"✅ Кулдаун /free сброшен для {html.escape(uname)}."
+
+        if cmd == "sush":
+            store = _sushnyak_store()
+            if not args or args[0].lower() == "list":
+                active = [(mid, m) for mid, m in store.items() if isinstance(m, dict) and m.get("status") in ("walking", "athletes_attack")]
+                if not active:
+                    return "🚬 Активных сушняков нет."
+                lines = [f"🚬 <b>Активные сушняки ({len(active)}):</b>"]
+                now_ts = now_local().timestamp()
+                for mid, m in active:
+                    left = int(float(m.get("ends_ts", 0) if m.get("status") == "walking" else m.get("attack_ends_ts", 0)) - now_ts)
+                    left = max(0, left)
+                    lines.append(
+                        f"• <code>{mid}</code> [{m.get('status')}] "
+                        f"{html.escape(str(m.get('sender_name')))} → {html.escape(str(m.get('target_name')))} "
+                        f"(~{left // 60}м)"
+                    )
+                return "\n".join(lines)
+            if args[0].lower() == "close" and len(args) >= 2:
+                target = args[1].lower()
+                closed = 0
+                if target == "all":
+                    for mid in list(store.keys()):
+                        store.pop(mid, None)
+                        ACTIVE_SUSHNYAK.pop(mid, None)
+                        closed += 1
+                else:
+                    if target in store:
+                        store.pop(target, None)
+                        ACTIVE_SUSHNYAK.pop(target, None)
+                        closed = 1
+                    else:
+                        return f"⚠️ Миссия <code>{html.escape(target)}</code> не найдена."
+                await save_memory_to_storage()
+                log_admin_action(f"{admin_name}: sush close {target}")
+                return f"✅ Закрыто миссий: <b>{closed}</b>."
+            return "⚠️ <code>sush list</code> или <code>sush close id|all</code>"
+
+        if cmd == "event":
+            g = get_global_data()
+            now_ts = now_local().timestamp()
+            if not args or args[0].lower() == "list":
+                active = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_ts]
+                if not active:
+                    return "🏙 Активных ивентов нет."
+                e = active[0]
+                left = max(0, int(float(e.get("ends_ts", 0)) - now_ts))
+                parts_n = len(e.get("participants", {}) or {})
+                return (
+                    f"🏙 <b>{html.escape(str(e.get('title', 'Ивент')))}</b>\n"
+                    f"ID: <code>{html.escape(str(e.get('id')))}</code>\n"
+                    f"⏳ ~{left // 60} мин. | участников: <b>{parts_n}</b>\n"
+                    f"{html.escape(str(e.get('desc', '')))}"
+                )
+            if args[0].lower() == "clear":
+                g["active_events"] = []
+                await save_memory_to_storage()
+                log_admin_action(f"{admin_name}: event clear")
+                return "✅ Активные ивенты сняты."
+            if args[0].lower() == "force":
+                g["active_events"] = []
+                g["last_event_spawn_ts"] = 0.0
+                # сбросить лимит дня мягко
+                g["events_today_count"] = 0
+                new_event = spawn_street_event()
+                if not new_event:
+                    return "⚠️ Не удалось заспавнить (уже есть активный?)."
+                g["last_event_spawn_ts"] = now_local().timestamp()
+                g["events_today_count"] = int(g.get("events_today_count", 0)) + 1
+                await save_memory_to_storage()
+                log_admin_action(f"{admin_name}: event force → {new_event.get('id')}")
+                # Анонс активным за 7 дней
+                week_ago = now_local().timestamp() - 7 * 24 * 3600
+                announce = (
+                    f"{new_event.get('title', '🏙 Ивент')}\n\n"
+                    f"{new_event.get('desc', '')}\n\n"
+                    f"⏳ Жми /event"
+                )
+                sent = 0
+                for uid_str, econ in list(g.get("economy", {}).items()):
+                    if not uid_str.isdigit() or not isinstance(econ, dict):
+                        continue
+                    if float(econ.get("last_active_ts", 0) or 0) < week_ago:
+                        continue
+                    try:
+                        await bot.send_message(chat_id=int(uid_str), text=announce)
+                        sent += 1
+                        await asyncio.sleep(0.03)
+                    except Exception:
+                        pass
+                return (
+                    f"✅ Ивент заспавнен: <b>{html.escape(str(new_event.get('title')))}</b>\n"
+                    f"ID: <code>{new_event.get('id')}</code>\n"
+                    f"Анонс ушёл: <b>{sent}</b> чел."
+                )
+            return "⚠️ <code>event list|force|clear</code>"
+
+        if cmd == "clan":
+            g = get_global_data()
+            clans = g.get("clans", {}) or {}
+            if not args or args[0].lower() == "list":
+                if not clans:
+                    return "🏴 Бригад пока нет."
+                lines = [f"🏴 <b>Бригады ({len(clans)}):</b>"]
+                for cid, c in list(clans.items())[:25]:
+                    if not isinstance(c, dict):
+                        continue
+                    lines.append(
+                        f"• {c.get('emoji') or '🏴'} <b>{html.escape(str(c.get('name')))}</b> "
+                        f"— {len(c.get('members', []))} чел. <code>{cid}</code>"
+                    )
+                return "\n".join(lines)
+            if args[0].lower() == "dissolve" and len(args) >= 2:
+                cid = args[1].strip()
+                clan = clans.get(cid)
+                if not isinstance(clan, dict):
+                    return "⚠️ Бригада не найдена."
+                for mid in list(clan.get("members", [])):
+                    m_econ = get_user_economy(int(mid))
+                    m_econ["clan_id"] = None
+                name = clan.get("name", cid)
+                clans.pop(cid, None)
+                await save_memory_to_storage()
+                log_admin_action(f"{admin_name}: clan dissolve {cid}")
+                return f"✅ Бригада «{html.escape(str(name))}» распущена."
+            return "⚠️ <code>clan list</code> или <code>clan dissolve id</code>"
+
+        if cmd == "top":
+            key = (args[0].lower() if args else "auth")
+            if key not in ("bal", "balance", "auth", "authority"):
+                key = "auth"
+            use_bal = key in ("bal", "balance")
+            g = get_global_data()
+            rows = []
+            for uid_str, econ in g.get("economy", {}).items():
+                if not uid_str.isdigit() or not isinstance(econ, dict):
+                    continue
+                val = int(econ.get("balance" if use_bal else "authority", 0))
+                rows.append((val, resolve_user_display_name(uid_str), uid_str))
+            rows.sort(reverse=True)
+            title = "балансу" if use_bal else "авторитету"
+            lines = [f"🏆 <b>Топ-10 по {title}:</b>"]
+            for i, (val, name, uid_str) in enumerate(rows[:10], 1):
+                unit = "🚬" if use_bal else "🔥"
+                lines.append(f"{i}. <b>{html.escape(name)}</b> — {val}{unit} <code>{uid_str}</code>")
+            return "\n".join(lines) if rows else "Пока пусто."
+
+        if cmd == "backup":
+            ok, info = await create_memory_backup(reason=f"Консоль ({admin_name})")
+            log_admin_action(f"{admin_name}: backup → {info}")
+            return f"{'✅' if ok else '⚠️'} {html.escape(str(info))}"
+
+        if cmd == "logs":
+            only_err = bool(args and args[0].lower() in ("error", "err", "e"))
+            entries = list(ADMIN_ACTION_LOG)
+            if only_err:
+                entries = [x for x in entries if "[ERR]" in x]
+            if not entries:
+                return "📭 Лог пока пуст."
+            body = "\n".join(html.escape(x) for x in entries[:25])
+            return f"📜 <b>Последние записи консоли:</b>\n\n{body}"
+
+        return (
+            f"⚠️ Неизвестная команда: <code>{html.escape(cmd)}</code>\n"
+            f"Напиши <code>help</code> для списка."
+        )
+    except Exception as e:
+        log_admin_action(f"{admin_name}: ERROR {cmd}: {e}", is_error=True)
+        return f"❌ Ошибка выполнения: {html.escape(str(e)[:200])}"
+
+
+def build_console_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="📊 Stats", callback_data="adm:console_quick:stats"),
+            InlineKeyboardButton(text="🚬 Sush", callback_data="adm:console_quick:sush list"),
+        ],
+        [
+            InlineKeyboardButton(text="🏙 Event", callback_data="adm:console_quick:event list"),
+            InlineKeyboardButton(text="🏆 Top auth", callback_data="adm:console_quick:top auth"),
+        ],
+        [
+            InlineKeyboardButton(text="📜 Logs", callback_data="adm:console_quick:logs"),
+            InlineKeyboardButton(text="💾 Backup", callback_data="adm:console_quick:backup"),
+        ],
+        [
+            InlineKeyboardButton(text="❓ Help", callback_data="adm:console_quick:help"),
+            InlineKeyboardButton(text="⌨️ Ввести команду", callback_data="adm:console_input"),
+        ],
+        [InlineKeyboardButton(text="⬅️ В админку", callback_data="adm:main")],
+    ])
+
+
 def build_admin_main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⌨️ Консоль", callback_data="adm:console")],
         [InlineKeyboardButton(text="🚬 Выдать напасы пацану", callback_data="adm:give_prompt")],
         [InlineKeyboardButton(text="📢 Оповещение всем", callback_data="adm:broadcast")],
         [InlineKeyboardButton(text="💬 Чаты и переписки", callback_data="adm:chats")],
@@ -5112,6 +5540,51 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         await callback.answer()
         return
 
+    if action == "console":
+        await callback.message.edit_text(
+            "⌨️ <b>Админ-консоль</b>\n\n"
+            "Быстрые кнопки ниже или ввод команды вручную.\n"
+            "Справка: <code>help</code>",
+            reply_markup=build_console_kb(),
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "console_input":
+        USER_INPUT_STATE[user.id] = {"action": "adm_console", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="adm:console")],
+        ])
+        await callback.message.edit_text(
+            "⌨️ <b>Ввод команды</b>\n\n"
+            "Напиши следующим сообщением команду консоли\n"
+            "(например: <code>user 123456</code> или <code>addbal ник 500</code>).\n\n"
+            "Список: <code>help</code>",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "console_quick" and len(parts) >= 3:
+        quick_cmd = ":".join(parts[2:]) if len(parts) > 3 else parts[2]
+        # callback_data was adm:console_quick:sush list → parts = [adm, console_quick, sush, list]
+        if len(parts) > 3:
+            quick_cmd = " ".join(parts[2:])
+        result = await run_admin_console(user, quick_cmd, callback.message.chat.id)
+        # Оставляем в режиме консоли
+        kb = build_console_kb()
+        text_out = result
+        if len(text_out) > 3800:
+            text_out = text_out[:3790] + "…"
+        try:
+            await callback.message.edit_text(text_out, reply_markup=kb, parse_mode="HTML")
+        except Exception:
+            await callback.message.answer(text_out, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
     if action == "restart_ask":
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="✅ Да, перезапустить бота", callback_data="adm:restart_do")],
@@ -6524,6 +6997,21 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             reply_markup=kb,
             parse_mode="HTML",
         )
+        return True
+
+    if action == "adm_console":
+        if not is_admin(user.id):
+            USER_INPUT_STATE.pop(user.id, None)
+            await message.answer("⛔ Нет прав администратора.")
+            return True
+        # Не снимаем state сразу — можно слать команды подряд; сброс по «отмена» / выход
+        result = await run_admin_console(user, raw, message.chat.id)
+        kb = build_console_kb()
+        # После ответа снова ждём команду
+        USER_INPUT_STATE[user.id] = {"action": "adm_console", "chat_id": message.chat.id}
+        if len(result) > 3800:
+            result = result[:3790] + "…"
+        await message.answer(result, reply_markup=kb, parse_mode="HTML")
         return True
 
     if action == "adm_broadcast":
