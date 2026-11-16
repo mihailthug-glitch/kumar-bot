@@ -220,6 +220,8 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
             "authority": 10,
             "kebabs": 0,
             "last_free_ts": 0.0,
+            "last_active_ts": 0.0,
+            "last_nudge_ts": 0.0,
             "items": [],
             "kebab_shop": None,
         }
@@ -230,6 +232,8 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     e.setdefault("authority", 10)
     e.setdefault("kebabs", 0)
     e.setdefault("last_free_ts", 0.0)
+    e.setdefault("last_active_ts", 0.0)
+    e.setdefault("last_nudge_ts", 0.0)
     e.setdefault("kebab_shop", None)
     if not isinstance(e.get("items"), list):
         e["items"] = []
@@ -772,6 +776,9 @@ def update_chat_meta(message: types.Message):
         full_name = " ".join(filter(None, [chat.first_name, chat.last_name])).strip() or "Личка"
         username_part = f" (@{chat.username})" if chat.username else ""
         title = f"{full_name}{username_part}"
+        if message.from_user:
+            econ = get_user_economy(message.from_user.id, message.from_user.first_name)
+            econ["last_active_ts"] = now_local().timestamp()
     else:
         title = chat.title or f"Группа {chat.id}"
 
@@ -1454,6 +1461,71 @@ async def kebab_shop_watcher_loop():
                 await save_memory_to_storage()
         except Exception as e:
             print(f"[Ошибка в kebab_shop_watcher_loop]: {e}")
+
+
+async def inactive_nudge_loop():
+    """Пишет в личку пацанам, которые не писали 24–48+ часов, и напоминает про /free."""
+    NUDGE_PHRASES = [
+        "Здарова братан, куда пропал? Давно тебя не видел, чё по движу?",
+        "Эй, пацанчик, ты куда затерялся? Залетай, тут на районе движуха!",
+        "Братан, живой? Уже сутки-двое тишина, думал ты на урлоп ушёл.",
+        "Здарова, куда пропал? Кумар уже скучать начал, заходи побазарить.",
+        "Йо, братан, чё молчишь так долго? Возвращайся, кебаб остывает.",
+    ]
+    while True:
+        try:
+            await asyncio.sleep(1800)  # каждые 30 минут
+            g = get_global_data()
+            economy_map = g.get("economy", {})
+            now_ts = now_local().timestamp()
+            min_inactive = 24 * 3600
+            max_nudge_interval = 48 * 3600
+            changed = False
+
+            for uid_str, econ in list(economy_map.items()):
+                if not isinstance(econ, dict) or not uid_str.isdigit():
+                    continue
+                last_active = float(econ.get("last_active_ts", 0) or 0)
+                last_nudge = float(econ.get("last_nudge_ts", 0) or 0)
+                if last_active <= 0:
+                    continue
+                inactive_sec = now_ts - last_active
+                if inactive_sec < min_inactive:
+                    continue
+                if last_nudge > 0 and (now_ts - last_nudge) < max_nudge_interval:
+                    continue
+
+                user_id = int(uid_str)
+                chat_id = user_id  # в личке chat.id == user.id
+
+                # Проверяем, доступен ли /free
+                last_free = float(econ.get("last_free_ts", 0) or 0)
+                free_ready = (now_ts - last_free) >= 24 * 3600
+                free_hint = (
+                    "\n\nКстати, у тебя уже доступен ежедневный подгон — жми /free и забери 4–10% от баланса напасов!"
+                    if free_ready
+                    else "\n\nКогда кулдаун пройдёт — не забудь забрать ежедневный /free (4–10% от твоих напасов)."
+                )
+
+                phrase = random.choice(NUDGE_PHRASES)
+                name = resolve_user_display_name(uid_str)
+                text = f"{phrase}{free_hint}"
+
+                try:
+                    await bot.send_message(chat_id=chat_id, text=text)
+                    econ["last_nudge_ts"] = now_ts
+                    changed = True
+                    print(f"[Нудж] Отправлено {name} (id={user_id}), неактивен {int(inactive_sec // 3600)} ч.")
+                except Exception as send_err:
+                    # Бот заблокирован или пользователь не стартовал в личке — просто помечаем, чтобы не долбить
+                    econ["last_nudge_ts"] = now_ts
+                    changed = True
+                    print(f"[Нудж] Не удалось написать {uid_str}: {send_err}")
+
+            if changed:
+                await save_memory_to_storage()
+        except Exception as e:
+            print(f"[Ошибка в inactive_nudge_loop]: {e}")
 
 
 # ==================== ОБЩЕЕ МЕНЮ (/menu), ДОМ, ИНВЕНТАРЬ И БИЗНЕСЫ ====================
@@ -2299,7 +2371,7 @@ async def cmd_help(message: types.Message):
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/menu</b> — общее меню (Дом, Бизнесы, Инвентарь, Статистика, Казино, Информация).\n"
         "• <b>/information</b> — подробная инфа про все плюшки, апгрейды бизнеса и облавы полиции.\n"
-        "• <b>/free</b> — забрать ежедневный бонус (от 1 до 35 напасов).\n"
+        "• <b>/free</b> — забрать ежедневный бонус (4–10% от твоего баланса напасов, раз в 24 часа).\n"
         "• <b>/shop</b> — магазин (кебаб, замут, казино, Glock, ништяки, тачки, дом, кебабная).\n"
         "• <b>/mykebab</b> — быстрый переход к управлению своей кебабной.\n"
         "• <b>/casino</b> — быстро открыть рулетку казино.\n"
@@ -2445,14 +2517,20 @@ async def cmd_free(message: types.Message):
         )
         return
 
-    reward = random.randint(1, 35)
-    econ["balance"] += reward
+    current_bal = max(0, int(econ.get("balance", 0)))
+    pct = random.uniform(0.04, 0.10)
+    reward = max(1, int(round(current_bal * pct)))
+    if current_bal == 0:
+        reward = random.randint(5, 15)
+
+    econ["balance"] = current_bal + reward
     econ["last_free_ts"] = now_ts
     await save_memory_to_storage()
 
+    pct_show = round(pct * 100, 1)
     await message.reply(
         f"🎁 <b>Красава, братан!</b> Кумар выделил тебе ежедневный подгон.\n"
-        f"➕ На твой счёт зачислено: <b>{reward} напасов</b>!\n"
+        f"➕ На твой счёт зачислено: <b>{reward} напасов</b> ({pct_show}% от баланса)!\n"
         f"💰 Текущий баланс: <b>{econ['balance']} напасов</b>.",
         parse_mode="HTML",
     )
@@ -5171,6 +5249,7 @@ async def main():
     await bot.delete_webhook(drop_pending_updates=True)
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
+    asyncio.create_task(inactive_nudge_loop())
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     await dp.start_polling(bot)
 
