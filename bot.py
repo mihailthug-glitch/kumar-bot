@@ -200,6 +200,9 @@ def get_global_data() -> dict:
     g.setdefault("clans", {})          # clan_id -> clan dict
     g.setdefault("active_events", [])   # list of street events
     g.setdefault("event_history", [])
+    g.setdefault("events_day", "")
+    g.setdefault("events_today_count", 0)
+    g.setdefault("last_event_spawn_ts", 0.0)
     if not isinstance(g.get("alarms"), list):
         g["alarms"] = []
     if not isinstance(g.get("learned_brain"), dict):
@@ -1887,10 +1890,34 @@ async def street_events_loop():
 
             g["active_events"] = still_active
 
-            # Спавн нового ивента с шансом ~15% каждые 2 минуты, если нет активного
-            if not still_active and random.random() < 0.15:
+            # Ивенты 1–2 раза в сутки, с паузой минимум ~10 часов
+            today_str = now_local().strftime("%Y-%m-%d")
+            g.setdefault("events_day", "")
+            g.setdefault("events_today_count", 0)
+            g.setdefault("last_event_spawn_ts", 0.0)
+
+            if g.get("events_day") != today_str:
+                g["events_day"] = today_str
+                g["events_today_count"] = 0
+                changed = True
+
+            last_spawn = float(g.get("last_event_spawn_ts", 0) or 0)
+            hours_since = (now_ts - last_spawn) / 3600.0 if last_spawn > 0 else 999
+            max_per_day = 2
+            min_gap_hours = 10
+
+            can_spawn = (
+                not still_active
+                and int(g.get("events_today_count", 0)) < max_per_day
+                and hours_since >= min_gap_hours
+            )
+
+            # Небольшой шанс при проверке, чтобы ивенты не были строго по часам
+            if can_spawn and random.random() < 0.08:
                 new_event = spawn_street_event()
                 if new_event:
+                    g["last_event_spawn_ts"] = now_ts
+                    g["events_today_count"] = int(g.get("events_today_count", 0)) + 1
                     changed = True
                     # Анонс в ЛС всем, кто был активен за последние 7 дней
                     announce = (
@@ -1908,7 +1935,7 @@ async def street_events_loop():
                             continue
                         try:
                             await bot.send_message(chat_id=int(uid_str), text=announce)
-                            await asyncio.sleep(0.05)  # чуть не долбим API
+                            await asyncio.sleep(0.05)
                         except Exception:
                             pass
 
@@ -6145,4 +6172,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-
