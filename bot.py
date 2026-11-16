@@ -444,11 +444,31 @@ def get_clan(clan_id: str | None) -> dict | None:
     return clan if isinstance(clan, dict) else None
 
 
-def create_clan(owner_id: int, name: str) -> tuple[bool, str]:
+def _extract_clan_emoji_and_name(raw: str) -> tuple[str, str]:
+    """Достаёт смайлик (если есть) и название из строки создания клана."""
+    text = raw.strip()
+    if not text:
+        return "🏴", ""
+    # Первый токен — эмодзи (1–2 символа / emoji sequence), остальное — название
+    parts = text.split(maxsplit=1)
+    first = parts[0]
+    # Грубая проверка: если в первом токене нет букв/цифр — считаем смайликом
+    if re.fullmatch(r"[^\w\s]{1,8}", first, flags=re.UNICODE) or (
+        len(first) <= 4 and not re.search(r"[a-zA-Zа-яА-ЯёЁ0-9]", first)
+    ):
+        emoji = first[:8]
+        name = parts[1].strip() if len(parts) > 1 else ""
+        return emoji, name
+    return "🏴", text
+
+
+def create_clan(owner_id: int, name: str, emoji: str = "🏴") -> tuple[bool, str]:
     g = get_global_data()
     clean_name = re.sub(r"\s+", " ", name.strip())[:32]
     if len(clean_name) < 3:
         return False, "Название бригады слишком короткое (мин. 3 символа)."
+
+    clean_emoji = (emoji or "🏴").strip()[:8] or "🏴"
 
     # Проверка уникальности
     for cid, c in g.get("clans", {}).items():
@@ -466,6 +486,7 @@ def create_clan(owner_id: int, name: str) -> tuple[bool, str]:
     g["clans"][clan_id] = {
         "id": clan_id,
         "name": clean_name,
+        "emoji": clean_emoji,
         "owner_id": owner_id,
         "members": [owner_id],
         "balance": 0,
@@ -476,6 +497,34 @@ def create_clan(owner_id: int, name: str) -> tuple[bool, str]:
     owner_econ["balance"] -= 500
     owner_econ["clan_id"] = clan_id
     return True, clan_id
+
+
+def invite_to_clan(inviter_id: int, target_id: int) -> tuple[bool, str]:
+    if inviter_id == target_id:
+        return False, "Себя пригласить нельзя."
+    inviter_econ = get_user_economy(inviter_id)
+    clan_id = inviter_econ.get("clan_id")
+    if not clan_id:
+        return False, "Ты не в бригаде — сначала создай или вступи."
+    clan = get_clan(clan_id)
+    if not clan:
+        inviter_econ["clan_id"] = None
+        return False, "Бригада не найдена."
+    if inviter_id not in clan.get("members", []):
+        return False, "Ты не участник этой бригады."
+    target_econ = get_user_economy(target_id)
+    if target_econ.get("clan_id"):
+        return False, "Этот пацан уже в другой бригаде."
+    if target_id in clan.get("members", []):
+        return False, "Он уже в вашей бригаде."
+    if len(clan.get("members", [])) >= 15:
+        return False, "В бригаде уже максимум участников (15)."
+
+    ok, result = join_clan(target_id, clan_id)
+    if not ok:
+        return False, result
+    emoji = clan.get("emoji") or "🏴"
+    return True, f"{emoji} {clan.get('name', 'Бригада')}"
 
 
 def join_clan(user_id: int, clan_id: str) -> tuple[bool, str]:
@@ -2164,6 +2213,7 @@ def render_businesses_view(user: types.User, banner: str = "") -> tuple[str, Inl
 def build_admin_main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🚬 Выдать напасы пацану", callback_data="adm:give_prompt")],
+        [InlineKeyboardButton(text="📢 Оповещение всем", callback_data="adm:broadcast")],
         [InlineKeyboardButton(text="💬 Чаты и переписки", callback_data="adm:chats")],
         [InlineKeyboardButton(text="💾 Бэкапы и откат (3 версии)", callback_data="adm:backups")],
         [InlineKeyboardButton(text="📡 Проверить пинг", callback_data="adm:ping")],
@@ -2232,7 +2282,8 @@ def build_user_info_text(target_user: types.User, chat_id: int, is_self: bool = 
     if clan_id:
         clan = get_clan(clan_id)
         if clan:
-            clan_name = html.escape(str(clan.get("name", "?")))
+            em = clan.get("emoji") or "🏴"
+            clan_name = f"{em} {html.escape(str(clan.get('name', '?')))}"
 
     return (
         f"{header}\n\n"
@@ -2847,11 +2898,13 @@ async def menu_callback_handler(callback: types.CallbackQuery):
                     n = html.escape(resolve_user_display_name(str(mid)))
                     boss = " 👑" if mid == clan.get("owner_id") else ""
                     member_names.append(f"• {n}{boss}")
+                em = clan.get("emoji") or "🏴"
                 text = (
-                    f"🏴 <b>Бригада «{html.escape(str(clan.get('name')))}»</b>\n"
+                    f"{em} <b>Бригада «{html.escape(str(clan.get('name')))}»</b>\n"
                     f"ID: <code>{clan_id}</code>\n"
                     f"Участников: <b>{len(members)}</b>/15\n\n"
                     f"<b>Состав:</b>\n" + "\n".join(member_names) + "\n\n"
+                    f"Пригласить: реплай <code>/clan invite</code>\n"
                     f"Выйти: <code>/clan leave</code>"
                 )
         kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -2866,15 +2919,20 @@ async def menu_callback_handler(callback: types.CallbackQuery):
         g = get_global_data()
         clans = g.get("clans", {})
         if not clans:
-            text = "Пока нет ни одной бригады.\nСоздай первую: <code>/clan create Название</code>"
+            text = "Пока нет ни одной бригады.\nСоздай первую: <code>/clan create 🔥 Название</code>"
         else:
             lines = ["🏴 <b>Бригады района:</b>\n"]
             for cid, c in list(clans.items())[:20]:
                 if not isinstance(c, dict):
                     continue
+                em = c.get("emoji") or "🏴"
                 members_cnt = len(c.get("members", []))
-                lines.append(f"• <b>{html.escape(str(c.get('name', '?')))}</b> — {members_cnt} чел. (ID: <code>{cid}</code>)")
+                lines.append(
+                    f"• {em} <b>{html.escape(str(c.get('name', '?')))}</b> — {members_cnt} чел. "
+                    f"(ID: <code>{cid}</code>)"
+                )
             lines.append("\nВступить: <code>/clan join ID</code>")
+            lines.append("Пригласить: реплай <code>/clan invite</code>")
             text = "\n".join(lines)
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="⬅️ К бригаде", callback_data="menu:clan")],
@@ -4667,6 +4725,20 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         await callback.answer()
         return
 
+    if action == "broadcast":
+        USER_INPUT_STATE[user.id] = {"action": "adm_broadcast", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="adm:main")]])
+        await callback.message.edit_text(
+            "📢 <b>Оповещение всем участникам бота</b>\n\n"
+            "Напиши следующим сообщением текст, который уйдёт <b>всем</b> в личку "
+            "(у кого бот может писать).\n\n"
+            "<i>Можно с эмодзи и переносами строк. HTML не обязателен — уйдёт как есть.</i>",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
     if action == "backups":
         text, kb = await render_admin_backups_screen()
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
@@ -5443,16 +5515,64 @@ async def cmd_clan(message: types.Message, command: CommandObject):
     parts = args.split(maxsplit=1) if args else []
     action = parts[0].lower() if parts else "info"
 
+    # /clan invite — реплаем на сообщение пацана
+    if action in ("invite", "пригласить", "inv"):
+        if not message.reply_to_message or not message.reply_to_message.from_user:
+            await message.answer(
+                "⚠️ Чтобы пригласить в бригаду, ответь командой <code>/clan invite</code> на сообщение пацана.",
+                parse_mode="HTML",
+            )
+            return
+        target = message.reply_to_message.from_user
+        if target.is_bot:
+            await message.answer("⚠️ Бота в бригаду не возьмём.")
+            return
+        ok, result = invite_to_clan(user.id, target.id)
+        await save_memory_to_storage()
+        if ok:
+            inviter_name = html.escape(get_player_name(user))
+            target_name = html.escape(target.first_name or "Пацан")
+            await message.answer(
+                f"✅ <b>{target_name}</b> принят в бригаду <b>{html.escape(result)}</b>!\n"
+                f"Пригласил: {inviter_name}",
+                parse_mode="HTML",
+            )
+            try:
+                await bot.send_message(
+                    chat_id=target.id,
+                    text=(
+                        f"🏴 Тебя пригласили в бригаду <b>{html.escape(result)}</b>!\n"
+                        f"Пригласил: <b>{inviter_name}</b>.\n"
+                        f"Ты уже в составе — смотри /clan"
+                    ),
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+        else:
+            await message.answer(f"⚠️ {result}")
+        return
+
     if action in ("create", "создать") and len(parts) >= 2:
-        ok, result = create_clan(user.id, parts[1])
+        emoji, clan_name = _extract_clan_emoji_and_name(parts[1])
+        if len(clan_name) < 3:
+            await message.answer(
+                "⚠️ Формат: <code>/clan create 🔥 Название</code>\n"
+                "Смайлик в начале (по желанию), потом название от 3 символов.",
+                parse_mode="HTML",
+            )
+            return
+        ok, result = create_clan(user.id, clan_name, emoji=emoji)
         await save_memory_to_storage()
         if ok:
             await message.answer(
-                f"🏴 <b>Бригада создана!</b>\n"
-                f"Название: <b>{html.escape(parts[1][:32])}</b>\n"
-                f"ID бригады: <code>{result}</code>\n"
-                f"Ты босс. Другие могут вступить командой:\n"
-                f"<code>/clan join {result}</code>",
+                f"{emoji} <b>Бригада создана!</b>\n"
+                f"Название: <b>{html.escape(clan_name[:32])}</b>\n"
+                f"Смайлик: {emoji}\n"
+                f"ID бригады: <code>{result}</code>\n\n"
+                f"Ты босс. Пригласить пацана: ответь на его сообщение\n"
+                f"<code>/clan invite</code>\n"
+                f"Или пусть вступит сам: <code>/clan join {result}</code>",
                 parse_mode="HTML",
             )
         else:
@@ -5479,15 +5599,24 @@ async def cmd_clan(message: types.Message, command: CommandObject):
         g = get_global_data()
         clans = g.get("clans", {})
         if not clans:
-            await message.answer("Пока нет ни одной бригады. Создай первую: <code>/clan create Название</code>", parse_mode="HTML")
+            await message.answer(
+                "Пока нет ни одной бригады. Создай первую:\n"
+                "<code>/clan create 🔥 Название</code>",
+                parse_mode="HTML",
+            )
             return
         lines = ["🏴 <b>Бригады района:</b>\n"]
         for cid, c in list(clans.items())[:20]:
             if not isinstance(c, dict):
                 continue
             members_cnt = len(c.get("members", []))
-            lines.append(f"• <b>{html.escape(str(c.get('name', '?')))}</b> — {members_cnt} чел. (ID: <code>{cid}</code>)")
+            em = c.get("emoji") or "🏴"
+            lines.append(
+                f"• {em} <b>{html.escape(str(c.get('name', '?')))}</b> — {members_cnt} чел. "
+                f"(ID: <code>{cid}</code>)"
+            )
         lines.append("\nВступить: <code>/clan join ID</code>")
+        lines.append("Пригласить: реплай <code>/clan invite</code>")
         await message.answer("\n".join(lines), parse_mode="HTML")
         return
 
@@ -5497,9 +5626,10 @@ async def cmd_clan(message: types.Message, command: CommandObject):
         await message.answer(
             "🏴 <b>Бригады</b>\n\n"
             "Ты пока не в бригаде.\n\n"
-            "• Создать: <code>/clan create Название</code> (стоит 500 напасов)\n"
+            "• Создать: <code>/clan create 🔥 Название</code> (500 напасов)\n"
             "• Список: <code>/clan list</code>\n"
-            "• Вступить: <code>/clan join ID</code>",
+            "• Вступить: <code>/clan join ID</code>\n"
+            "• Пригласить: реплай <code>/clan invite</code> на сообщение пацана",
             parse_mode="HTML",
         )
         return
@@ -5518,11 +5648,13 @@ async def cmd_clan(message: types.Message, command: CommandObject):
         boss = " 👑" if mid == clan.get("owner_id") else ""
         member_names.append(f"• {n}{boss}")
 
+    em = clan.get("emoji") or "🏴"
     text = (
-        f"🏴 <b>Бригада «{html.escape(str(clan.get('name')))}»</b>\n"
+        f"{em} <b>Бригада «{html.escape(str(clan.get('name')))}»</b>\n"
         f"ID: <code>{clan_id}</code>\n"
         f"Участников: <b>{len(members)}</b>/15\n\n"
         f"<b>Состав:</b>\n" + "\n".join(member_names) + "\n\n"
+        f"Пригласить: реплай <code>/clan invite</code>\n"
         f"Выйти: <code>/clan leave</code>"
     )
     await message.answer(text, parse_mode="HTML")
@@ -5830,6 +5962,55 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             reply_markup=kb,
             parse_mode="HTML",
         )
+        return True
+
+    if action == "adm_broadcast":
+        USER_INPUT_STATE.pop(user.id, None)
+        if not is_admin(user.id):
+            await message.answer("⛔ Нет прав администратора.")
+            return True
+        text_to_send = raw.strip()
+        if not text_to_send:
+            await message.answer("⚠️ Пустое сообщение. Напиши текст оповещения:")
+            USER_INPUT_STATE[user.id] = {"action": "adm_broadcast", "chat_id": message.chat.id}
+            return True
+
+        status = await message.answer("📢 Рассылка пошла, подожди...")
+        g = get_global_data()
+        economy_map = g.get("economy", {})
+        ok_cnt = 0
+        fail_cnt = 0
+        header = "📢 <b>Оповещение от Кумара:</b>\n\n"
+        body = html.escape(text_to_send)
+        full = header + body
+
+        for uid_str in list(economy_map.keys()):
+            if not uid_str.isdigit():
+                continue
+            try:
+                await bot.send_message(chat_id=int(uid_str), text=full, parse_mode="HTML")
+                ok_cnt += 1
+                await asyncio.sleep(0.05)
+            except Exception:
+                fail_cnt += 1
+
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📢 Ещё оповещение", callback_data="adm:broadcast")],
+            [InlineKeyboardButton(text="🏠 В админ-панель", callback_data="adm:main")],
+        ])
+        try:
+            await status.edit_text(
+                f"✅ <b>Рассылка завершена</b>\n"
+                f"Доставлено: <b>{ok_cnt}</b>\n"
+                f"Не удалось: <b>{fail_cnt}</b>",
+                reply_markup=kb,
+                parse_mode="HTML",
+            )
+        except Exception:
+            await message.answer(
+                f"✅ Рассылка: ок {ok_cnt}, ошибок {fail_cnt}",
+                reply_markup=kb,
+            )
         return True
 
     if action == "adm_send_dm":
