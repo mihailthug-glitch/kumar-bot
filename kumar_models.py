@@ -1,0 +1,69 @@
+"""Typed persistent records for Kumar bot.
+
+All records intentionally use JSON-compatible primitive values so existing
+LONG_TERM_MEMORY snapshots remain backwards compatible.
+"""
+from typing import TypedDict
+
+
+class EconomyRecord(TypedDict, total=False):
+    name: str
+    nickname: str
+    balance: int
+    authority: int
+    kebabs: int
+    reputation: int
+    last_free_ts: float
+    items: list[str]
+    clan_id: str | None
+    pet: dict | None
+
+
+class MissionRecord(TypedDict, total=False):
+    id: str
+    user_id: int
+    target_id: int
+    started_ts: float
+    ends_ts: float
+    status: str
+    result: str
+
+
+class EventRecord(TypedDict, total=False):
+    id: str
+    type: str
+    title: str
+    desc: str
+    options: list[dict]
+    started_ts: float
+    ends_ts: float
+    participants: dict
+
+
+class ClanRecord(TypedDict, total=False):
+    id: str
+    name: str
+    emoji: str
+    owner_id: int
+    members: list[int]
+    balance: int
+    authority: int
+    created_ts: float
+    description: str
+
+
+class TerritoryRecord(TypedDict, total=False):
+    id: str
+    name: str
+    clan_id: str | None
+    captured_ts: float
+    last_tick_ts: float
+
+
+class MarketOffer(TypedDict):
+    id: str
+    item: str
+    title: str
+    price: int
+    expires_ts: float
+    scam_chance: float
