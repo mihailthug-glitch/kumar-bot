@@ -38,8 +38,11 @@ BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
 START_TIME = time.time()
 
-BOT_VERSION = "2.5.1"
+BOT_VERSION = "2.6.0"
 UPDATE_NOTES = [
+    "🆕 Послать за сушняком (/sushnyak) — кнопка в /menu",
+    "🆕 Жертва идёт 20 мин: +4% напасов / −3% авторитета (если без спортиков)",
+    "🆕 Можно нанять спортсменов (20% баланса) — нападают на отправителя 5 мин, шанс отбиться 51%",
     "🆕 Система титулов по авторитету (Шнырь → Легенда Белян)",
     "🆕 Ежедневные квесты от Кумара (/quest)",
     "🆕 Рандомные уличные ивенты — приходят в ЛС, награда 1–7% напасов и 1–5% авторитета",
@@ -182,6 +185,8 @@ ACTIVE_DUELS: dict[str, dict] = {}
 ACTIVE_ZAMUTS: set[int] = set()
 POLICE_ENCOUNTERS: dict[str, dict] = {}
 CASINO_BETS: dict[int, int] = defaultdict(lambda: 50)
+# Сушняк: mission_id -> mission dict (дублируется в get_global_data()["sushnyak_missions"] для персиста)
+ACTIVE_SUSHNYAK: dict[str, dict] = {}
 
 
 def now_local() -> datetime:
@@ -203,6 +208,8 @@ def get_global_data() -> dict:
     g.setdefault("events_day", "")
     g.setdefault("events_today_count", 0)
     g.setdefault("last_event_spawn_ts", 0.0)
+    if not isinstance(g.get("sushnyak_missions"), dict):
+        g["sushnyak_missions"] = {}
     if not isinstance(g.get("alarms"), list):
         g["alarms"] = []
     if not isinstance(g.get("learned_brain"), dict):
@@ -1994,6 +2001,263 @@ async def street_events_loop():
             print(f"[Ошибка в street_events_loop]: {e}")
 
 
+
+# ==================== СУШНЯК: ПОСЛАТЬ ЗА СУШНЯКОМ ====================
+
+SUSHNYAK_WALK_SECONDS = 20 * 60
+SUSHNYAK_ATTACK_SECONDS = 5 * 60
+SUSHNYAK_DEFEND_CHANCE = 0.51
+
+
+def _sushnyak_store() -> dict:
+    g = get_global_data()
+    if not isinstance(g.get("sushnyak_missions"), dict):
+        g["sushnyak_missions"] = {}
+    return g["sushnyak_missions"]
+
+
+def _sync_sushnyak_active():
+    """Подтягивает миссии из персиста в оперативку."""
+    store = _sushnyak_store()
+    ACTIVE_SUSHNYAK.clear()
+    for mid, m in store.items():
+        if isinstance(m, dict) and m.get("status") in ("walking", "athletes_attack"):
+            ACTIVE_SUSHNYAK[mid] = m
+
+
+def find_active_sushnyak_for_user(user_id: int, role: str | None = None) -> dict | None:
+    """role: 'sender' | 'target' | None (любая)."""
+    store = _sushnyak_store()
+    for m in store.values():
+        if not isinstance(m, dict):
+            continue
+        if m.get("status") not in ("walking", "athletes_attack"):
+            continue
+        if role == "sender" and int(m.get("sender_id", 0)) == user_id:
+            return m
+        if role == "target" and int(m.get("target_id", 0)) == user_id:
+            return m
+        if role is None and user_id in (int(m.get("sender_id", 0)), int(m.get("target_id", 0))):
+            return m
+    return None
+
+
+async def start_sushnyak_mission(sender: types.User, target: types.User) -> tuple[bool, str]:
+    if sender.id == target.id:
+        return False, "Самого себя за сушняком не пошлёшь, братан."
+    if target.is_bot:
+        return False, "Бота за сушняком не пошлёшь."
+
+    if find_active_sushnyak_for_user(sender.id, "sender"):
+        return False, "Ты уже кого-то послал за сушняком — дождись конца движа."
+    if find_active_sushnyak_for_user(target.id, "target"):
+        return False, "Этот пацан уже идёт за сушняком. Подожди, пока вернётся."
+    if find_active_sushnyak_for_user(target.id, "sender"):
+        return False, "Этот пацан сейчас сам кого-то гоняет за сушняком."
+
+    # Убедимся, что у обоих есть экономика
+    get_user_economy(sender.id, sender.first_name)
+    get_user_economy(target.id, target.first_name)
+
+    sender_name = get_player_name(sender)
+    target_name = get_player_name(target)
+    now_ts = now_local().timestamp()
+    mission_id = uuid.uuid4().hex[:10]
+
+    mission = {
+        "id": mission_id,
+        "sender_id": sender.id,
+        "target_id": target.id,
+        "sender_name": sender_name,
+        "target_name": target_name,
+        "started_ts": now_ts,
+        "ends_ts": now_ts + SUSHNYAK_WALK_SECONDS,
+        "status": "walking",
+        "athletes_hired": False,
+        "athletes_cost": 0,
+        "attack_ends_ts": 0.0,
+        "hire_confirmed": False,
+    }
+    store = _sushnyak_store()
+    store[mission_id] = mission
+    ACTIVE_SUSHNYAK[mission_id] = mission
+    await save_memory_to_storage()
+
+    # ЛС жертве
+    hire_kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🏋️ Нанять спортсменов (20% баланса)", callback_data=f"sush:hire:{mission_id}")],
+    ])
+    dm_text = (
+        f"🚬 <b>Вас послали за сушняком!</b>\n\n"
+        f"Отправитель: <b>{html.escape(sender_name)}</b>\n"
+        f"Вы отправились в путь! Путь займёт <b>20 минут</b>.\n\n"
+        f"Можешь нанять спортсменов — они нападут на того, кто тебя послал "
+        f"(стоимость: <b>20%</b> твоего текущего баланса напасов)."
+    )
+    try:
+        await bot.send_message(chat_id=target.id, text=dm_text, reply_markup=hire_kb, parse_mode="HTML")
+    except Exception as e:
+        # Откатываем миссию, если не смогли написать в ЛС
+        store.pop(mission_id, None)
+        ACTIVE_SUSHNYAK.pop(mission_id, None)
+        await save_memory_to_storage()
+        return False, (
+            "Не смог написать пацану в ЛС (он не жал /start боту или заблокировал). "
+            f"Миссия отменена. Детали: {str(e)[:80]}"
+        )
+
+    # Уведомление отправителю
+    try:
+        await bot.send_message(
+            chat_id=sender.id,
+            text=(
+                f"✅ Ты послал <b>{html.escape(target_name)}</b> за сушняком!\n"
+                f"Путь займёт 20 минут. Если он наймёт спортсменов — тебе придёт отдельное сообщение."
+            ),
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+    return True, mission_id
+
+
+async def resolve_sushnyak_walk(mission: dict):
+    """Конец 20-минутного пути без спортсменов: +4% напасов, -3% авторитета."""
+    target_id = int(mission["target_id"])
+    sender_id = int(mission["sender_id"])
+    econ = get_user_economy(target_id)
+    bal = max(0, int(econ.get("balance", 0)))
+    auth = max(0, int(econ.get("authority", 0)))
+    gain = max(1, int(round(bal * 0.04))) if bal > 0 else 0
+    lose_auth = max(1, int(round(auth * 0.03))) if auth > 0 else 0
+    econ["balance"] = bal + gain
+    econ["authority"] = max(0, auth - lose_auth)
+
+    t_name = html.escape(str(mission.get("target_name") or resolve_user_display_name(str(target_id))))
+    s_name = html.escape(str(mission.get("sender_name") or resolve_user_display_name(str(sender_id))))
+
+    target_msg = (
+        f"🚬 <b>Путь за сушняком завершён!</b>\n\n"
+        f"Ты спокойно сходил и вернулся.\n"
+        f"➕ +{gain} напасов (+4%)\n"
+        f"➖ −{lose_auth} авторитета (−3%)\n\n"
+        f"Текущий баланс: <b>{econ['balance']}</b> | Авторитет: <b>{econ['authority']}</b>"
+    )
+    sender_msg = (
+        f"🚬 <b>{t_name}</b> вернулся с сушняка (без спортсменов).\n"
+        f"Ему: +{gain} напасов, −{lose_auth} авторитета."
+    )
+    try:
+        await bot.send_message(chat_id=target_id, text=target_msg, parse_mode="HTML")
+    except Exception:
+        pass
+    try:
+        await bot.send_message(chat_id=sender_id, text=sender_msg, parse_mode="HTML")
+    except Exception:
+        pass
+
+
+async def resolve_sushnyak_attack(mission: dict):
+    """Итог нападения спортсменов через 5 минут. Шанс отбиться у отправителя — 51%."""
+    sender_id = int(mission["sender_id"])
+    target_id = int(mission["target_id"])
+    cost = int(mission.get("athletes_cost", 0) or 0)
+
+    s_econ = get_user_economy(sender_id)
+    t_econ = get_user_economy(target_id)
+
+    s_name = html.escape(str(mission.get("sender_name") or resolve_user_display_name(str(sender_id))))
+    t_name = html.escape(str(mission.get("target_name") or resolve_user_display_name(str(target_id))))
+
+    defended = random.random() < SUSHNYAK_DEFEND_CHANCE
+
+    if defended:
+        # Спортсмены проиграли — оплата (уже снятая с жертвы) уходит защитившемуся отправителю
+        s_econ["balance"] = int(s_econ.get("balance", 0)) + cost
+        sender_msg = (
+            f"🏋️ <b>Нападение спортсменов!</b>\n\n"
+            f"Тебя пытались отжать по заказу <b>{t_name}</b>, но ты отбился (51%)!\n"
+            f"➕ Ты забрал их оплату: <b>+{cost}</b> напасов.\n"
+            f"Баланс: <b>{s_econ['balance']}</b>"
+        )
+        target_msg = (
+            f"🏋️ <b>Спортсмены не справились...</b>\n\n"
+            f"<b>{s_name}</b> отбился от твоих спортиков.\n"
+            f"Ты потерял оплату <b>{cost}</b> напасов (20%) — их забрал он.\n"
+            f"Твой баланс: <b>{t_econ['balance']}</b>"
+        )
+    else:
+        # Спортсмены победили — снимаем 25% с отправителя жертве
+        s_bal = max(0, int(s_econ.get("balance", 0)))
+        loot = max(1, int(round(s_bal * 0.25))) if s_bal > 0 else 0
+        s_econ["balance"] = max(0, s_bal - loot)
+        t_econ["balance"] = int(t_econ.get("balance", 0)) + loot
+        sender_msg = (
+            f"🏋️ <b>Нападение спортсменов!</b>\n\n"
+            f"Спортики от <b>{t_name}</b> тебя нагнули...\n"
+            f"➖ С тебя сняли <b>25%</b> баланса: −{loot} напасов.\n"
+            f"Баланс: <b>{s_econ['balance']}</b>"
+        )
+        target_msg = (
+            f"🏋️ <b>Спортсмены отработали!</b>\n\n"
+            f"Они нагнули <b>{s_name}</b> и принесли тебе <b>25%</b> его баланса.\n"
+            f"➕ +{loot} напасов (оплата {cost} уже была списана раньше).\n"
+            f"Твой баланс: <b>{t_econ['balance']}</b>"
+        )
+
+    try:
+        await bot.send_message(chat_id=sender_id, text=sender_msg, parse_mode="HTML")
+    except Exception:
+        pass
+    try:
+        await bot.send_message(chat_id=target_id, text=target_msg, parse_mode="HTML")
+    except Exception:
+        pass
+
+
+async def sushnyak_watcher_loop():
+    """Закрывает пути (20 мин) и атаки спортсменов (5 мин)."""
+    while True:
+        try:
+            await asyncio.sleep(20)
+            store = _sushnyak_store()
+            now_ts = now_local().timestamp()
+            changed = False
+            finished_ids = []
+
+            for mid, mission in list(store.items()):
+                if not isinstance(mission, dict):
+                    continue
+                status = mission.get("status")
+
+                if status == "walking":
+                    if float(mission.get("ends_ts", 0)) <= now_ts:
+                        if mission.get("athletes_hired") and mission.get("hire_confirmed"):
+                            # Уже ушли в атаку раньше — не трогаем
+                            continue
+                        await resolve_sushnyak_walk(mission)
+                        mission["status"] = "done"
+                        finished_ids.append(mid)
+                        changed = True
+
+                elif status == "athletes_attack":
+                    if float(mission.get("attack_ends_ts", 0)) <= now_ts:
+                        await resolve_sushnyak_attack(mission)
+                        mission["status"] = "done"
+                        finished_ids.append(mid)
+                        changed = True
+
+            for mid in finished_ids:
+                store.pop(mid, None)
+                ACTIVE_SUSHNYAK.pop(mid, None)
+
+            if changed:
+                await save_memory_to_storage()
+        except Exception as e:
+            print(f"[Ошибка в sushnyak_watcher_loop]: {e}")
+
+
 # ==================== ОБЩЕЕ МЕНЮ (/menu), ДОМ, ИНВЕНТАРЬ И БИЗНЕСЫ ====================
 
 def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
@@ -2029,14 +2293,15 @@ def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKey
             InlineKeyboardButton(text="🏆 Титул", callback_data="menu:title"),
         ],
         [
+            InlineKeyboardButton(text="🚬 За сушняком", callback_data="menu:sushnyak"),
             InlineKeyboardButton(text="🎰 Казино", callback_data="casino:main"),
+        ],
+        [
             InlineKeyboardButton(text="ℹ️ Информация", callback_data="menu:info"),
-        ],
-        [
             InlineKeyboardButton(text="🛒 Магазин", callback_data="shop:main"),
-            InlineKeyboardButton(text="🏆 Топ", callback_data="rate:main"),
         ],
         [
+            InlineKeyboardButton(text="🏆 Топ", callback_data="rate:main"),
             InlineKeyboardButton(text="🛠 Что нового", callback_data="menu:updateinfo"),
         ],
     ])
@@ -3012,6 +3277,23 @@ async def menu_callback_handler(callback: types.CallbackQuery):
         await callback.answer()
         return
 
+    if action == "sushnyak":
+        USER_INPUT_STATE[user.id] = {"action": "sushnyak_target", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="menu:main")],
+        ])
+        await callback.message.edit_text(
+            "🚬 <b>Послать за сушняком</b>\n\n"
+            "Перешли сюда любое сообщение нужного пацана "
+            "(или ответь на его сообщение командой <code>/sushnyak</code>).\n\n"
+            "<i>Ему в ЛС придёт уведомление, путь займёт 20 минут. "
+            "Он сможет нанять спортсменов за 20% своего баланса.</i>",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
     if action == "updateinfo":
         lines = [
             f"🛠 <b>Кумар Напасович — версия {BOT_VERSION}</b>\n",
@@ -3053,6 +3335,7 @@ async def cmd_help(message: types.Message):
         "• <b>/title</b> — твой титул по авторитету.\n"
         "• <b>/clan</b> — бригады: создать, вступить, список.\n"
         "• <b>/event</b> — текущий уличный ивент на районе.\n"
+        "• <b>/sushnyak</b> — послать пацана за сушняком (ответом / пересылом).\n"
         "• <b>/updateinfo</b> — версия бота и список обновлений.\n"
         "• <b>/shop</b> — магазин (кебаб, замут, казино, Glock, ништяки, тачки, дом, кебабная).\n"
         "• <b>/mykebab</b> — быстрый переход к управлению своей кебабной.\n"
@@ -3471,6 +3754,182 @@ async def duel_callback_handler(callback: types.CallbackQuery):
         await callback.message.edit_text(result_text, parse_mode="HTML")
         await callback.answer(f"Победил {w_name}!")
         return
+
+
+
+@dp.message(Command("sushnyak", "sushniak", "сушняк"))
+async def cmd_sushnyak(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+
+    target_user = None
+    if message.reply_to_message and message.reply_to_message.from_user:
+        target_user = message.reply_to_message.from_user
+    elif message.forward_from and not message.forward_from.is_bot:
+        target_user = message.forward_from
+
+    if not target_user:
+        USER_INPUT_STATE[user.id] = {"action": "sushnyak_target", "chat_id": message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="menu:main")],
+        ])
+        await message.answer(
+            "🚬 <b>Послать за сушняком</b>\n\n"
+            "Ответь командой <code>/sushnyak</code> на сообщение пацана "
+            "или перешли его сообщение боту.\n\n"
+            "<i>Путь 20 минут. Жертва может нанять спортсменов за 20% своего баланса — "
+            "они нападут на тебя на 5 минут (шанс отбиться 51%).</i>",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        return
+
+    ok, result = await start_sushnyak_mission(user, target_user)
+    if ok:
+        t_name = html.escape(get_player_name(target_user))
+        await message.answer(
+            f"✅ <b>{t_name}</b> отправлен за сушняком на 20 минут!\n"
+            f"Ему ушло уведомление в ЛС.",
+            parse_mode="HTML",
+        )
+    else:
+        await message.answer(f"⚠️ {result}")
+
+
+@dp.callback_query(F.data.startswith("sush:"))
+async def sushnyak_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+
+    parts = callback.data.split(":")
+    if len(parts) < 3:
+        await callback.answer()
+        return
+
+    action = parts[1]
+    mission_id = parts[2]
+    store = _sushnyak_store()
+    mission = store.get(mission_id)
+
+    if not mission or not isinstance(mission, dict) or mission.get("status") == "done":
+        await callback.answer("Эта тема уже закрыта или устарела.", show_alert=True)
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        return
+
+    target_id = int(mission.get("target_id", 0))
+    sender_id = int(mission.get("sender_id", 0))
+
+    if action == "hire":
+        if user.id != target_id:
+            await callback.answer("⛔ Нанимать спортсменов может только тот, кого послали!", show_alert=True)
+            return
+        if mission.get("status") != "walking":
+            await callback.answer("Уже поздно нанимать — движ в другой стадии.", show_alert=True)
+            return
+        if mission.get("athletes_hired"):
+            await callback.answer("Ты уже нанял спортсменов!", show_alert=True)
+            return
+
+        econ = get_user_economy(user.id, user.first_name)
+        bal = max(0, int(econ.get("balance", 0)))
+        cost = max(1, int(round(bal * 0.20))) if bal > 0 else 0
+        if cost <= 0 or bal < cost:
+            await callback.answer("Мало напасов, чтобы нанять спортсменов (нужно 20% баланса).", show_alert=True)
+            return
+
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"✅ Подтвердить оплату {cost} напасов", callback_data=f"sush:confirm:{mission_id}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"sush:cancel_hire:{mission_id}")],
+        ])
+        await callback.message.edit_text(
+            f"🏋️ <b>Наём спортсменов</b>\n\n"
+            f"Стоимость: <b>{cost}</b> напасов (20% от твоего баланса <b>{bal}</b>).\n\n"
+            f"После оплаты они нападут на <b>{html.escape(str(mission.get('sender_name', 'отправителя')))}</b>. "
+            f"Нападение длится <b>5 минут</b>, у него шанс отбиться <b>51%</b>.\n\n"
+            f"• Если он отбился — твои {cost} напасов уходят ему.\n"
+            f"• Если спортики победили — с него снимут 25% баланса и отдадут тебе.",
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "cancel_hire":
+        if user.id != target_id:
+            await callback.answer("⛔ Не твоя тема.", show_alert=True)
+            return
+        hire_kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🏋️ Нанять спортсменов (20% баланса)", callback_data=f"sush:hire:{mission_id}")],
+        ])
+        await callback.message.edit_text(
+            f"🚬 <b>Вас послали за сушняком!</b>\n\n"
+            f"Отправитель: <b>{html.escape(str(mission.get('sender_name', '?')))}</b>\n"
+            f"Вы отправились в путь! Путь займёт <b>20 минут</b>.\n\n"
+            f"Можешь нанять спортсменов — они нападут на того, кто тебя послал "
+            f"(стоимость: <b>20%</b> твоего текущего баланса напасов).",
+            reply_markup=hire_kb,
+            parse_mode="HTML",
+        )
+        await callback.answer("Отменено")
+        return
+
+    if action == "confirm":
+        if user.id != target_id:
+            await callback.answer("⛔ Подтвердить может только жертва сушняка!", show_alert=True)
+            return
+        if mission.get("status") != "walking" or mission.get("athletes_hired"):
+            await callback.answer("Уже нельзя подтвердить этот найм.", show_alert=True)
+            return
+
+        econ = get_user_economy(user.id, user.first_name)
+        bal = max(0, int(econ.get("balance", 0)))
+        cost = max(1, int(round(bal * 0.20))) if bal > 0 else 0
+        if cost <= 0 or bal < cost:
+            await callback.answer("Не хватает напасов на оплату!", show_alert=True)
+            return
+
+        econ["balance"] = bal - cost
+        now_ts = now_local().timestamp()
+        mission["athletes_hired"] = True
+        mission["hire_confirmed"] = True
+        mission["athletes_cost"] = cost
+        mission["status"] = "athletes_attack"
+        mission["attack_ends_ts"] = now_ts + SUSHNYAK_ATTACK_SECONDS
+        # Путь прерывается — сушняк отменяется в пользу атаки
+        mission["ends_ts"] = now_ts
+        await save_memory_to_storage()
+
+        await callback.message.edit_text(
+            f"🏋️ <b>Спортсмены наняты!</b>\n\n"
+            f"Списано: <b>{cost}</b> напасов.\n"
+            f"Они выдвинулись на <b>{html.escape(str(mission.get('sender_name', 'отправителя')))}</b>.\n"
+            f"Итог через <b>5 минут</b> — придёт в ЛС.",
+            parse_mode="HTML",
+        )
+        await callback.answer("Спортики выехали!")
+
+        # Сообщение отправителю
+        attack_text = (
+            f"🚨 <b>На тебя напали спортсмены!</b>\n\n"
+            f"Их нанял <b>{html.escape(str(mission.get('target_name', 'пацан')))}</b>, "
+            f"которого ты послал за сушняком.\n"
+            f"У тебя <b>5 минут</b> — потом бросок на отбитие (шанс <b>51%</b>).\n\n"
+            f"• Отбился: заберёшь их оплату ({cost} напасов).\n"
+            f"• Не отбился: потеряешь 25% своего баланса."
+        )
+        try:
+            await bot.send_message(chat_id=sender_id, text=attack_text, parse_mode="HTML")
+        except Exception:
+            pass
+        return
+
+    await callback.answer()
 
 
 @dp.message(Command("givenapas"))
@@ -5780,6 +6239,52 @@ async def handle_pending_user_input(message: types.Message) -> bool:
     action = state["action"]
     raw = (message.text or "").strip()
 
+    if action == "sushnyak_target":
+        target_user = None
+        if message.forward_from and not message.forward_from.is_bot:
+            target_user = message.forward_from
+        elif message.reply_to_message and message.reply_to_message.from_user and not message.reply_to_message.from_user.is_bot:
+            target_user = message.reply_to_message.from_user
+        else:
+            # Попытка найти по нику/имени/id
+            found_uid = find_user_id_by_name_query(raw, message.chat.id)
+            if found_uid:
+                # Синтетический User не нужен — стартуем по id через getChat? Проще попросить переслать.
+                # Но если нашли id, можно собрать минимальный объект через bot.get_chat
+                try:
+                    chat = await bot.get_chat(found_uid)
+                    class _U:
+                        pass
+                    tu = _U()
+                    tu.id = found_uid
+                    tu.first_name = getattr(chat, "first_name", None) or resolve_user_display_name(str(found_uid))
+                    tu.is_bot = False
+                    target_user = tu
+                except Exception:
+                    target_user = None
+
+        if not target_user:
+            await message.answer(
+                "⚠️ Не понял, кого слать. Перешли сообщение пацана сюда, "
+                "ответь на его сообщение или введи ник / Telegram ID:"
+            )
+            return True
+
+        USER_INPUT_STATE.pop(user.id, None)
+        ok, result = await start_sushnyak_mission(user, target_user)
+        if ok:
+            try:
+                t_name = html.escape(get_player_name(target_user))
+            except Exception:
+                t_name = html.escape(resolve_user_display_name(str(getattr(target_user, "id", ""))))
+            await message.answer(
+                f"✅ <b>{t_name}</b> отправлен за сушняком на 20 минут!",
+                parse_mode="HTML",
+            )
+        else:
+            await message.answer(f"⚠️ {result}")
+        return True
+
     if action == "kbiz_hire_target":
         target_uid = None
         if message.forward_from and not message.forward_from.is_bot:
@@ -6294,6 +6799,7 @@ async def setup_bot_commands():
         BotCommand(command="title", description="Твой титул по авторитету"),
         BotCommand(command="clan", description="Бригады: создать, вступить, список"),
         BotCommand(command="event", description="Текущий уличный ивент на районе"),
+        BotCommand(command="sushnyak", description="Послать пацана за сушняком (20 мин)"),
         BotCommand(command="updateinfo", description="Версия бота и список обновлений"),
         BotCommand(command="shop", description="Магазин, казино, Glock, кебабная и тачки"),
         BotCommand(command="mykebab", description="Управление своей кебабной и улучшениями"),
@@ -6347,6 +6853,8 @@ async def main():
     asyncio.create_task(kebab_shop_watcher_loop())
     asyncio.create_task(inactive_nudge_loop())
     asyncio.create_task(street_events_loop())
+    asyncio.create_task(sushnyak_watcher_loop())
+    _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     await dp.start_polling(bot)
 
