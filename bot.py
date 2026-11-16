@@ -38,14 +38,14 @@ BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
 START_TIME = time.time()
 
-BOT_VERSION = "2.5.0"
+BOT_VERSION = "2.5.1"
 UPDATE_NOTES = [
     "🆕 Система титулов по авторитету (Шнырь → Легенда Белян)",
     "🆕 Ежедневные квесты от Кумара (/quest)",
-    "🆕 Рандомные уличные ивенты (облавы, находки, драки)",
+    "🆕 Рандомные уличные ивенты — приходят в ЛС, награда 1–7% напасов и 1–5% авторитета",
     "🆕 Кланы / бригады (/clan) — создавай, вступай, общий движ",
-    "🆕 Питомцы (можно купить в /shop) — дают пассивный бонус",
-    "🆕 Команда /updateinfo — что нового в этой версии",
+    "🆕 Квест, бригада, ивент, титул и «Что нового» прямо в /menu",
+    "🆕 Команда /updateinfo (также /version, /updates)",
     "🔧 Улучшен /free: теперь 4–10% от баланса",
     "🔧 Авто-сообщения «куда пропал» + напоминание про /free",
 ]
@@ -1811,7 +1811,7 @@ async def inactive_nudge_loop():
 
 
 async def street_events_loop():
-    """Спавнит уличные ивенты и раздаёт результаты участникам."""
+    """Спавнит уличные ивенты, шлёт анонсы в ЛС и раздаёт результаты участникам."""
     while True:
         try:
             await asyncio.sleep(120)  # каждые 2 минуты проверяем
@@ -1827,36 +1827,56 @@ async def street_events_loop():
                     still_active.append(event)
                     continue
 
-                # Раздаём результаты
+                # Раздаём результаты (% от стартового баланса/авторитета)
                 participants = event.get("participants", {})
                 options_map = {o["id"]: o for o in event.get("options", []) if isinstance(o, dict)}
 
-                for uid_str, opt_id in participants.items():
+                for uid_str, pdata in participants.items():
                     if not uid_str.isdigit():
                         continue
+                    # Поддержка старого формата (просто option_id) и нового (dict)
+                    if isinstance(pdata, dict):
+                        opt_id = pdata.get("option")
+                        bal0 = int(pdata.get("bal0", 0))
+                        auth0 = int(pdata.get("auth0", 0))
+                    else:
+                        opt_id = pdata
+                        bal0 = 0
+                        auth0 = 0
+
                     opt = options_map.get(opt_id)
                     if not opt:
                         continue
                     econ = get_user_economy(int(uid_str))
                     success = random.random() < float(opt.get("success", 0.5))
+
+                    if bal0 <= 0:
+                        bal0 = max(1, int(econ.get("balance", 50)))
+                    if auth0 <= 0:
+                        auth0 = max(1, int(econ.get("authority", 10)))
+
                     if success:
-                        gain_n = random.randint(*opt.get("win_n", (10, 50)))
-                        gain_a = random.randint(*opt.get("win_a", (5, 15)))
+                        pct_n = random.uniform(0.01, 0.07)  # +1–7% напасов
+                        pct_a = random.uniform(0.01, 0.05)  # +1–5% авторитета
+                        gain_n = max(1, int(round(bal0 * pct_n)))
+                        gain_a = max(1, int(round(auth0 * pct_a)))
                         econ["balance"] = int(econ.get("balance", 0)) + gain_n
                         econ["authority"] = int(econ.get("authority", 0)) + gain_a
                         result_text = (
                             f"{event.get('title', 'Ивент')} — итог\n\n"
-                            f"✅ <b>Удачно!</b> Ты выбрал «{opt.get('label')}».\n"
-                            f"➕ +{gain_n} напасов, +{gain_a} авторитета."
+                            f"✅ <b>Удачно!</b> Ты выбрал «{html.escape(str(opt.get('label', '')))}».\n"
+                            f"➕ +{gain_n} напасов ({pct_n*100:.1f}%), +{gain_a} авторитета ({pct_a*100:.1f}%)."
                         )
                     else:
-                        lose_n = random.randint(*opt.get("lose_n", (0, 20)))
-                        lose_a = random.randint(*opt.get("lose_a", (0, 10)))
+                        pct_n = random.uniform(0.005, 0.03)
+                        pct_a = random.uniform(0.005, 0.02)
+                        lose_n = max(0, int(round(bal0 * pct_n)))
+                        lose_a = max(0, int(round(auth0 * pct_a)))
                         econ["balance"] = max(0, int(econ.get("balance", 0)) - lose_n)
                         econ["authority"] = max(0, int(econ.get("authority", 0)) - lose_a)
                         result_text = (
                             f"{event.get('title', 'Ивент')} — итог\n\n"
-                            f"❌ <b>Не повезло...</b> Ты выбрал «{opt.get('label')}».\n"
+                            f"❌ <b>Не повезло...</b> Ты выбрал «{html.escape(str(opt.get('label', '')))}».\n"
                             f"➖ -{lose_n} напасов, -{lose_a} авторитета."
                         )
                     try:
@@ -1872,7 +1892,25 @@ async def street_events_loop():
                 new_event = spawn_street_event()
                 if new_event:
                     changed = True
-                    # Можно позже рассылать анонс активным юзерам
+                    # Анонс в ЛС всем, кто был активен за последние 7 дней
+                    announce = (
+                        f"{new_event.get('title', '🏙 Ивент на районе!')}\n\n"
+                        f"{new_event.get('desc', '')}\n\n"
+                        f"⏳ У тебя есть время поучаствовать — жми /event или кнопку в меню."
+                    )
+                    economy_map = g.get("economy", {})
+                    week_ago = now_ts - 7 * 24 * 3600
+                    for uid_str, econ in list(economy_map.items()):
+                        if not isinstance(econ, dict) or not uid_str.isdigit():
+                            continue
+                        last_act = float(econ.get("last_active_ts", 0) or 0)
+                        if last_act < week_ago:
+                            continue
+                        try:
+                            await bot.send_message(chat_id=int(uid_str), text=announce)
+                            await asyncio.sleep(0.05)  # чуть не долбим API
+                        except Exception:
+                            pass
 
             if changed:
                 await save_memory_to_storage()
@@ -1885,11 +1923,13 @@ async def street_events_loop():
 def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
     econ = get_user_economy(user.id, user.first_name)
     name = html.escape(get_player_name(user))
+    title = get_title(int(econ.get("authority", 0)))
     header = f"{banner}\n\n" if banner else ""
 
     text = (
         f"{header}"
-        f"📱 <b>Главное меню района — {name}</b>\n\n"
+        f"📱 <b>Главное меню района — {name}</b>\n"
+        f"🏆 Титул: <b>{html.escape(title)}</b>\n\n"
         f"🚬 <b>Баланс:</b> <b>{econ['balance']}</b> напасов\n"
         f"🔥 <b>Авторитет:</b> <b>{econ['authority']}</b> pts\n\n"
         "👇 <i>Выбирай нужный раздел:</i>"
@@ -1905,12 +1945,23 @@ def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKey
             InlineKeyboardButton(text="📊 Статистика", callback_data="menu:stats"),
         ],
         [
+            InlineKeyboardButton(text="🎯 Квест", callback_data="menu:quest"),
+            InlineKeyboardButton(text="🏴 Бригада", callback_data="menu:clan"),
+        ],
+        [
+            InlineKeyboardButton(text="🏙 Ивент", callback_data="menu:event"),
+            InlineKeyboardButton(text="🏆 Титул", callback_data="menu:title"),
+        ],
+        [
             InlineKeyboardButton(text="🎰 Казино", callback_data="casino:main"),
             InlineKeyboardButton(text="ℹ️ Информация", callback_data="menu:info"),
         ],
         [
-            InlineKeyboardButton(text="🛒 Магазин (/shop)", callback_data="shop:main"),
-            InlineKeyboardButton(text="🏆 Топ (/rate)", callback_data="rate:main"),
+            InlineKeyboardButton(text="🛒 Магазин", callback_data="shop:main"),
+            InlineKeyboardButton(text="🏆 Топ", callback_data="rate:main"),
+        ],
+        [
+            InlineKeyboardButton(text="🛠 Что нового", callback_data="menu:updateinfo"),
         ],
     ])
     return text, kb
@@ -2709,6 +2760,185 @@ async def menu_callback_handler(callback: types.CallbackQuery):
             [InlineKeyboardButton(text="⬅️ Назад в меню (/menu)", callback_data="menu:main")],
         ])
         await callback.message.edit_text(build_instruction_text(), reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "quest":
+        econ = get_user_economy(user.id, user.first_name)
+        quest = get_or_refresh_quest(econ)
+        await save_memory_to_storage()
+        name = html.escape(get_player_name(user))
+        if not quest:
+            text = "Квестов пока нет, братан. Зайди чуть позже."
+        elif quest.get("completed"):
+            text = (
+                f"🎯 <b>Квест дня — {name}</b>\n\n"
+                f"✅ <b>Выполнен!</b>\n"
+                f"📌 {html.escape(quest.get('desc', ''))}\n\n"
+                f"Награда уже у тебя на балансе.\n"
+                f"Новый квест появится через несколько часов."
+            )
+        else:
+            prog = int(quest.get("progress", 0))
+            target = int(quest.get("target", 1))
+            text = (
+                f"🎯 <b>Квест дня — {name}</b>\n\n"
+                f"📌 {html.escape(quest.get('desc', ''))}\n"
+                f"📊 Прогресс: <b>{prog} / {target}</b>\n\n"
+                f"🎁 Награда: <b>{quest.get('reward_napas', 0)}</b> напасов + <b>{quest.get('reward_auth', 0)}</b> авторитета\n\n"
+                f"<i>Прогресс идёт автоматически, когда ты делаешь нужные действия.</i>"
+            )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Обновить", callback_data="menu:quest")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
+        ])
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "clan":
+        econ = get_user_economy(user.id, user.first_name)
+        clan_id = econ.get("clan_id")
+        if not clan_id:
+            text = (
+                "🏴 <b>Бригады</b>\n\n"
+                "Ты пока не в бригаде.\n\n"
+                "• Создать: <code>/clan create Название</code> (500 напасов)\n"
+                "• Список: <code>/clan list</code>\n"
+                "• Вступить: <code>/clan join ID</code>"
+            )
+        else:
+            clan = get_clan(clan_id)
+            if not clan:
+                econ["clan_id"] = None
+                await save_memory_to_storage()
+                text = "Бригада не найдена, запись очищена. Зайди снова."
+            else:
+                members = clan.get("members", [])
+                member_names = []
+                for mid in members[:15]:
+                    n = html.escape(resolve_user_display_name(str(mid)))
+                    boss = " 👑" if mid == clan.get("owner_id") else ""
+                    member_names.append(f"• {n}{boss}")
+                text = (
+                    f"🏴 <b>Бригада «{html.escape(str(clan.get('name')))}»</b>\n"
+                    f"ID: <code>{clan_id}</code>\n"
+                    f"Участников: <b>{len(members)}</b>/15\n\n"
+                    f"<b>Состав:</b>\n" + "\n".join(member_names) + "\n\n"
+                    f"Выйти: <code>/clan leave</code>"
+                )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📋 Список бригад", callback_data="menu:clan_list")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
+        ])
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "clan_list":
+        g = get_global_data()
+        clans = g.get("clans", {})
+        if not clans:
+            text = "Пока нет ни одной бригады.\nСоздай первую: <code>/clan create Название</code>"
+        else:
+            lines = ["🏴 <b>Бригады района:</b>\n"]
+            for cid, c in list(clans.items())[:20]:
+                if not isinstance(c, dict):
+                    continue
+                members_cnt = len(c.get("members", []))
+                lines.append(f"• <b>{html.escape(str(c.get('name', '?')))}</b> — {members_cnt} чел. (ID: <code>{cid}</code>)")
+            lines.append("\nВступить: <code>/clan join ID</code>")
+            text = "\n".join(lines)
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ К бригаде", callback_data="menu:clan")],
+            [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
+        ])
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "event":
+        g = get_global_data()
+        now_ts = now_local().timestamp()
+        active = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_ts]
+        if not active:
+            text = (
+                "🏙 Сейчас на районе спокойно — активных уличных ивентов нет.\n"
+                "Они появляются сами каждые несколько часов."
+            )
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
+            ])
+            await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+            await callback.answer()
+            return
+
+        event = active[0]
+        ends_in = int(float(event["ends_ts"]) - now_ts)
+        mins = max(1, ends_in // 60)
+        uid_str = str(user.id)
+        already = event.get("participants", {}).get(uid_str)
+
+        lines = [
+            f"{event.get('title', 'Ивент')}",
+            f"{event.get('desc', '')}",
+            f"⏳ Осталось: ~{mins} мин.\n",
+        ]
+        if already:
+            lines.append(f"✅ Ты уже участвуешь. Жди результатов!")
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
+            ])
+            await callback.message.edit_text("\n".join(lines), reply_markup=kb, parse_mode="HTML")
+            await callback.answer()
+            return
+
+        lines.append("<b>Выбери действие:</b>")
+        rows = []
+        for opt in event.get("options", []):
+            rows.append([InlineKeyboardButton(
+                text=opt.get("label", "Вариант"),
+                callback_data=f"event:join:{event['id']}:{opt['id']}"
+            )])
+        rows.append([InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
+        await callback.message.edit_text("\n".join(lines), reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "title":
+        econ = get_user_economy(user.id, user.first_name)
+        auth = int(econ.get("authority", 0))
+        name = html.escape(get_player_name(user))
+        progress = get_title_progress(auth)
+        lines = [
+            f"🏆 <b>Титулы района — {name}</b>\n",
+            f"🔥 Авторитет: <b>{auth}</b> pts",
+            f"{progress}\n",
+            "<b>Все титулы:</b>",
+        ]
+        for threshold, title_name in TITLE_THRESHOLDS:
+            mark = "✅" if auth >= threshold else "🔒"
+            lines.append(f"{mark} <b>{title_name}</b> — от {threshold} pts")
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
+        ])
+        await callback.message.edit_text("\n".join(lines), reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "updateinfo":
+        lines = [
+            f"🛠 <b>Кумар Напасович — версия {BOT_VERSION}</b>\n",
+            "<b>Что нового в этом обновлении:</b>",
+        ]
+        for note in UPDATE_NOTES:
+            lines.append(f"• {note}")
+        lines.append("\n<i>Пиши /help чтобы увидеть все команды.</i>")
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
+        ])
+        await callback.message.edit_text("\n".join(lines), reply_markup=kb, parse_mode="HTML")
         await callback.answer()
         return
 
@@ -5100,16 +5330,19 @@ async def cmd_memory(message: types.Message):
 
 # ==================== НОВЫЕ КОМАНДЫ: /updateinfo /quest /clan /event /title ====================
 
-@dp.message(Command("updateinfo"))
+@dp.message(Command("updateinfo", "updates", "changelog", "version"))
 async def cmd_updateinfo(message: types.Message):
-    lines = [
-        f"🛠 <b>Кумар Напасович — версия {BOT_VERSION}</b>\n",
-        "<b>Что нового в этом обновлении:</b>",
-    ]
-    for note in UPDATE_NOTES:
-        lines.append(f"• {note}")
-    lines.append("\n<i>Пиши /help чтобы увидеть все команды.</i>")
-    await message.answer("\n".join(lines), parse_mode="HTML")
+    try:
+        lines = [
+            f"🛠 <b>Кумар Напасович — версия {BOT_VERSION}</b>\n",
+            "<b>Что нового в этом обновлении:</b>",
+        ]
+        for note in UPDATE_NOTES:
+            lines.append(f"• {note}")
+        lines.append("\n<i>Пиши /help чтобы увидеть все команды.</i>")
+        await message.answer("\n".join(lines), parse_mode="HTML")
+    except Exception as e:
+        await message.answer(f"Версия бота: {BOT_VERSION}\nОшибка отображения списка: {e}")
 
 
 @dp.message(Command("title", "titles"))
@@ -5281,7 +5514,7 @@ async def cmd_event(message: types.Message):
     if not active:
         await message.answer(
             "🏙 Сейчас на районе спокойно — активных уличных ивентов нет.\n"
-            "Они появляются сами каждые несколько часов. Как появится — напиши /event"
+            "Они появляются сами каждые несколько часов. Как появится — придёт сообщение в ЛС или жми /event"
         )
         return
 
@@ -5298,7 +5531,8 @@ async def cmd_event(message: types.Message):
     ]
 
     if already:
-        lines.append(f"✅ Ты уже участвуешь (выбор: <b>{already}</b>). Жди результатов!")
+        opt_label = already.get("option", already) if isinstance(already, dict) else already
+        lines.append(f"✅ Ты уже участвуешь. Жди результатов в личку!")
         await message.answer("\n".join(lines), parse_mode="HTML")
         return
 
@@ -5344,13 +5578,19 @@ async def event_callback_handler(callback: types.CallbackQuery):
         await callback.answer("Неизвестный вариант", show_alert=True)
         return
 
-    event.setdefault("participants", {})[uid_str] = option_id
+    econ = get_user_economy(user.id, user.first_name)
+    # Сохраняем выбор + стартовые баланс/авторитет для % награды
+    event.setdefault("participants", {})[uid_str] = {
+        "option": option_id,
+        "bal0": int(econ.get("balance", 0)),
+        "auth0": int(econ.get("authority", 0)),
+    }
     await save_memory_to_storage()
     await callback.answer(f"Ты выбрал: {valid_opt.get('label')}")
     try:
         await callback.message.edit_text(
             f"{event.get('title')}\n\n✅ <b>{html.escape(get_player_name(user))}</b> выбрал: <b>{html.escape(valid_opt.get('label', ''))}</b>\n"
-            f"Жди окончания ивента — результаты придут автоматически.",
+            f"Жди окончания ивента — результаты придут в личку.",
             parse_mode="HTML",
         )
     except Exception:
@@ -5905,3 +6145,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
