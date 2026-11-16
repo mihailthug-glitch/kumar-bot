@@ -38,8 +38,11 @@ BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
 START_TIME = time.time()
 
-BOT_VERSION = "2.6.0"
+BOT_VERSION = "2.6.1"
 UPDATE_NOTES = [
+    "🔧 Стартовый баланс новых игроков: 5 500 напасов",
+    "🔧 /free: если баланс < 2 000 — минимум 2 000 напасов с халявы",
+    "🔧 Админка: переписки с пагинацией, больше сообщений видно",
     "🆕 Послать за сушняком (/sushnyak) — кнопка в /menu",
     "🆕 Жертва идёт 20 мин: +4% напасов / −3% авторитета (если без спортиков)",
     "🆕 Можно нанять спортсменов (20% баланса) — нападают на отправителя 5 мин, шанс отбиться 51%",
@@ -57,7 +60,7 @@ MAX_SHORT_HISTORY = 25
 MAX_EVENTS = 30
 MAX_EVOLUTION = 20
 MAX_ARCHIVE = 1000
-MAX_MSG_LOG = 400
+MAX_MSG_LOG = 800
 
 MAX_GLOBAL_SLANG = 30
 MAX_GLOBAL_TAKES = 25
@@ -241,7 +244,7 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
         g["economy"][uid] = {
             "name": user_name or "",
             "nickname": "",
-            "balance": 50,
+            "balance": 5500,
             "authority": 10,
             "kebabs": 0,
             "last_free_ts": 0.0,
@@ -260,7 +263,7 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     e = g["economy"][uid]
     e.setdefault("name", "")
     e.setdefault("nickname", "")
-    e.setdefault("balance", 50)
+    e.setdefault("balance", 5500)
     e.setdefault("authority", 10)
     e.setdefault("kebabs", 0)
     e.setdefault("last_free_ts", 0.0)
@@ -3330,7 +3333,7 @@ async def cmd_help(message: types.Message):
         "📖 <b>Шпаргалка по командам Кумара Напасовича:</b>\n\n"
         "• <b>/menu</b> — общее меню (Дом, Бизнесы, Инвентарь, Статистика, Казино, Информация).\n"
         "• <b>/information</b> — подробная инфа про все плюшки, апгрейды бизнеса и облавы полиции.\n"
-        "• <b>/free</b> — забрать ежедневный бонус (4–10% от твоего баланса напасов, раз в 24 часа).\n"
+        "• <b>/free</b> — ежедневный бонус (4–10% от баланса; если баланс < 2000 — минимум 2000 напасов).\n"
         "• <b>/quest</b> — ежедневный квест от Кумара.\n"
         "• <b>/title</b> — твой титул по авторитету.\n"
         "• <b>/clan</b> — бригады: создать, вступить, список.\n"
@@ -3485,17 +3488,22 @@ async def cmd_free(message: types.Message):
     current_bal = max(0, int(econ.get("balance", 0)))
     pct = random.uniform(0.04, 0.10)
     reward = max(1, int(round(current_bal * pct)))
-    if current_bal == 0:
-        reward = random.randint(5, 15)
+    # Если баланс меньше 2000 — халява не меньше 2000 напасов
+    if current_bal < 2000:
+        reward = max(2000, reward)
 
     econ["balance"] = current_bal + reward
     econ["last_free_ts"] = now_ts
     await save_memory_to_storage()
 
     pct_show = round(pct * 100, 1)
+    if current_bal < 2000:
+        reward_note = f"<b>{reward} напасов</b> (мин. 2 000, т.к. баланс был ниже порога)"
+    else:
+        reward_note = f"<b>{reward} напасов</b> ({pct_show}% от баланса)"
     await message.reply(
         f"🎁 <b>Красава, братан!</b> Кумар выделил тебе ежедневный подгон.\n"
-        f"➕ На твой счёт зачислено: <b>{reward} напасов</b> ({pct_show}% от баланса)!\n"
+        f"➕ На твой счёт зачислено: {reward_note}!\n"
         f"💰 Текущий баланс: <b>{econ['balance']} напасов</b>.",
         parse_mode="HTML",
     )
@@ -5295,8 +5303,13 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             title = meta.get("title") or f"Чат {cid}"
             ctype = meta.get("type", "")
             icon = "👤" if ctype == "private" else "👥"
-            msg_count = len(mem.get("msg_log", [])) or len(mem.get("recent_msgs", []))
-            chat_items.append((cid, f"{icon} {title} ({msg_count} сообщ.)"))
+            msg_count = len(mem.get("msg_log", []) or []) or len(mem.get("recent_msgs", []) or [])
+            last_act = str(meta.get("last_active") or "")
+            # Для сортировки: свежие выше
+            chat_items.append((last_act, msg_count, cid, f"{icon} {title} ({msg_count})", ctype))
+
+        # Сортировка: сначала с сообщениями, потом по last_active убыв.
+        chat_items.sort(key=lambda x: (x[1] > 0, x[0]), reverse=True)
 
         if not chat_items:
             kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -5310,13 +5323,16 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             await callback.answer()
             return
 
-        for cid, label in chat_items[:20]:
-            buttons.append([InlineKeyboardButton(text=label[:55], callback_data=f"adm:view:{cid}")])
+        for _la, _mc, cid, label, _ct in chat_items[:30]:
+            # Открываем сразу на последней (свежей) странице — page вычислится в view,
+            # передаём большой номер страницы; view сам зажмёт в диапазон
+            buttons.append([InlineKeyboardButton(text=label[:60], callback_data=f"adm:view:{cid}:9999")])
         buttons.append([InlineKeyboardButton(text="⬅️ Назад в админку", callback_data="adm:main")])
 
         await callback.message.edit_text(
             "💬 <b>Чаты и переписки Кумара:</b>\n"
-            "Нажми на нужный чат или юзера, чтобы прочитать диалог и написать ему от имени бота:",
+            f"Всего диалогов: <b>{len(chat_items)}</b> (показано до 30).\n"
+            "Нажми на чат — откроются <b>свежие</b> сообщения. Листай «Раньше/Позже».",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
             parse_mode="HTML",
         )
@@ -5325,6 +5341,10 @@ async def admin_callback_handler(callback: types.CallbackQuery):
 
     if action == "view" and len(parts) >= 3:
         target_cid = parts[2]
+        page = 0
+        if len(parts) >= 4 and parts[3].isdigit():
+            page = max(0, int(parts[3]))
+
         mem = LONG_TERM_MEMORY.get(target_cid)
         if not isinstance(mem, dict):
             await callback.answer("Чат не найден в базе", show_alert=True)
@@ -5334,19 +5354,42 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         ctype = meta.get("type", "")
         title = html.escape(meta.get("title") or f"Чат {target_cid}")
         last_act = html.escape(meta.get("last_active") or "неизвестно")
-        logs = mem.get("msg_log") or mem.get("recent_msgs") or []
 
+        logs = list(mem.get("msg_log") or [])
         if not logs:
+            logs = list(mem.get("recent_msgs") or [])
+
+        # Пагинация: с конца (самые свежие на последней странице)
+        PAGE_SIZE = 12
+        total = len(logs)
+        total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE) if total else 1
+        if page >= total_pages:
+            page = total_pages - 1
+
+        if total == 0:
             body = "<i>Сообщений в логе пока нет.</i>"
+            page_label = "0/0"
         else:
-            recent_lines = [html.escape(line[:220]) for line in logs[-16:]]
-            body = "\n".join(recent_lines)
+            # page 0 = oldest chunk, last page = newest
+            start_i = page * PAGE_SIZE
+            end_i = min(start_i + PAGE_SIZE, total)
+            chunk = logs[start_i:end_i]
+            lines_out = []
+            for line in chunk:
+                clean = html.escape(str(line)[:500])
+                lines_out.append(clean)
+            body = "\n".join(lines_out)
+            page_label = f"{page + 1}/{total_pages}"
 
         view_text = (
             f"🗂 <b>Переписка: {title}</b>\n"
-            f"🆔 ID: <code>{html.escape(target_cid)}</code> | 🕒 Активность: {last_act}\n\n"
+            f"🆔 <code>{html.escape(str(target_cid))}</code> | 🕒 {last_act}\n"
+            f"💬 Сообщений в логе: <b>{total}</b> | стр. <b>{page_label}</b>\n\n"
             f"{body}"
         )
+        # Telegram limit ~4096; страхуемся
+        if len(view_text) > 4000:
+            view_text = view_text[:3990] + "…"
 
         write_btn_text = "✉️ Написать в ЛС от имени бота" if ctype == "private" else "✉️ Написать в этот чат от бота"
         kb_rows = [
@@ -5358,11 +5401,25 @@ async def admin_callback_handler(callback: types.CallbackQuery):
                 InlineKeyboardButton(text="👤 Написать участнику в ЛС", callback_data=f"adm:dmlist:{target_cid}")
             ])
 
-        kb_rows.append([InlineKeyboardButton(text="🔄 Обновить переписку", callback_data=f"adm:view:{target_cid}")])
+        nav = []
+        if page > 0:
+            nav.append(InlineKeyboardButton(text="⬅️ Раньше", callback_data=f"adm:view:{target_cid}:{page - 1}"))
+        if page < total_pages - 1:
+            nav.append(InlineKeyboardButton(text="Позже ➡️", callback_data=f"adm:view:{target_cid}:{page + 1}"))
+        if nav:
+            kb_rows.append(nav)
+
+        # Быстрый прыжок на самые свежие
+        if total_pages > 1 and page < total_pages - 1:
+            kb_rows.append([
+                InlineKeyboardButton(text="⏭ К свежим", callback_data=f"adm:view:{target_cid}:{total_pages - 1}")
+            ])
+
+        kb_rows.append([InlineKeyboardButton(text="🔄 Обновить", callback_data=f"adm:view:{target_cid}:{page}")])
         kb_rows.append([InlineKeyboardButton(text="⬅️ К списку чатов", callback_data="adm:chats")])
 
         await callback.message.edit_text(
-            view_text[:4000],
+            view_text,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows),
             parse_mode="HTML",
         )
