@@ -38,6 +38,18 @@ BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
 START_TIME = time.time()
 
+BOT_VERSION = "2.5.0"
+UPDATE_NOTES = [
+    "🆕 Система титулов по авторитету (Шнырь → Легенда Белян)",
+    "🆕 Ежедневные квесты от Кумара (/quest)",
+    "🆕 Рандомные уличные ивенты (облавы, находки, драки)",
+    "🆕 Кланы / бригады (/clan) — создавай, вступай, общий движ",
+    "🆕 Питомцы (можно купить в /shop) — дают пассивный бонус",
+    "🆕 Команда /updateinfo — что нового в этой версии",
+    "🔧 Улучшен /free: теперь 4–10% от баланса",
+    "🔧 Авто-сообщения «куда пропал» + напоминание про /free",
+]
+
 MAX_SHORT_HISTORY = 25
 MAX_EVENTS = 30
 MAX_EVOLUTION = 20
@@ -185,6 +197,9 @@ def get_global_data() -> dict:
     g.setdefault("admins", [])
     g.setdefault("salaries", {})
     g.setdefault("economy", {})
+    g.setdefault("clans", {})          # clan_id -> clan dict
+    g.setdefault("active_events", [])   # list of street events
+    g.setdefault("event_history", [])
     if not isinstance(g.get("alarms"), list):
         g["alarms"] = []
     if not isinstance(g.get("learned_brain"), dict):
@@ -224,6 +239,13 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
             "last_nudge_ts": 0.0,
             "items": [],
             "kebab_shop": None,
+            "clan_id": None,
+            "quest": None,
+            "quest_progress": 0,
+            "last_quest_ts": 0.0,
+            "pet": None,
+            "duels_won": 0,
+            "zamuts_done": 0,
         }
     e = g["economy"][uid]
     e.setdefault("name", "")
@@ -235,6 +257,13 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     e.setdefault("last_active_ts", 0.0)
     e.setdefault("last_nudge_ts", 0.0)
     e.setdefault("kebab_shop", None)
+    e.setdefault("clan_id", None)
+    e.setdefault("quest", None)
+    e.setdefault("quest_progress", 0)
+    e.setdefault("last_quest_ts", 0.0)
+    e.setdefault("pet", None)
+    e.setdefault("duels_won", 0)
+    e.setdefault("zamuts_done", 0)
     if not isinstance(e.get("items"), list):
         e["items"] = []
     if user_name:
@@ -299,6 +328,259 @@ def find_user_id_by_name_query(query: str, chat_id: int) -> int | None:
             return int(uid_str)
 
     return None
+
+
+# ==================== ТИТУЛЫ, КВЕСТЫ, КЛАНЫ, ИВЕНТЫ ====================
+
+TITLE_THRESHOLDS = [
+    (0, "Шнырь"),
+    (50, "Пацан с района"),
+    (200, "Бывалый"),
+    (500, "Уважаемый"),
+    (1500, "Авторитет района"),
+    (4000, "Пахан"),
+    (10000, "Легенда Белян"),
+    (25000, "Крёстный отец"),
+]
+
+
+def get_title(authority: int) -> str:
+    title = TITLE_THRESHOLDS[0][1]
+    for threshold, name in TITLE_THRESHOLDS:
+        if authority >= threshold:
+            title = name
+        else:
+            break
+    return title
+
+
+def get_title_progress(authority: int) -> str:
+    current = get_title(authority)
+    next_title = None
+    next_need = None
+    for threshold, name in TITLE_THRESHOLDS:
+        if authority < threshold:
+            next_title = name
+            next_need = threshold
+            break
+    if next_title is None:
+        return f"🏆 {current} (максимальный титул)"
+    left = next_need - authority
+    return f"🏆 {current} → до «{next_title}» осталось {left} pts"
+
+
+QUEST_TEMPLATES = [
+    {"id": "eat_kebabs", "desc": "Съешь {target} кебабов", "type": "kebabs", "min": 2, "max": 5, "reward_napas": (80, 200), "reward_auth": (15, 40)},
+    {"id": "do_zamuts", "desc": "Успешно сходи на замут {target} раз(а)", "type": "zamuts", "min": 2, "max": 4, "reward_napas": (100, 250), "reward_auth": (20, 50)},
+    {"id": "win_duels", "desc": "Выиграй {target} дуэль(и)", "type": "duels", "min": 1, "max": 3, "reward_napas": (120, 300), "reward_auth": (25, 60)},
+    {"id": "earn_napas", "desc": "Заработай {target} напасов любым способом", "type": "earn", "min": 300, "max": 800, "reward_napas": (150, 350), "reward_auth": (20, 45)},
+    {"id": "spend_shop", "desc": "Потрать в магазине {target} напасов", "type": "spend", "min": 200, "max": 600, "reward_napas": (100, 220), "reward_auth": (15, 35)},
+]
+
+
+def generate_daily_quest(econ: dict) -> dict:
+    template = random.choice(QUEST_TEMPLATES)
+    target = random.randint(template["min"], template["max"])
+    r_n = random.randint(*template["reward_napas"])
+    r_a = random.randint(*template["reward_auth"])
+    return {
+        "id": template["id"],
+        "type": template["type"],
+        "desc": template["desc"].format(target=target),
+        "target": target,
+        "progress": 0,
+        "reward_napas": r_n,
+        "reward_auth": r_a,
+        "completed": False,
+    }
+
+
+def get_or_refresh_quest(econ: dict) -> dict | None:
+    now_ts = now_local().timestamp()
+    last_q = float(econ.get("last_quest_ts", 0) or 0)
+    quest = econ.get("quest")
+
+    # Новый квест раз в 20 часов
+    if quest is None or (now_ts - last_q >= 20 * 3600 and (not isinstance(quest, dict) or quest.get("completed"))):
+        quest = generate_daily_quest(econ)
+        econ["quest"] = quest
+        econ["quest_progress"] = 0
+        econ["last_quest_ts"] = now_ts
+        return quest
+
+    if isinstance(quest, dict):
+        return quest
+    return None
+
+
+def add_quest_progress(econ: dict, qtype: str, amount: int = 1) -> str | None:
+    """Добавляет прогресс по квесту. Возвращает текст награды если выполнен."""
+    quest = econ.get("quest")
+    if not isinstance(quest, dict) or quest.get("completed"):
+        return None
+    if quest.get("type") != qtype:
+        return None
+
+    quest["progress"] = int(quest.get("progress", 0)) + amount
+    if quest["progress"] >= quest["target"]:
+        quest["completed"] = True
+        quest["progress"] = quest["target"]
+        reward_n = int(quest.get("reward_napas", 0))
+        reward_a = int(quest.get("reward_auth", 0))
+        econ["balance"] = int(econ.get("balance", 0)) + reward_n
+        econ["authority"] = int(econ.get("authority", 0)) + reward_a
+        return f"✅ Квест выполнен! +{reward_n} напасов и +{reward_a} авторитета."
+    return None
+
+
+def get_clan(clan_id: str | None) -> dict | None:
+    if not clan_id:
+        return None
+    g = get_global_data()
+    clan = g.get("clans", {}).get(str(clan_id))
+    return clan if isinstance(clan, dict) else None
+
+
+def create_clan(owner_id: int, name: str) -> tuple[bool, str]:
+    g = get_global_data()
+    clean_name = re.sub(r"\s+", " ", name.strip())[:32]
+    if len(clean_name) < 3:
+        return False, "Название бригады слишком короткое (мин. 3 символа)."
+
+    # Проверка уникальности
+    for cid, c in g.get("clans", {}).items():
+        if isinstance(c, dict) and str(c.get("name", "")).lower() == clean_name.lower():
+            return False, "Бригада с таким названием уже существует."
+
+    owner_econ = get_user_economy(owner_id)
+    if owner_econ.get("clan_id"):
+        return False, "Ты уже состоишь в бригаде. Сначала выйди (/clan leave)."
+
+    if owner_econ["balance"] < 500:
+        return False, "Чтобы создать бригаду, нужно минимум 500 напасов."
+
+    clan_id = uuid.uuid4().hex[:8]
+    g["clans"][clan_id] = {
+        "id": clan_id,
+        "name": clean_name,
+        "owner_id": owner_id,
+        "members": [owner_id],
+        "balance": 0,
+        "authority": 0,
+        "created_ts": now_local().timestamp(),
+        "description": "",
+    }
+    owner_econ["balance"] -= 500
+    owner_econ["clan_id"] = clan_id
+    return True, clan_id
+
+
+def join_clan(user_id: int, clan_id: str) -> tuple[bool, str]:
+    clan = get_clan(clan_id)
+    if not clan:
+        return False, "Бригада не найдена."
+    econ = get_user_economy(user_id)
+    if econ.get("clan_id"):
+        return False, "Ты уже в бригаде."
+    if user_id in clan.get("members", []):
+        return False, "Ты уже в этой бригаде."
+    if len(clan.get("members", [])) >= 15:
+        return False, "В бригаде уже максимум участников (15)."
+    clan["members"].append(user_id)
+    econ["clan_id"] = clan_id
+    return True, clan.get("name", "Бригада")
+
+
+def leave_clan(user_id: int) -> tuple[bool, str]:
+    econ = get_user_economy(user_id)
+    clan_id = econ.get("clan_id")
+    if not clan_id:
+        return False, "Ты не состоишь в бригаде."
+    clan = get_clan(clan_id)
+    if not clan:
+        econ["clan_id"] = None
+        return True, "Бригада не найдена, запись очищена."
+
+    if clan.get("owner_id") == user_id:
+        # Владелец выходит — бригада распускается
+        for mid in list(clan.get("members", [])):
+            m_econ = get_user_economy(mid)
+            m_econ["clan_id"] = None
+        g = get_global_data()
+        g["clans"].pop(str(clan_id), None)
+        return True, "Ты был боссом — бригада распущена."
+
+    clan["members"] = [m for m in clan.get("members", []) if m != user_id]
+    econ["clan_id"] = None
+    return True, f"Ты вышел из бригады «{clan.get('name')}»."
+
+
+STREET_EVENT_TYPES = [
+    {
+        "id": "police_raid",
+        "title": "🚨 Облава копов на районе",
+        "desc": "Менты прочёсывают Беляны. Можно попробовать спрятаться или свалить с баблом.",
+        "options": [
+            {"id": "hide", "label": "Спрятаться", "success": 0.65, "win_n": (20, 60), "win_a": (5, 15), "lose_n": (10, 40), "lose_a": (5, 20)},
+            {"id": "run", "label": "Свалить с баблом", "success": 0.45, "win_n": (80, 200), "win_a": (10, 25), "lose_n": (30, 80), "lose_a": (15, 40)},
+        ],
+        "duration": 900,
+    },
+    {
+        "id": "lucky_find",
+        "title": "💰 Бесхозный заклад",
+        "desc": "Кто-то сбросил заклад и свалил. Можно попробовать забрать.",
+        "options": [
+            {"id": "take", "label": "Забрать тихо", "success": 0.70, "win_n": (40, 120), "win_a": (5, 15), "lose_n": (0, 0), "lose_a": (5, 15)},
+            {"id": "search", "label": "Обыскать всё вокруг", "success": 0.40, "win_n": (150, 400), "win_a": (15, 40), "lose_n": (20, 50), "lose_a": (10, 25)},
+        ],
+        "duration": 600,
+    },
+    {
+        "id": "street_fight",
+        "title": "🥊 Драка на районе",
+        "desc": "Две бригады выясняют отношения. Можно вписаться или просто посмотреть.",
+        "options": [
+            {"id": "join", "label": "Вписаться в драку", "success": 0.55, "win_n": (50, 150), "win_a": (20, 50), "lose_n": (20, 60), "lose_a": (10, 30)},
+            {"id": "watch", "label": "Просто посмотреть", "success": 0.85, "win_n": (10, 40), "win_a": (5, 15), "lose_n": (0, 0), "lose_a": (0, 5)},
+        ],
+        "duration": 720,
+    },
+    {
+        "id": "new_dealer",
+        "title": "🧊 Новый барыга приехал",
+        "desc": "Приехал тип с жирным товаром. Можно попытать удачу.",
+        "options": [
+            {"id": "deal", "label": "Взять на реализацию", "success": 0.60, "win_n": (70, 180), "win_a": (10, 30), "lose_n": (40, 100), "lose_a": (5, 20)},
+            {"id": "buy", "label": "Купить для себя", "success": 0.75, "win_n": (30, 90), "win_a": (5, 20), "lose_n": (15, 40), "lose_a": (0, 10)},
+        ],
+        "duration": 800,
+    },
+]
+
+
+def spawn_street_event() -> dict | None:
+    g = get_global_data()
+    # Не спавним если уже есть активный
+    active = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_local().timestamp()]
+    if active:
+        return None
+
+    template = random.choice(STREET_EVENT_TYPES)
+    event_id = uuid.uuid4().hex[:8]
+    now_ts = now_local().timestamp()
+    event = {
+        "id": event_id,
+        "type": template["id"],
+        "title": template["title"],
+        "desc": template["desc"],
+        "options": template["options"],
+        "started_ts": now_ts,
+        "ends_ts": now_ts + template["duration"],
+        "participants": {},  # uid -> option_id
+    }
+    g["active_events"] = [event]
+    return event
 
 
 def has_kebab_shop(econ: dict) -> bool:
@@ -1528,6 +1810,76 @@ async def inactive_nudge_loop():
             print(f"[Ошибка в inactive_nudge_loop]: {e}")
 
 
+async def street_events_loop():
+    """Спавнит уличные ивенты и раздаёт результаты участникам."""
+    while True:
+        try:
+            await asyncio.sleep(120)  # каждые 2 минуты проверяем
+            g = get_global_data()
+            now_ts = now_local().timestamp()
+            changed = False
+
+            # Завершаем просроченные ивенты
+            active = g.get("active_events", [])
+            still_active = []
+            for event in active:
+                if float(event.get("ends_ts", 0)) > now_ts:
+                    still_active.append(event)
+                    continue
+
+                # Раздаём результаты
+                participants = event.get("participants", {})
+                options_map = {o["id"]: o for o in event.get("options", []) if isinstance(o, dict)}
+
+                for uid_str, opt_id in participants.items():
+                    if not uid_str.isdigit():
+                        continue
+                    opt = options_map.get(opt_id)
+                    if not opt:
+                        continue
+                    econ = get_user_economy(int(uid_str))
+                    success = random.random() < float(opt.get("success", 0.5))
+                    if success:
+                        gain_n = random.randint(*opt.get("win_n", (10, 50)))
+                        gain_a = random.randint(*opt.get("win_a", (5, 15)))
+                        econ["balance"] = int(econ.get("balance", 0)) + gain_n
+                        econ["authority"] = int(econ.get("authority", 0)) + gain_a
+                        result_text = (
+                            f"{event.get('title', 'Ивент')} — итог\n\n"
+                            f"✅ <b>Удачно!</b> Ты выбрал «{opt.get('label')}».\n"
+                            f"➕ +{gain_n} напасов, +{gain_a} авторитета."
+                        )
+                    else:
+                        lose_n = random.randint(*opt.get("lose_n", (0, 20)))
+                        lose_a = random.randint(*opt.get("lose_a", (0, 10)))
+                        econ["balance"] = max(0, int(econ.get("balance", 0)) - lose_n)
+                        econ["authority"] = max(0, int(econ.get("authority", 0)) - lose_a)
+                        result_text = (
+                            f"{event.get('title', 'Ивент')} — итог\n\n"
+                            f"❌ <b>Не повезло...</b> Ты выбрал «{opt.get('label')}».\n"
+                            f"➖ -{lose_n} напасов, -{lose_a} авторитета."
+                        )
+                    try:
+                        await bot.send_message(chat_id=int(uid_str), text=result_text, parse_mode="HTML")
+                    except Exception:
+                        pass
+                changed = True
+
+            g["active_events"] = still_active
+
+            # Спавн нового ивента с шансом ~15% каждые 2 минуты, если нет активного
+            if not still_active and random.random() < 0.15:
+                new_event = spawn_street_event()
+                if new_event:
+                    changed = True
+                    # Можно позже рассылать анонс активным юзерам
+
+            if changed:
+                await save_memory_to_storage()
+        except Exception as e:
+            print(f"[Ошибка в street_events_loop]: {e}")
+
+
 # ==================== ОБЩЕЕ МЕНЮ (/menu), ДОМ, ИНВЕНТАРЬ И БИЗНЕСЫ ====================
 
 def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
@@ -1796,12 +2148,22 @@ def build_user_info_text(target_user: types.User, chat_id: int, is_self: bool = 
     header_name = html.escape(custom_nick) if custom_nick else full_name
     header = "🪪 <b>Статистика твоего аккаунта:</b>" if is_self else f"🔍 <b>Досье и статистика игрока {header_name}:</b>"
 
+    title = get_title(int(econ.get("authority", 0)))
+    clan_id = econ.get("clan_id")
+    clan_name = "нет"
+    if clan_id:
+        clan = get_clan(clan_id)
+        if clan:
+            clan_name = html.escape(str(clan.get("name", "?")))
+
     return (
         f"{header}\n\n"
         f"• <b>Игровой ник:</b> {nick_display}\n"
         f"• <b>Имя в Telegram:</b> {full_name} ({username_str})\n"
         f"• <b>Telegram ID:</b> <code>{target_user.id}</code>\n"
-        f"• <b>Статус аккаунта:</b> <b>{status_label}</b>\n\n"
+        f"• <b>Статус аккаунта:</b> <b>{status_label}</b>\n"
+        f"• <b>Титул:</b> 🏆 <b>{html.escape(title)}</b>\n"
+        f"• <b>Бригада:</b> {clan_name}\n\n"
         f"🚬 <b>Напасы:</b> <b>{econ['balance']}</b> шт.\n"
         f"🔥 <b>Авторитет:</b> <b>{econ['authority']}</b> pts\n"
         f"🌯 <b>Съедено кебабов:</b> <b>{econ['kebabs']}</b> шт.\n"
@@ -2372,6 +2734,11 @@ async def cmd_help(message: types.Message):
         "• <b>/menu</b> — общее меню (Дом, Бизнесы, Инвентарь, Статистика, Казино, Информация).\n"
         "• <b>/information</b> — подробная инфа про все плюшки, апгрейды бизнеса и облавы полиции.\n"
         "• <b>/free</b> — забрать ежедневный бонус (4–10% от твоего баланса напасов, раз в 24 часа).\n"
+        "• <b>/quest</b> — ежедневный квест от Кумара.\n"
+        "• <b>/title</b> — твой титул по авторитету.\n"
+        "• <b>/clan</b> — бригады: создать, вступить, список.\n"
+        "• <b>/event</b> — текущий уличный ивент на районе.\n"
+        "• <b>/updateinfo</b> — версия бота и список обновлений.\n"
         "• <b>/shop</b> — магазин (кебаб, замут, казино, Glock, ништяки, тачки, дом, кебабная).\n"
         "• <b>/mykebab</b> — быстрый переход к управлению своей кебабной.\n"
         "• <b>/casino</b> — быстро открыть рулетку казино.\n"
@@ -2765,6 +3132,13 @@ async def duel_callback_handler(callback: types.CallbackQuery):
         l_econ["authority"] = max(0, old_auth - lost_auth)
         w_econ["authority"] = int(w_econ.get("authority", 0)) + lost_auth
 
+        w_econ["duels_won"] = int(w_econ.get("duels_won", 0)) + 1
+        quest_msg = add_quest_progress(w_econ, "duels", 1)
+        if quest_msg:
+            result_extra = f"\n\n{quest_msg}"
+        else:
+            result_extra = ""
+
         await save_memory_to_storage()
 
         winner_bat_line = " 🏏 <i>(со складной битой)</i>" if "bat" in w_econ.get("items", []) else ""
@@ -2777,6 +3151,7 @@ async def duel_callback_handler(callback: types.CallbackQuery):
             f"💀 <b>Проигравший:</b> <b>{l_name}</b>\n"
             f"➖ Потеряно: <b>-{bet} напасов</b> (осталось: <b>{l_econ['balance']}</b> шт.)\n"
             f"📉 Отдано авторитета (5%): <b>-{lost_auth} pts</b> (осталось: <b>{l_econ['authority']} pts</b>)"
+            f"{result_extra}"
         )
         await callback.message.edit_text(result_text, parse_mode="HTML")
         await callback.answer(f"Победил {w_name}!")
@@ -3342,9 +3717,13 @@ async def shop_callback_handler(callback: types.CallbackQuery):
         econ["balance"] -= cost
         econ["kebabs"] += 1
         econ["authority"] += 5
+        quest_msg = add_quest_progress(econ, "kebabs", 1)
+        add_quest_progress(econ, "spend", cost)
         await save_memory_to_storage()
 
         banner = f"✅ Ты успешно заточил кебаб за {cost} напасов! (+1 кебаб, +5 авторитета)."
+        if quest_msg:
+            banner += f"\n\n{quest_msg}"
         text, kb = render_shop_view(user, banner=banner)
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
         await callback.answer("Приятного аппетита, бро! 🌯")
@@ -3627,6 +4006,9 @@ async def shop_callback_handler(callback: types.CallbackQuery):
                 profit = random.randint(45, 120)
                 econ["balance"] += profit
                 econ["authority"] += 10
+                econ["zamuts_done"] = int(econ.get("zamuts_done", 0)) + 1
+                quest_msg = add_quest_progress(econ, "zamuts", 1)
+                add_quest_progress(econ, "earn", profit)
                 await save_memory_to_storage()
 
                 if profit < 60:
@@ -3639,6 +4021,8 @@ async def shop_callback_handler(callback: types.CallbackQuery):
                         f"🔥 <b>Замут прошёл успешно{gear_tag}{car_tag}!</b> "
                         f"Тема выгорела на ура. Ты поднял <b>+{profit} напасов</b> и +10 к авторитету!"
                     )
+                if quest_msg:
+                    banner += f"\n\n{quest_msg}"
 
                 text, kb = render_shop_view(user, banner=banner)
                 await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
@@ -4714,6 +5098,265 @@ async def cmd_memory(message: types.Message):
     await message.answer("\n".join(parts)[:4000], parse_mode="HTML")
 
 
+# ==================== НОВЫЕ КОМАНДЫ: /updateinfo /quest /clan /event /title ====================
+
+@dp.message(Command("updateinfo"))
+async def cmd_updateinfo(message: types.Message):
+    lines = [
+        f"🛠 <b>Кумар Напасович — версия {BOT_VERSION}</b>\n",
+        "<b>Что нового в этом обновлении:</b>",
+    ]
+    for note in UPDATE_NOTES:
+        lines.append(f"• {note}")
+    lines.append("\n<i>Пиши /help чтобы увидеть все команды.</i>")
+    await message.answer("\n".join(lines), parse_mode="HTML")
+
+
+@dp.message(Command("title", "titles"))
+async def cmd_title(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+    econ = get_user_economy(user.id, user.first_name)
+    auth = int(econ.get("authority", 0))
+    name = html.escape(get_player_name(user))
+    progress = get_title_progress(auth)
+
+    lines = [
+        f"🏆 <b>Титулы района — {name}</b>\n",
+        f"🔥 Авторитет: <b>{auth}</b> pts",
+        f"{progress}\n",
+        "<b>Все титулы:</b>",
+    ]
+    for threshold, title_name in TITLE_THRESHOLDS:
+        mark = "✅" if auth >= threshold else "🔒"
+        lines.append(f"{mark} <b>{title_name}</b> — от {threshold} pts")
+
+    await message.answer("\n".join(lines), parse_mode="HTML")
+
+
+@dp.message(Command("quest", "quests"))
+async def cmd_quest(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+    econ = get_user_economy(user.id, user.first_name)
+    quest = get_or_refresh_quest(econ)
+    await save_memory_to_storage()
+
+    name = html.escape(get_player_name(user))
+    if not quest:
+        await message.answer("Квестов пока нет, братан. Зайди чуть позже.")
+        return
+
+    if quest.get("completed"):
+        text = (
+            f"🎯 <b>Квест дня — {name}</b>\n\n"
+            f"✅ <b>Выполнен!</b>\n"
+            f"📌 {html.escape(quest.get('desc', ''))}\n\n"
+            f"Награда уже у тебя на балансе.\n"
+            f"Новый квест появится через несколько часов."
+        )
+    else:
+        prog = int(quest.get("progress", 0))
+        target = int(quest.get("target", 1))
+        text = (
+            f"🎯 <b>Квест дня — {name}</b>\n\n"
+            f"📌 {html.escape(quest.get('desc', ''))}\n"
+            f"📊 Прогресс: <b>{prog} / {target}</b>\n\n"
+            f"🎁 Награда: <b>{quest.get('reward_napas', 0)}</b> напасов + <b>{quest.get('reward_auth', 0)}</b> авторитета\n\n"
+            f"<i>Прогресс идёт автоматически, когда ты делаешь нужные действия.</i>"
+        )
+    await message.answer(text, parse_mode="HTML")
+
+
+@dp.message(Command("clan"))
+async def cmd_clan(message: types.Message, command: CommandObject):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+    econ = get_user_economy(user.id, user.first_name)
+    args = (command.args or "").strip()
+    parts = args.split(maxsplit=1) if args else []
+    action = parts[0].lower() if parts else "info"
+
+    if action in ("create", "создать") and len(parts) >= 2:
+        ok, result = create_clan(user.id, parts[1])
+        await save_memory_to_storage()
+        if ok:
+            await message.answer(
+                f"🏴 <b>Бригада создана!</b>\n"
+                f"Название: <b>{html.escape(parts[1][:32])}</b>\n"
+                f"ID бригады: <code>{result}</code>\n"
+                f"Ты босс. Другие могут вступить командой:\n"
+                f"<code>/clan join {result}</code>",
+                parse_mode="HTML",
+            )
+        else:
+            await message.answer(f"⚠️ {result}")
+        return
+
+    if action in ("join", "вступить") and len(parts) >= 2:
+        clan_id = parts[1].strip()
+        ok, result = join_clan(user.id, clan_id)
+        await save_memory_to_storage()
+        if ok:
+            await message.answer(f"✅ Ты вступил в бригаду «<b>{html.escape(result)}</b>»!", parse_mode="HTML")
+        else:
+            await message.answer(f"⚠️ {result}")
+        return
+
+    if action in ("leave", "выйти"):
+        ok, result = leave_clan(user.id)
+        await save_memory_to_storage()
+        await message.answer(f"{'✅' if ok else '⚠️'} {result}")
+        return
+
+    if action in ("list", "список"):
+        g = get_global_data()
+        clans = g.get("clans", {})
+        if not clans:
+            await message.answer("Пока нет ни одной бригады. Создай первую: <code>/clan create Название</code>", parse_mode="HTML")
+            return
+        lines = ["🏴 <b>Бригады района:</b>\n"]
+        for cid, c in list(clans.items())[:20]:
+            if not isinstance(c, dict):
+                continue
+            members_cnt = len(c.get("members", []))
+            lines.append(f"• <b>{html.escape(str(c.get('name', '?')))}</b> — {members_cnt} чел. (ID: <code>{cid}</code>)")
+        lines.append("\nВступить: <code>/clan join ID</code>")
+        await message.answer("\n".join(lines), parse_mode="HTML")
+        return
+
+    # info (default)
+    clan_id = econ.get("clan_id")
+    if not clan_id:
+        await message.answer(
+            "🏴 <b>Бригады</b>\n\n"
+            "Ты пока не в бригаде.\n\n"
+            "• Создать: <code>/clan create Название</code> (стоит 500 напасов)\n"
+            "• Список: <code>/clan list</code>\n"
+            "• Вступить: <code>/clan join ID</code>",
+            parse_mode="HTML",
+        )
+        return
+
+    clan = get_clan(clan_id)
+    if not clan:
+        econ["clan_id"] = None
+        await save_memory_to_storage()
+        await message.answer("Бригада не найдена, запись очищена.")
+        return
+
+    members = clan.get("members", [])
+    member_names = []
+    for mid in members[:15]:
+        n = html.escape(resolve_user_display_name(str(mid)))
+        boss = " 👑" if mid == clan.get("owner_id") else ""
+        member_names.append(f"• {n}{boss}")
+
+    text = (
+        f"🏴 <b>Бригада «{html.escape(str(clan.get('name')))}»</b>\n"
+        f"ID: <code>{clan_id}</code>\n"
+        f"Участников: <b>{len(members)}</b>/15\n\n"
+        f"<b>Состав:</b>\n" + "\n".join(member_names) + "\n\n"
+        f"Выйти: <code>/clan leave</code>"
+    )
+    await message.answer(text, parse_mode="HTML")
+
+
+@dp.message(Command("event", "events"))
+async def cmd_event(message: types.Message):
+    user = message.from_user
+    if not user:
+        return
+    update_chat_meta(message)
+    g = get_global_data()
+    now_ts = now_local().timestamp()
+    active = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_ts]
+
+    if not active:
+        await message.answer(
+            "🏙 Сейчас на районе спокойно — активных уличных ивентов нет.\n"
+            "Они появляются сами каждые несколько часов. Как появится — напиши /event"
+        )
+        return
+
+    event = active[0]
+    ends_in = int(float(event["ends_ts"]) - now_ts)
+    mins = max(1, ends_in // 60)
+    uid_str = str(user.id)
+    already = event.get("participants", {}).get(uid_str)
+
+    lines = [
+        f"{event.get('title', 'Ивент')}",
+        f"{event.get('desc', '')}",
+        f"⏳ Осталось: ~{mins} мин.\n",
+    ]
+
+    if already:
+        lines.append(f"✅ Ты уже участвуешь (выбор: <b>{already}</b>). Жди результатов!")
+        await message.answer("\n".join(lines), parse_mode="HTML")
+        return
+
+    lines.append("<b>Выбери действие:</b>")
+    rows = []
+    for opt in event.get("options", []):
+        rows.append([InlineKeyboardButton(
+            text=opt.get("label", "Вариант"),
+            callback_data=f"event:join:{event['id']}:{opt['id']}"
+        )])
+
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
+    await message.answer("\n".join(lines), reply_markup=kb, parse_mode="HTML")
+
+
+@dp.callback_query(F.data.startswith("event:"))
+async def event_callback_handler(callback: types.CallbackQuery):
+    user = callback.from_user
+    if not user:
+        return
+    parts = callback.data.split(":")
+    if len(parts) < 4 or parts[1] != "join":
+        await callback.answer()
+        return
+
+    event_id = parts[2]
+    option_id = parts[3]
+    g = get_global_data()
+    now_ts = now_local().timestamp()
+    event = next((e for e in g.get("active_events", []) if e.get("id") == event_id), None)
+
+    if not event or float(event.get("ends_ts", 0)) <= now_ts:
+        await callback.answer("Ивент уже закончился!", show_alert=True)
+        return
+
+    uid_str = str(user.id)
+    if uid_str in event.get("participants", {}):
+        await callback.answer("Ты уже участвуешь!", show_alert=True)
+        return
+
+    valid_opt = next((o for o in event.get("options", []) if o.get("id") == option_id), None)
+    if not valid_opt:
+        await callback.answer("Неизвестный вариант", show_alert=True)
+        return
+
+    event.setdefault("participants", {})[uid_str] = option_id
+    await save_memory_to_storage()
+    await callback.answer(f"Ты выбрал: {valid_opt.get('label')}")
+    try:
+        await callback.message.edit_text(
+            f"{event.get('title')}\n\n✅ <b>{html.escape(get_player_name(user))}</b> выбрал: <b>{html.escape(valid_opt.get('label', ''))}</b>\n"
+            f"Жди окончания ивента — результаты придут автоматически.",
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+
 @dp.message(Command("clear"))
 async def cmd_clear(message: types.Message):
     chat_history[message.chat.id].clear()
@@ -5199,6 +5842,11 @@ async def setup_bot_commands():
         BotCommand(command="information", description="Подробная инфа о механике, бизнесе и плюшках"),
         BotCommand(command="help", description="Список всех команд"),
         BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
+        BotCommand(command="quest", description="Ежедневный квест от Кумара"),
+        BotCommand(command="title", description="Твой титул по авторитету"),
+        BotCommand(command="clan", description="Бригады: создать, вступить, список"),
+        BotCommand(command="event", description="Текущий уличный ивент на районе"),
+        BotCommand(command="updateinfo", description="Версия бота и список обновлений"),
         BotCommand(command="shop", description="Магазин, казино, Glock, кебабная и тачки"),
         BotCommand(command="mykebab", description="Управление своей кебабной и улучшениями"),
         BotCommand(command="casino", description="Рулетка казино (Красный/Чёрный/Зелёный)"),
@@ -5250,6 +5898,7 @@ async def main():
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
     asyncio.create_task(inactive_nudge_loop())
+    asyncio.create_task(street_events_loop())
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     await dp.start_polling(bot)
 
