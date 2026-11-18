@@ -38,6 +38,7 @@ from kumar_sushnyak import (
 
 from kumar_social import kumreddit_loop
 import kumar_webapp
+import kumar_chat
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -8620,6 +8621,9 @@ async def main():
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     await dp.start_polling(bot)
+
+
+CHAT_ASSISTANT = kumar_chat.register(dp, sys.modules[__name__])
 
 
 if __name__ == "__main__":
