@@ -79,7 +79,7 @@ class EconomyTests(unittest.TestCase):
 
     def test_successful_zamut_payout_chat_api_parity(self):
         async def scenario():
-            with patch.object(B,'save_memory_to_storage',new_callable=AsyncMock), patch.object(B,'get_zamut_wait_seconds',return_value=0), patch('random.random',return_value=.9),patch('random.randint',return_value=180):
+            with patch.object(B,'save_memory_to_storage',new_callable=AsyncMock), patch.object(B,'get_zamut_wait_seconds',return_value=0), patch('random.random',return_value=.9),patch('kumar_contacts.RNG.random',return_value=.9),patch('random.randint',return_value=180):
                 for items, gain in (([],25), (['bmw_e39'],40), (['boomer'],60), (['boomer','lucky_chain'],65)):
                     self.e.update(balance=50000,authority=40,zamut_ready_ts=0,items=items,quest=None)
                     result = await self.api.act_zamut({'id':1},{})
