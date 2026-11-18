@@ -36,6 +36,7 @@ from kumar_sushnyak import (
     percent_amount, mission_is_active,
 )
 
+from kumar_social import kumreddit_loop
 import kumar_webapp
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
@@ -77,9 +78,10 @@ BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
 START_TIME = time.time()
 
-BOT_VERSION = "3.7.0"
+BOT_VERSION = "3.8.0"
 _SUSHNYAK_MISSION_LOCKS: dict[str, asyncio.Lock] = {}
 UPDATE_NOTES = [
+    "🆕 3.8: Kumreddit — темы часа, профили, стены, лайки, комментарии, подписки и рекомендации",
     "🆕 3.7: Контакты — пять персонажей с памятью, перепиской и отношениями; гараж, поломки, займы, соус и Малой",
     "🆕 3.6: общая хата, газета района, суд, коллекции и мем недели",
     "🆕 3.5: история баланса, награды и значки званий, темы профиля, уровни кебабной, задания бригады и сохранение дуэлей",
@@ -8614,6 +8616,7 @@ async def main():
     asyncio.create_task(street_events_loop())
     asyncio.create_task(sushnyak_watcher_loop())
     asyncio.create_task(kumar_territory_watcher_loop())
+    asyncio.create_task(kumreddit_loop(sys.modules[__name__]))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     await dp.start_polling(bot)

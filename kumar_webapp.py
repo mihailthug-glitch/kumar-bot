@@ -12,6 +12,7 @@ import random
 import re
 import time
 from collections import defaultdict, deque
+from kumar_social import Kumreddit, generate_hour
 from kumar_gameplay import Gameplay, RuleError
 from kumar_fun import DistrictFun, lucky_find, news, COLLECTIBLES
 from kumar_progression import sync, THEMES, BADGES, upgrade_business
@@ -163,6 +164,23 @@ class KumarWebApi:
         }
 
     # ---------- чтение ----------
+    async def get_kumreddit(self, tg, _):
+        self._econ(tg)
+        await generate_hour(self.B)
+        return Kumreddit(self.B).view(int(tg['id']))
+
+    async def act_kumreddit(self, tg, body):
+        self._econ(tg)
+        uid = int(tg['id'])
+        game = Kumreddit(self.B)
+        try:
+            target = game.act(uid, str(body.get('action','')), body)
+            result = game.view(uid, str(body.get('view_target') or target))
+        except RuleError as exc:
+            raise ApiError(str(exc)) from exc
+        await self.B.save_memory_to_storage(reason='Kumreddit')
+        return {'msg': 'Готово.' if body.get('action') != 'profile' else '', 'social': result}
+
     async def get_contacts(self, tg, _):
         return Contacts(self.B).view(int(tg['id']))
 
