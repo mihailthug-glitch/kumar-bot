@@ -13,8 +13,10 @@ import re
 import time
 from collections import defaultdict, deque
 from kumar_gameplay import Gameplay, RuleError
+from kumar_fun import DistrictFun, lucky_find, news, COLLECTIBLES
 from kumar_progression import sync, THEMES, BADGES, upgrade_business
-from kumar_economy import zamut_authority, EXTRA_ITEMS
+from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
+from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
 from types import SimpleNamespace
@@ -101,6 +103,9 @@ class KumarWebApi:
         out += ["🔦"] if "flashlight" in items else (["🌬"] if "bulik" in items else [])
         out += ["🏏"] if "bat" in items else []
         out += [v[1] for k,v in EXTRA_ITEMS.items() if k in items]
+        out += [f"🚘 {c['name']} · {c['rarity']}" for c in econ.get("cars", [])]
+        out += [name for key,name in COLLECTIBLES.items() if econ.get("collectibles",{}).get(key,0)]
+        if econ.get("court_wins",0):out.append("⚖️ Победитель суда")
         return out
 
     def _clan_brief(self, clan):
@@ -113,6 +118,7 @@ class KumarWebApi:
     def snapshot(self, tg) -> dict:
         B = self.B
         uid, econ = int(tg["id"]), self._econ(tg)
+        Contacts(B).settle(uid)
         now = B.now_local().timestamp()
         econ["last_active_ts"] = now
         auth, items = int(econ.get("authority", 0)), list(econ.get("items", []))
@@ -123,8 +129,9 @@ class KumarWebApi:
         ks = None
         if B.has_kebab_shop(econ):
             biz = econ["kebab_shop"]
-            gn, ga = net_shop_yield(biz, B.get_global_data()["economy"], B.get_kebab_shop_hourly_yield(biz))
-            ks = {"level":biz.get("level",1), "napas": gn, "auth": ga, "bonus": B.get_kebab_shop_bonus_pct(biz), "worker_id": biz.get("worker_id"), "wage_napas": biz.get("wage_napas",0), "wage_auth":biz.get("wage_auth",0), "repaired":biz.get("repaired",False), "ads":biz.get("ads",False)}
+            gn, ga = B.get_kebab_owner_hourly_yield(biz)
+            sauce_until = max([b for a,b in biz.get('sauce_windows',[]) if a <= now < b] or [0])
+            ks = {"sauce_until":sauce_until, "level":biz.get("level",1), "napas": gn, "auth": ga, "bonus": B.get_kebab_shop_bonus_pct(biz), "worker_id": biz.get("worker_id"), "wage_napas": biz.get("wage_napas",0), "wage_auth":biz.get("wage_auth",0), "repaired":biz.get("repaired",False), "ads":biz.get("ads",False)}
         events = [e for e in B.get_global_data().get("active_events", []) if float(e.get("ends_ts", 0)) > now]
         ev = None
         if events:
@@ -134,8 +141,9 @@ class KumarWebApi:
                   "options": [{"id": o["id"], "label": o.get("label", "")} for o in e.get("options", [])]}
         last_free = float(econ.get("last_free_ts", 0) or 0)
         police = next((k for k, v in B.POLICE_ENCOUNTERS.items() if v.get("user_id") == uid), None)
-        chance = min(95, B.get_zamut_win_chance(items) + B._pet_bonus(pet))
+        chance = min(95, B.get_zamut_win_chance(items, econ) + B._pet_bonus(pet))
         return {
+            "garage": garage(econ), "active_car": (vehicle(econ) or {}).get("id", "walk"), "maloy_active": maloy_active(econ, now),
             "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "nickname": str(econ.get("nickname") or ""),
             "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
             "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
@@ -148,13 +156,25 @@ class KumarWebApi:
             "quest": quest, "event": ev, "kebab_shop": ks, "police": police,
             "pet": {"name": str(pet["name"]), "level": int(pet["level"]), "xp": int(pet["xp"]),
                     "xp_need": int(pet["level"]) * 50, "hunger": int(pet["hunger"]), "bonus": B._pet_bonus(pet)},
-            "zamut": {"chance": chance, "wait": B.get_zamut_wait_seconds(items), "authority": zamut_authority(items), "cost": 60, "ready_ts": econ.get("zamut_ready_ts", 0), "reward_min": ZAMUT_REWARD[0], "reward_max": ZAMUT_REWARD[1]},
+            "zamut": {"chance": chance, "wait": B.get_zamut_wait_seconds(items, econ), "authority": zamut_authority(items, econ), "cost": 60, "ready_ts": econ.get("zamut_ready_ts", 0), "reward_min": zamut_profit(ZAMUT_REWARD[0], econ), "reward_max": zamut_profit(ZAMUT_REWARD[1], econ), "car": vehicle(econ)},
             "shop": [{"id": k, "price": v[0], "emoji": v[1], "title": v[2], "desc": v[3], "owned": k in items}
                      for k, v in SHOP_ITEMS.items()],
             "has_kebab_shop": B.has_kebab_shop(econ), "kebab_shop_price": KEBAB_SHOP_PRICE,
         }
 
     # ---------- чтение ----------
+    async def get_contacts(self, tg, _):
+        return Contacts(self.B).view(int(tg['id']))
+
+    async def act_contacts(self, tg, body):
+        uid = int(tg['id'])
+        try:
+            msg = Contacts(self.B).act(uid, str(body.get('npc', '')), str(body.get('action', '')), body)
+        except RuleError as exc:
+            raise ApiError(str(exc)) from exc
+        await self.B.save_memory_to_storage(reason='Контакты: ' + NPCS[str(body['npc'])]['name'])
+        return {'msg': msg, 'npc': Contacts(self.B).view(uid)}
+
     async def get_me(self, tg, _):
         self.B.accrue_kebab_shops()
         me = self.snapshot(tg)
@@ -222,6 +242,18 @@ class KumarWebApi:
         await self._save()
         return {'msg': msg, 'kind': 'ok', 'gameplay': Gameplay(self.B).view(int(tg['id']))}
 
+    async def get_fun(self,tg,_):
+        result=DistrictFun(self.B).view(int(tg['id']))
+        await self._save()
+        return result
+
+    async def act_fun(self,tg,body):
+        uid=int(tg['id']);self._econ(tg)
+        try:msg=DistrictFun(self.B).act(uid,str(body.get('action','')),body)
+        except RuleError as exc:raise ApiError(str(exc)) from exc
+        await self._save()
+        return {'msg':msg,'fun':DistrictFun(self.B).view(uid)}
+
     def _target_economy(self, tg, body):
         uid = _int(body.get('target'), 1)
         if uid == int(tg['id']) or str(uid) not in self.B.get_global_data()['economy']:
@@ -272,13 +304,15 @@ class KumarWebApi:
                 await asyncio.wait_for(B.bot.send_message(chat_id=target,text=f'⚔️ Тебя вызвали на дуэль на {bet} напасов. Открой мини апп → Ещё → Дуэли. Вызов действует 10 минут.'),timeout=3)
             except Exception: pass
             return {'msg':'Вызов создан (доставка уведомления зависит от доступа бота к личке). Соперник должен принять в разделе «Дуэли» (10 минут).'}
-        if action not in ('accept','decline'):
+        if action == 'delegate' and not maloy_active(self._econ(tg), B.now_local().timestamp()):
+            raise ApiError('Сначала найми Малого в Контактах: 9 000 на 10 часов.')
+        if action not in ('accept','decline','delegate'):
             raise ApiError('Неизвестное действие.')
         key = str(body.get('id',''))
         duel = B.ACTIVE_DUELS.get(key)
         if not duel or time.time()-duel.get('created_ts',0)>600:
             raise ApiError('Дуэль истекла.')
-        if uid not in (duel['challenger_id'],duel['target_id']) or (action=='accept' and uid!=duel['target_id']):
+        if uid not in (duel['challenger_id'],duel['target_id']) or (action in ('accept','delegate') and uid!=duel['target_id']):
             raise ApiError('Этот вызов должен принять соперник.')
         return await self._callback_bridge(tg, f'duel:{action}:{key}', B.duel_callback_handler)
 
@@ -414,13 +448,17 @@ class KumarWebApi:
         error = reserve_zamut(econ, B.now_local().timestamp())
         if error:
             raise ApiError(error)
+        breakdown = Contacts(B).departure(uid)
+        if breakdown:
+            await self._save()
+            return {'outcome': 'breakdown', 'msg': breakdown, 'kind': 'err'}
         B.ACTIVE_ZAMUTS.add(uid)
         try:
             econ["balance"] -= 60
             await self._save()
             items, pet = econ.get("items", []), B._pet_defaults(econ)
-            wait = B.get_zamut_wait_seconds(items)
-            chance = min(95, B.get_zamut_win_chance(items) + B._pet_bonus(pet))
+            wait = B.get_zamut_wait_seconds(items, econ)
+            chance = min(95, B.get_zamut_win_chance(items, econ) + B._pet_bonus(pet))
             if wait:
                 await asyncio.sleep(wait)
             if random.random() < max(0.04, min(0.30, 0.10 - int(econ.get("reputation", 0)) * 0.001)):
@@ -432,20 +470,22 @@ class KumarWebApi:
             if random.random() < (100 - chance) / 100.0:
                 await self._save()
                 return {"outcome": "fail", "msg": "❌ Ненаход. 60 напасов улетели в трубу.", "kind": "err"}
-            profit = random.randint(*ZAMUT_REWARD)
+            profit = zamut_profit(random.randint(*ZAMUT_REWARD), econ)
             econ["balance"] += profit
-            econ["authority"] += zamut_authority(items)
+            econ["authority"] += zamut_authority(items, econ)
             econ["zamuts_done"] = int(econ.get("zamuts_done", 0)) + 1
             foreign = [p for p in B._territories().values() if p.get("clan_id") and p.get("clan_id") != econ.get("clan_id")]
             if foreign:
                 owner = B.get_clan(random.choice(foreign).get("clan_id"))
                 if owner:
                     owner["balance"] = int(owner.get("balance", 0)) + max(1, int(profit * 0.05))
+            found=lucky_find(B,uid)
+            if found:news(B,f"🧩 {B.get_player_name(self._user(tg))} нашёл редкую вещь: {found}.")
             q = B.add_quest_progress(econ, "zamuts", 1)
             B.add_quest_progress(econ, "earn", profit)
             await self._save()
             return {"outcome": "win", "profit": profit, "kind": "win",
-                    "msg": f"🔥 Замут прошёл: +{profit} напасов, +{zamut_authority(items)} авторитета." + (f" {q}" if q else "")}
+                    "msg": f"🔥 Замут прошёл: +{profit} напасов, +{zamut_authority(items, econ)} авторитета." + (f" {q}" if q else "") + (f" 🧩 Находка: {found}" if found else "")}
         finally:
             B.ACTIVE_ZAMUTS.discard(uid)
 
