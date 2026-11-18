@@ -1,0 +1,631 @@
+"""Мини-апп Кумара: API + раздача страницы. Использует игровую логику из bot.py."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import html as _html
+import json
+import os
+import random
+import re
+import time
+from collections import defaultdict, deque
+from kumar_gameplay import Gameplay, RuleError
+from kumar_economy import zamut_authority, EXTRA_ITEMS
+from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
+
+from types import SimpleNamespace
+from urllib.parse import parse_qsl
+
+HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_app.html")
+
+SHOP_ITEMS = {
+    "bat": (500, "🏏", "Складная бита", "+1% к победе в дуэлях (51%)"),
+    "bulik": (1000, "🌬", "Булик", "Шанс находа на замуте 85%"),
+    "flashlight": (6500, "🔦", "Фонарик", "Шанс находа на замуте 89%"),
+    "glock": (20000, "🔫", "Glock", "Отстрел от копов на замуте (60%)"),
+    "bmw_e39": (30000, "🚘", "BMW E39", "Замут за 2 секунды, +40 авторитета за успех"),
+    "boomer": (50000, "🖤", "Бумер", "Замут за 1 секунду, +60 авторитета за успех"),
+    "house": (50000, "🏡", "Дом на районе", "+5 000 авторитета навсегда"),
+}
+SHOP_ITEMS.update(EXTRA_ITEMS)
+KEBAB_PRICE = 15
+_TAG = re.compile(r"<[^>]+>")
+
+
+def plain(text: str) -> str:
+    return _html.unescape(_TAG.sub("", text or "")).strip()
+
+
+def validate_init_data(init_data: str, bot_token: str, max_age: int = 86400, now: float | None = None):
+    """Проверка подписи Telegram WebApp initData. Возвращает dict пользователя или None."""
+    if not init_data or not bot_token:
+        return None
+    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    got = pairs.pop("hash", None)
+    if not got:
+        return None
+    check = "\n".join(f"{k}={pairs[k]}" for k in sorted(pairs))
+    secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
+    calc = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(calc, got):
+        return None
+    now = time.time() if now is None else now
+    try:
+        age = now - int(pairs.get("auth_date", "0"))
+        user = json.loads(pairs.get("user", ""))
+        int(user["id"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    return user if -300 <= age <= max_age else None
+
+
+class ApiError(Exception):
+    pass
+
+
+def _int(v, lo=None, hi=None) -> int:
+    if isinstance(v, bool) or not isinstance(v, (int, str)) or (isinstance(v, str) and not re.fullmatch(r"\s*-?\d{1,12}\s*", v)):
+        raise ApiError("Нужно целое число.")
+    n = int(v)
+    if (lo is not None and n < lo) or (hi is not None and n > hi):
+        raise ApiError("Число вне допустимых границ.")
+    return n
+
+
+class KumarWebApi:
+    def __init__(self, B):
+        self.B = B
+
+    # ---------- общее ----------
+    def _econ(self, tg):
+        return self.B.get_user_economy(int(tg["id"]), str(tg.get("first_name") or ""))
+
+    def _user(self, tg):
+        return SimpleNamespace(id=int(tg["id"]), first_name=str(tg.get("first_name") or ""))
+
+    async def _save(self):
+        await self.B.save_memory_to_storage()
+
+    def _badges(self, econ):
+        B, items = self.B, econ.get("items", [])
+        out = ["🥙"] if B.has_kebab_shop(econ) else []
+        out += ["🏡"] if "house" in items else []
+        out += ["🖤"] if "boomer" in items else (["🚘"] if "bmw_e39" in items else [])
+        out += ["🔫"] if "glock" in items else []
+        out += ["🔦"] if "flashlight" in items else (["🌬"] if "bulik" in items else [])
+        out += ["🏏"] if "bat" in items else []
+        out += [v[1] for k,v in EXTRA_ITEMS.items() if k in items]
+        return out
+
+    def _clan_brief(self, clan):
+        if not clan:
+            return None
+        return {"id": clan["id"], "name": str(clan.get("name", "")), "emoji": clan.get("emoji") or "🏴",
+                "members": len(clan.get("members", [])), "authority": int(clan.get("authority", 0)),
+                "balance": int(clan.get("balance", 0))}
+
+    def snapshot(self, tg) -> dict:
+        B = self.B
+        uid, econ = int(tg["id"]), self._econ(tg)
+        now = B.now_local().timestamp()
+        econ["last_active_ts"] = now
+        auth, items = int(econ.get("authority", 0)), list(econ.get("items", []))
+        cur = max(t for t, _ in B.TITLE_THRESHOLDS if t <= auth)
+        nxt = next(((t, n) for t, n in B.TITLE_THRESHOLDS if t > auth), None)
+        pet = B._pet_defaults(econ)
+        quest = B.get_or_refresh_quest(econ)
+        ks = None
+        if B.has_kebab_shop(econ):
+            biz = econ["kebab_shop"]
+            gn, ga = net_shop_yield(biz, B.get_global_data()["economy"], B.get_kebab_shop_hourly_yield(biz))
+            ks = {"napas": gn, "auth": ga, "bonus": B.get_kebab_shop_bonus_pct(biz), "worker_id": biz.get("worker_id"), "wage_napas": biz.get("wage_napas",0), "wage_auth":biz.get("wage_auth",0), "repaired":biz.get("repaired",False), "ads":biz.get("ads",False)}
+        events = [e for e in B.get_global_data().get("active_events", []) if float(e.get("ends_ts", 0)) > now]
+        ev = None
+        if events:
+            e = events[0]
+            ev = {"id": e["id"], "title": e.get("title", ""), "desc": e.get("desc", ""), "ends_ts": e["ends_ts"],
+                  "joined": str(uid) in e.get("participants", {}),
+                  "options": [{"id": o["id"], "label": o.get("label", "")} for o in e.get("options", [])]}
+        last_free = float(econ.get("last_free_ts", 0) or 0)
+        police = next((k for k, v in B.POLICE_ENCOUNTERS.items() if v.get("user_id") == uid), None)
+        chance = min(95, B.get_zamut_win_chance(items) + B._pet_bonus(pet))
+        return {
+            "is_admin": B.is_admin(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "nickname": str(econ.get("nickname") or ""),
+            "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
+            "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
+            "title": B.get_title(auth), "title_next": nxt[1] if nxt else None,
+            "title_pct": 100 if not nxt else int((auth - cur) * 100 / (nxt[0] - cur)),
+            "title_left": 0 if not nxt else nxt[0] - auth,
+            "titles": [[t, n] for t, n in B.TITLE_THRESHOLDS],
+            "clan": self._clan_brief(B.get_clan(econ.get("clan_id"))),
+            "free_ts": last_free + 86400, "now": now,
+            "quest": quest, "event": ev, "kebab_shop": ks, "police": police,
+            "pet": {"name": str(pet["name"]), "level": int(pet["level"]), "xp": int(pet["xp"]),
+                    "xp_need": int(pet["level"]) * 50, "hunger": int(pet["hunger"]), "bonus": B._pet_bonus(pet)},
+            "zamut": {"chance": chance, "wait": B.get_zamut_wait_seconds(items), "authority": zamut_authority(items), "cost": 60, "ready_ts": econ.get("zamut_ready_ts", 0), "reward_min": ZAMUT_REWARD[0], "reward_max": ZAMUT_REWARD[1]},
+            "shop": [{"id": k, "price": v[0], "emoji": v[1], "title": v[2], "desc": v[3], "owned": k in items}
+                     for k, v in SHOP_ITEMS.items()],
+            "has_kebab_shop": B.has_kebab_shop(econ), "kebab_shop_price": KEBAB_SHOP_PRICE,
+        }
+
+    # ---------- чтение ----------
+    async def get_me(self, tg, _):
+        self.B.accrue_kebab_shops()
+        me = self.snapshot(tg)
+        await self._save()
+        return {"me": me}
+
+    async def get_rating(self, tg, _):
+        B = self.B
+        rows = []
+        for uid, e in B.get_global_data()["economy"].items():
+            if isinstance(e, dict) and str(uid).isdigit():
+                clan = B.get_clan(e.get("clan_id"))
+                rows.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "authority": int(e.get("authority", 0)),
+                             "balance": int(e.get("balance", 0)), "kebabs": int(e.get("kebabs", 0)),
+                             "title": B.get_title(int(e.get("authority", 0))), "badges": self._badges(e),
+                             "clan": (clan.get("emoji") or "🏴") if clan else ""})
+        rows.sort(key=lambda r: (r["authority"], r["balance"], r["kebabs"]), reverse=True)
+        me = int(tg["id"])
+        rank = next((i for i, r in enumerate(rows, 1) if r["id"] == me), None)
+        return {"top": rows[:30], "rank": rank, "total": len(rows)}
+
+    async def get_district(self, tg, _):
+        B = self.B
+        rank = B._daily_rank_data()
+        base, out = rank.get("baseline", {}), []
+        for uid, e in B.get_global_data()["economy"].items():
+            if isinstance(e, dict) and str(uid).isdigit():
+                a = int(e.get("authority", 0))
+                if a - int(base.get(uid, a)) > 0:
+                    out.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "gain": a - int(base.get(uid, a))})
+        out.sort(key=lambda r: r["gain"], reverse=True)
+        await self._save()
+        return {"top": out[:10], "prizes": [500, 300, 150]}
+
+    async def get_market(self, tg, _):
+        B, econ = self.B, self._econ(tg)
+        m = B._market_data()
+        return {"refresh_ts": m["refresh_ts"], "offers": [
+            {"id": o["id"], "title": o["title"], "price": B._market_price(o, econ),
+             "owned": o["item"] != "district_info" and o["item"] in econ.get("items", [])} for o in m["offers"]]}
+
+    async def get_territories(self, tg, _):
+        B, econ = self.B, self._econ(tg)
+        pts = []
+        for pid, p in B._territories().items():
+            clan = B.get_clan(p.get("clan_id"))
+            pts.append({"id": pid, "name": p.get("name", pid), "owner": self._clan_brief(clan),
+                        "mine": bool(clan) and p.get("clan_id") == econ.get("clan_id")})
+        return {"points": pts, "cost": B.TERRITORY_CAPTURE_COST, "has_clan": bool(B.get_clan(econ.get("clan_id")))}
+
+    async def get_clans(self, tg, _):
+        clans = [self._clan_brief(c) for c in self.B.get_global_data().get("clans", {}).values() if isinstance(c, dict)]
+        return {"clans": sorted(clans, key=lambda c: c["members"], reverse=True)[:20]}
+
+    async def get_gameplay(self, tg, _):
+        result = Gameplay(self.B).view(int(tg['id']))
+        await self._save()
+        return result
+
+    async def act_gameplay(self, tg, body):
+        try:
+            msg = Gameplay(self.B).act(int(tg['id']), str(body.get('action', '')), body)
+        except RuleError as exc:
+            raise ApiError(str(exc)) from exc
+        await self._save()
+        return {'msg': msg, 'kind': 'ok', 'gameplay': Gameplay(self.B).view(int(tg['id']))}
+
+    def _target_economy(self, tg, body):
+        uid = _int(body.get('target'), 1)
+        if uid == int(tg['id']) or str(uid) not in self.B.get_global_data()['economy']:
+            raise ApiError('Выбери другого существующего игрока.')
+        return uid, self.B.get_user_economy(uid)
+
+    async def act_pay(self, tg, body):
+        target, other = self._target_economy(tg, body)
+        amount = _int(body.get('amount'), 1)
+        econ = self._econ(tg)
+        if amount > econ['balance']:
+            raise ApiError('Не хватает напасов.')
+        econ['balance'] -= amount
+        other['balance'] += amount
+        await self._save()
+        return {'msg': f'Переведено {amount} игроку {target}.'}
+
+    async def get_duels(self, tg, _):
+        uid, now = int(tg['id']), time.time()
+        for key, duel in list(self.B.ACTIVE_DUELS.items()):
+            if now - duel.get('created_ts', 0) > 600:
+                self.B.ACTIVE_DUELS.pop(key, None)
+        return {'duels': [dict(d, id=key) for key,d in self.B.ACTIVE_DUELS.items() if uid in (d['challenger_id'],d['target_id'])]}
+
+    async def act_duel(self, tg, body):
+        B, uid = self.B, int(tg['id'])
+        action = str(body.get('action','create'))
+        if action == 'create':
+            target, other = self._target_economy(tg, body)
+            bet = _int(body.get('amount'),1)
+            await self.get_duels(tg,{})
+            if any(uid in (d['challenger_id'],d['target_id']) for d in B.ACTIVE_DUELS.values()):
+                raise ApiError('Сначала заверши текущую дуэль.')
+            if min(self._econ(tg)['balance'],other['balance']) < bet:
+                raise ApiError('У одного из игроков не хватает напасов.')
+            key = os.urandom(6).hex()
+            B.ACTIVE_DUELS[key] = {'challenger_id':uid,'target_id':target,'bet':bet,'created_ts':time.time(), 'chat_id':uid,
+                'challenger_name':_html.escape(B.get_player_name(self._user(tg))), 'target_name':_html.escape(B.resolve_user_display_name(str(target)))}
+            return {'msg':'Вызов отправлен. Соперник должен принять в разделе «Дуэли» (10 минут).'}
+        if action not in ('accept','decline'):
+            raise ApiError('Неизвестное действие.')
+        key = str(body.get('id',''))
+        duel = B.ACTIVE_DUELS.get(key)
+        if not duel or time.time()-duel.get('created_ts',0)>600:
+            raise ApiError('Дуэль истекла.')
+        if uid not in (duel['challenger_id'],duel['target_id']) or (action=='accept' and uid!=duel['target_id']):
+            raise ApiError('Этот вызов должен принять соперник.')
+        return await self._callback_bridge(tg, f'duel:{action}:{key}', B.duel_callback_handler)
+
+    async def _callback_bridge(self, tg, data, handler):
+        lines=[]
+        async def capture(text='', **kwargs):
+            if text: lines.append(plain(text))
+        cb=SimpleNamespace(from_user=self._user(tg),data=data,answer=capture,
+            message=SimpleNamespace(edit_text=capture,chat=SimpleNamespace(id=int(tg['id']))))
+        await handler(cb)
+        return {'msg':'\n'.join(lines)[-3500:] or 'Готово.'}
+
+    async def act_business(self, tg, body):
+        action=str(body.get('action',''))
+        B=self.B
+        if not B.has_kebab_shop(self._econ(tg)):
+            raise ApiError('Сначала купи кебабную.')
+        if action in ('buy_repair','buy_ads','fire','main'):
+            return await self._callback_bridge(tg,'kbiz:'+action,B.kebab_shop_callback_handler)
+        if action=='hire':
+            target,_=self._target_economy(tg,body)
+            return await self._callback_bridge(tg,f'kbiz:hire_pick:{target}',B.kebab_shop_callback_handler)
+        if action=='wages':
+            n,a=_int(body.get('napas'),0,500),_int(body.get('auth'),0,30)
+            biz=self._econ(tg)['kebab_shop']
+            if biz.get('worker_id') is None: raise ApiError('Сначала найми работника.')
+            biz.update(wage_napas=n,wage_auth=a)
+            await self._save()
+            return {'msg':'Зарплата обновлена.'}
+        raise ApiError('Неизвестное действие бизнеса.')
+
+    async def act_admin_panel(self, tg, body):
+        B, uid = self.B, int(tg['id'])
+        if not B.is_admin(uid):
+            raise ApiError('Доступ только администратору.')
+        lines, buttons = [], []
+        async def capture(text='', **kwargs):
+            if text: lines.append(plain(text))
+            kb=kwargs.get('reply_markup')
+            if kb is not None:
+                buttons.clear()
+                buttons.extend({'text':b.text,'data':b.callback_data} for row in kb.inline_keyboard for b in row if b.callback_data and b.callback_data.startswith('adm:'))
+        async def ignore(*args,**kwargs): pass
+        message=SimpleNamespace(from_user=self._user(tg),chat=SimpleNamespace(id=uid,type='private'),text=str(body.get('text',''))[:4000],answer=capture,reply=capture,edit_text=capture,delete=ignore,reply_to_message=None,forward_from=None)
+        if body.get('input'):
+            state=B.USER_INPUT_STATE.get(uid,{})
+            if not str(state.get('action','')).startswith('adm_'):
+                raise ApiError('Сначала выбери действие в админ-панели.')
+            await B.handle_pending_user_input(message)
+        else:
+            data=str(body.get('data','adm:main'))
+            if not data.startswith('adm:') or len(data)>100:
+                raise ApiError('Неверное действие админки.')
+            await B.admin_callback_handler(SimpleNamespace(from_user=self._user(tg),data=data,message=message,answer=capture))
+        return {'msg':'\n'.join(lines)[-16000:] or 'Готово.', 'buttons':buttons, 'pending':str(B.USER_INPUT_STATE.get(uid,{}).get('action','')).startswith('adm_')}
+
+    async def get_admin(self, tg, _):
+        if not self.B.is_admin(int(tg['id'])):
+            raise ApiError('Доступ только администратору. Авторизация: /admin в боте.')
+        return {'help':plain(self.B.CONSOLE_HELP), 'stats':plain(await self.B.run_admin_console(self._user(tg),'stats',int(tg['id'])))}
+
+    async def act_admin(self, tg, body):
+        if not self.B.is_admin(int(tg['id'])):
+            raise ApiError('Доступ только администратору.')
+        command = str(body.get('command','')).strip()[:300]
+        result = await self.B.run_admin_console(self._user(tg),command,int(tg['id']))
+        return {'msg':plain(result)}
+
+    # ---------- действия ----------
+    async def act_free(self, tg, _):
+        B, econ = self.B, self._econ(tg)
+        now = B.now_local().timestamp()
+        left = int(86400 - (now - float(econ.get("last_free_ts", 0) or 0)))
+        if left > 0:
+            raise ApiError(f"Следующий подгон через {left // 3600} ч {left % 3600 // 60} мин.")
+        cur = max(0, int(econ["balance"]))
+        reward = daily_reward(cur, random.uniform(0.04, 0.10))
+        econ["balance"], econ["last_free_ts"] = cur + reward, now
+        await self._save()
+        return {"msg": f"🎁 +{reward} напасов", "kind": "win"}
+
+    async def act_buy(self, tg, b):
+        B, econ, item = self.B, self._econ(tg), str(b.get("item", ""))
+        if item == "kebab":
+            if econ["balance"] < KEBAB_PRICE:
+                raise ApiError("Не хватает напасов на кебаб.")
+            econ["balance"] -= KEBAB_PRICE
+            econ["kebabs"] += 1
+            econ["authority"] += 5
+            q = B.add_quest_progress(econ, "kebabs", 1)
+            B.add_quest_progress(econ, "spend", KEBAB_PRICE)
+            await self._save()
+            return {"msg": "🌯 Кебаб съеден: +5 авторитета." + (f" {q}" if q else ""), "kind": "win"}
+        if item == "kebab_shop":
+            if B.has_kebab_shop(econ):
+                raise ApiError("Кебабная у тебя уже есть.")
+            if econ["balance"] < KEBAB_SHOP_PRICE:
+                raise ApiError(f"Кебабная стоит {KEBAB_SHOP_PRICE} напасов.")
+            econ["balance"] -= KEBAB_SHOP_PRICE
+            B.add_quest_progress(econ, "spend", KEBAB_SHOP_PRICE)
+            econ["kebab_shop"] = {"owned": True, "last_tick_ts": B.now_local().timestamp(), "worker_id": None,
+                                  "wage_napas": 0, "wage_auth": 0, "repaired": False, "ads": False}
+            await self._save()
+            return {"msg": "🥙 Своя кебабная открыта!", "kind": "jackpot"}
+        if item not in SHOP_ITEMS:
+            raise ApiError("Неизвестный товар.")
+        price, emoji, title, _d = SHOP_ITEMS[item]
+        if item in econ["items"]:
+            raise ApiError("Это у тебя уже есть.")
+        if econ["balance"] < price:
+            raise ApiError(f"Не хватает напасов: нужно {price}.")
+        econ["balance"] -= price
+        B.add_quest_progress(econ, "spend", price)
+        econ["items"].append(item)
+        if item == "house":
+            econ["authority"] += 5000
+        await self._save()
+        return {"msg": f"{emoji} {title} куплен!", "kind": "win"}
+
+    async def act_zamut(self, tg, _):
+        B, econ, uid = self.B, self._econ(tg), int(tg["id"])
+        if uid in B.ACTIVE_ZAMUTS:
+            raise ApiError("Ты уже на замуте.")
+        if any(v.get("user_id") == uid for v in B.POLICE_ENCOUNTERS.values()):
+            raise ApiError("Тебя уже приняли копы — разберись с ними.")
+        if econ["balance"] < 60:
+            raise ApiError("Для замута нужно минимум 60 напасов.")
+        error = reserve_zamut(econ, B.now_local().timestamp())
+        if error:
+            raise ApiError(error)
+        B.ACTIVE_ZAMUTS.add(uid)
+        try:
+            econ["balance"] -= 60
+            await self._save()
+            items, pet = econ.get("items", []), B._pet_defaults(econ)
+            wait = B.get_zamut_wait_seconds(items)
+            chance = min(95, B.get_zamut_win_chance(items) + B._pet_bonus(pet))
+            if wait:
+                await asyncio.sleep(wait)
+            if random.random() < max(0.04, min(0.30, 0.10 - int(econ.get("reputation", 0)) * 0.001)):
+                enc = os.urandom(4).hex()
+                B.POLICE_ENCOUNTERS[enc] = {"user_id": uid, "created_ts": time.time()}
+                if len(B.POLICE_ENCOUNTERS) > 150:
+                    B.POLICE_ENCOUNTERS.pop(next(iter(B.POLICE_ENCOUNTERS)), None)
+                return {"outcome": "police", "msg": "🚨 Облава! Тебя поймала полиция.", "kind": "err"}
+            if random.random() < (100 - chance) / 100.0:
+                await self._save()
+                return {"outcome": "fail", "msg": "❌ Ненаход. 60 напасов улетели в трубу.", "kind": "err"}
+            profit = random.randint(*ZAMUT_REWARD)
+            econ["balance"] += profit
+            econ["authority"] += zamut_authority(items)
+            econ["zamuts_done"] = int(econ.get("zamuts_done", 0)) + 1
+            foreign = [p for p in B._territories().values() if p.get("clan_id") and p.get("clan_id") != econ.get("clan_id")]
+            if foreign:
+                owner = B.get_clan(random.choice(foreign).get("clan_id"))
+                if owner:
+                    owner["balance"] = int(owner.get("balance", 0)) + max(1, int(profit * 0.05))
+            q = B.add_quest_progress(econ, "zamuts", 1)
+            B.add_quest_progress(econ, "earn", profit)
+            await self._save()
+            return {"outcome": "win", "profit": profit, "kind": "win",
+                    "msg": f"🔥 Замут прошёл: +{profit} напасов, +{zamut_authority(items)} авторитета." + (f" {q}" if q else "")}
+        finally:
+            B.ACTIVE_ZAMUTS.discard(uid)
+
+    async def act_police(self, tg, b):
+        B, econ, uid = self.B, self._econ(tg), int(tg["id"])
+        enc, action = str(b.get("enc", "")), str(b.get("action", ""))
+        if B.POLICE_ENCOUNTERS.get(enc, {}).get("user_id") != uid:
+            raise ApiError("Эта облава уже закончилась.")
+        a0, b0 = int(econ["authority"]), int(econ["balance"])
+        pct = lambda v, p: max(1, int(round(v * p))) if v > 0 else 0
+        if action == "shoot" and "glock" not in econ["items"]:
+            raise ApiError("Нужен Glock — купи его в магазине.")
+        if action not in ("run", "shoot", "snitch"):
+            raise ApiError("Неизвестное действие.")
+        B.POLICE_ENCOUNTERS.pop(enc, None)
+        if action == "snitch":
+            gain, lost = capped_percent(b0, .02, 100), pct(a0, 0.80)
+            econ["balance"], econ["authority"] = b0 + gain, max(0, a0 - lost)
+            msg, kind = f"🐀 Сдал кентов: +{gain} напасов, −{lost} авторитета.", "err"
+        elif random.random() < (0.60 if action == "shoot" else 0.55):
+            ga, gb = (capped_percent(a0, .05, 100), capped_percent(b0, .03, 200)) if action == "shoot" else (0, 0)
+            econ["authority"], econ["balance"] = a0 + ga, b0 + gb
+            msg = f"🔫 Перестрелка выиграна: +{ga} авторитета, +{gb} напасов." if action == "shoot" else "🏃 Ушёл дворами, всё сохранил!"
+            kind = "win"
+        else:
+            la, lb = capped_percent(a0, .05, 100), capped_percent(b0, .06, 500)
+            econ["authority"], econ["balance"] = max(0, a0 - la), max(0, b0 - lb)
+            msg, kind = f"🚔 Повязали: −{la} авторитета, −{lb} напасов.", "err"
+        await self._save()
+        return {"msg": msg, "kind": kind}
+
+    async def act_casino(self, tg, b):
+        B, econ = self.B, self._econ(tg)
+        color = str(b.get("color", ""))
+        bet = _int(b.get("bet"), 1)
+        if color not in ("red", "black", "green"):
+            raise ApiError("Выбери цвет.")
+        if econ["balance"] < bet:
+            raise ApiError("Не хватает напасов на ставку.")
+        econ["balance"] -= bet
+        r = random.random()
+        landed = "red" if r < 0.4865 else "black" if r < 0.973 else "green"
+        won = landed == color
+        profit = (bet * (GREEN_MULTIPLIER - 1) if landed == "green" else bet) if won else 0
+        if won:
+            econ["balance"] += bet + profit
+        B.CASINO_BETS[int(tg["id"])] = bet
+        await self._save()
+        names = {"red": "красное", "black": "чёрное", "green": "зелёное"}
+        return {"landed": landed, "won": won, "kind": ("jackpot" if landed == "green" else "win") if won else "err",
+                "msg": f"Выпало {names[landed]}: " + (f"+{profit} напасов!" if won else f"−{bet} напасов.")}
+
+    async def act_pet_feed(self, tg, _):
+        ok, msg = self.B._pet_feed(self._econ(tg))
+        if not ok:
+            raise ApiError(plain(msg))
+        await self._save()
+        return {"msg": plain(msg), "kind": "win"}
+
+    async def act_pet_rename(self, tg, b):
+        name = self.B._clean_pet_name(re.sub(r"[\x00-\x1f\x7f]", "", str(b.get("name", ""))))
+        if len(name) < 2:
+            raise ApiError("Кличка — минимум 2 символа.")
+        self.B._pet_defaults(self._econ(tg))["name"] = name
+        await self._save()
+        return {"msg": f"✅ Кличка: {name}", "kind": "ok"}
+
+    async def act_name(self, tg, b):
+        name = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", "", str(b.get("name", "")))).strip()[:24]
+        if name and len(name) < 2:
+            raise ApiError("Ник — минимум 2 символа.")
+        self._econ(tg)["nickname"] = name
+        await self._save()
+        return {"msg": "✅ Ник обновлён." if name else "Ник сброшен.", "kind": "ok"}
+
+    async def act_market_buy(self, tg, b):
+        B, econ = self.B, self._econ(tg)
+        offer = next((o for o in B._market_data()["offers"] if o["id"] == str(b.get("id", ""))), None)
+        if not offer:
+            raise ApiError("Предложение уже исчезло — рынок обновился.")
+        items = econ.setdefault("items", [])
+        if offer["item"] != "district_info" and offer["item"] in items:
+            raise ApiError("У тебя это уже есть.")
+        price = B._market_price(offer, econ)
+        if econ["balance"] < price:
+            raise ApiError("Не хватает напасов.")
+        econ["balance"] -= price
+        rep = max(-100, min(100, int(econ.get("reputation", 0)) + 2))
+        econ["reputation"] = rep
+        scam = max(0.01, min(0.35, float(offer.get("scam_chance", 0)) - rep * 0.0015))
+        if random.random() < scam:
+            econ["reputation"] = max(-100, rep - 8)
+            res = {"msg": "🤡 Барыга кинул тебя: деньги ушли, товара нет.", "kind": "err"}
+        elif offer["item"] == "district_info":
+            econ["reputation"] = min(100, rep + 5)
+            res = {"msg": "🗺 Инфа куплена, репутация растёт.", "kind": "ok"}
+        else:
+            items.append(offer["item"])
+            res = {"msg": f"✅ Сделка прошла: {offer['title']}", "kind": "win"}
+        await self._save()
+        return res
+
+    async def act_territory_capture(self, tg, b):
+        ok, msg = self.B._territory_capture(self._user(tg), str(b.get("id", "")))
+        if not ok:
+            raise ApiError(plain(msg))
+        await self._save()
+        return {"msg": plain(msg), "kind": "win"}
+
+    async def act_event_join(self, tg, b):
+        B, uid = self.B, str(tg["id"])
+        now = B.now_local().timestamp()
+        ev = next((e for e in B.get_global_data().get("active_events", []) if e.get("id") == b.get("event")), None)
+        if not ev or float(ev.get("ends_ts", 0)) <= now:
+            raise ApiError("Ивент уже закончился.")
+        if uid in ev.get("participants", {}):
+            raise ApiError("Ты уже участвуешь.")
+        if not any(o.get("id") == b.get("option") for o in ev.get("options", [])):
+            raise ApiError("Неизвестный вариант.")
+        econ = self._econ(tg)
+        ev.setdefault("participants", {})[uid] = {"option": b["option"], "bal0": int(econ["balance"]), "auth0": int(econ["authority"])}
+        await self._save()
+        return {"msg": "✅ Ты в деле! Результат придёт в личку бота.", "kind": "ok"}
+
+
+class RateLimiter:
+    def __init__(self, limit=30, window=10.0):
+        self.limit, self.window, self.hits = limit, window, defaultdict(deque)
+
+    def allow(self, key) -> bool:
+        now, q = time.monotonic(), self.hits[key]
+        while q and now - q[0] > self.window:
+            q.popleft()
+        if len(q) >= self.limit:
+            return False
+        q.append(now)
+        return True
+
+
+async def dispatch(api, limiter, method: str, name: str, auth_header: str, body):
+    """Ядро обработки запроса: возвращает (http_status, dict)."""
+    B, is_get = api.B, method == "GET"
+    name = name.replace("/", "_")
+    fn = None if name.startswith("_") else getattr(api, ("get_" if is_get else "act_") + name, None)
+    if not fn:
+        return 404, {"ok": False, "msg": "Нет такого метода"}
+    tg = validate_init_data(auth_header[4:] if auth_header.lower().startswith("tma ") else "", B.BOT_TOKEN)
+    if not tg:
+        return 401, {"ok": False, "msg": "Открой мини-апп из Telegram"}
+    if not limiter.allow(tg["id"]):
+        return 429, {"ok": False, "msg": "Не так быстро, братан."}
+    try:
+        if not isinstance(body, dict):
+            raise ApiError("Неверный запрос.")
+        if B.accrue_kebab_shops():
+            await api._save()
+        res = await fn(tg, body)
+        res.setdefault("ok", True)
+    except ApiError as e:
+        res = {"ok": False, "msg": str(e)}
+    except Exception as e:  # не роняем бота из-за мини-аппа
+        print(f"[webapp] {name}: {e!r}")
+        res = {"ok": False, "msg": "Ошибка сервера, попробуй ещё раз."}
+    if not is_get:
+        try:
+            res["me"] = api.snapshot(tg)
+        except Exception as e:
+            print(f"[webapp] snapshot: {e!r}")
+    return 200, res
+
+
+def register(app, B):
+    """Подключает страницу /app и API /api/* к существующему aiohttp-приложению."""
+    from aiohttp import web
+
+    api, limiter = KumarWebApi(B), RateLimiter()
+
+    def reply(data, status=200):
+        return web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+    async def index(request):
+        try:
+            with open(HTML_PATH, "rb") as f:
+                body = f.read()
+        except OSError:
+            return web.Response(status=500, text="kumar_app.html не найден рядом с bot.py")
+        return web.Response(body=body, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-store"})
+
+    async def handle(request):
+        body = {}
+        if request.method != "GET":
+            try:
+                body = await request.json()
+            except Exception:
+                body = None
+        status, data = await dispatch(api, limiter, request.method, request.match_info["name"],
+                                      request.headers.get("Authorization", ""), body)
+        return reply(data, status)
+
+    app.router.add_get("/app", index)
+    app.router.add_get("/app/", index)
+    app.router.add_get("/api/{name}", handle)
+    app.router.add_post("/api/{name}", handle)
