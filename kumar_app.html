@@ -64,6 +64,7 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 .social-status{display:inline-flex;align-items:center;border-radius:999px;padding:5px 10px;background:#203e2e;color:#a5e9ad;border:1px solid #477b54;font-size:12px;font-weight:700;line-height:1.3}
 .social-edit{border:1px solid #42644b;border-radius:14px;padding:12px;margin:14px 0;background:#17251d}.social-edit label{display:block;color:#cbd8c9;margin-top:10px}.social-edit select{width:100%;margin:8px 0}.social-edit .btn{margin-top:8px}
 .social-sections .btn.alt{background:#222e29;border-color:#3b5242}.social-comment{border-color:rgba(157,192,168,.13)}
+#warehouse-world{position:relative;height:300px;border-radius:16px;overflow:hidden;background:#101820;border:1px solid var(--bd);touch-action:none}#warehouse-canvas{display:block;width:100%;height:100%;touch-action:none}.warehouse-hint{position:absolute;left:8px;right:8px;bottom:8px;padding:7px 9px;border-radius:10px;background:#07100dcc;color:#d8e6d9;font-size:11px;pointer-events:none}.warehouse-controls{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px}#warehouse-joystick{width:104px;height:104px;flex:none;border-radius:50%;background:#29352dcc;border:2px solid #82927c;display:grid;place-items:center;touch-action:none}#warehouse-stick{width:42px;height:42px;border-radius:50%;background:var(--lime);box-shadow:0 3px 12px #0008;pointer-events:none}#warehouse-interact{flex:1;min-height:58px}@media(min-width:700px){#warehouse-world{height:420px}.warehouse-controls{max-width:430px}}
 </style></head><body>
 <div id="app"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs"><div></div></nav><div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
@@ -71,8 +72,8 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 const tg=window.Telegram&&Telegram.WebApp,$=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('ru-RU');
-const S={skew:0,me:null,tab:'home',sub:{shop:'shop',city:'top',more:''},data:{},z:null,c:{bet:50,rot:0,last:null,busy:false},busy:false};
-const TABS=[['home','🏠','Главная'],['move','🎲','Движ'],['shop','🛒','Магазин'],['city','🏙','Район'],['kumreddit','🍊','Kumreddit'],['profile','👤','Профиль'],['contacts','📇','Контакты'],['more','⚙️','Ещё']];
+const S={skew:0,me:null,warehouse:null,warehouseScene:null,tab:'home',sub:{shop:'shop',city:'top',more:''},data:{},z:null,c:{bet:50,rot:0,last:null,busy:false},busy:false};
+const TABS=[['home','🏠','Главная'],['warehouse','📦','Склад'],['move','🎲','Движ'],['shop','🛒','Магазин'],['city','🏙','Район'],['kumreddit','🍊','Kumreddit'],['profile','👤','Профиль'],['contacts','📇','Контакты'],['more','⚙️','Ещё']];
 if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#0b0d10');tg.setBackgroundColor('#0b0d10')}catch(e){}}
 const hap=(t)=>{try{t==='err'?tg.HapticFeedback.notificationOccurred('error'):t==='win'||t==='jackpot'?tg.HapticFeedback.notificationOccurred('success'):tg.HapticFeedback.impactOccurred('light')}catch(e){}};
 
@@ -360,10 +361,21 @@ function viewMore(){
   return `<div class="card"><b>Твой ID: ${m.id}</b><p>Статус: ${m.is_admin?'👑 Администратор':'👤 Обычный игрок'}</p></div><div class="card">${[['fun','🏘','Жизнь района','Хата, газета, суд, коллекции и мемы'],['history','📜','История баланса','Начисления и списания'],['appearance','🎨','Оформление','Значки и темы'],['pay','💸','Переводы','Напасы другому игроку'],['duels','⚔️','Дуэли','Вызовы и принятие'],['business','🥙','Кебабная','Улучшения, найм и зарплаты'],['admin','👑','Админ-панель',m.is_admin?'Управление ботом':'Только для администратора'],['players','👥','Игроки','Ограбления, союзы, задания, охота'],['pet','🐾','Питомец',p.name],['name','🏷','Игровой ник',m.name],['titles','🏆','Титулы',m.title]].map(r=>`<div class="item" data-more="${r[0]}" style="cursor:pointer"><div class="em">${r[1]}</div><div class="grow"><b>${r[2]}</b><div class="mu">${esc(r[3])}</div></div><span class="mu">›</span></div>`).join('')}</div>
   <div class="card"><h3>💬 Осталось в чате</h3><p class="mu">Сушняк (/sushnyak), зарплата (/salary), напоминания (/alarm), /gen, /pic, общение с Кумаром.</p></div>`;
 }
-const VIEWS={home:viewHome,move:viewMove,shop:viewShop,city:viewCity,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
+function viewWarehouse(){
+ const w=S.warehouse?.warehouse||{};
+ const active=!!w.shift_active;
+ return `<div class="card"><div class="row between"><h2>📦 Склад Кумара</h2><span class="tag">Уровень ${w.level||1}</span></div>
+ <div class="g2"><div class="card"><small class="mu">🚬 Напасы</small><h2>${fmt(w.balance||S.me?.balance||0)}</h2></div><div class="card"><small class="mu">🔥 Серия заказов</small><h2>x${w.streak||0}</h2></div><div class="card"><small class="mu">⭐ Опыт</small><h2>${w.xp||0}/${w.xp_next||100}</h2></div><div class="card"><small class="mu">📦 Заказы</small><h2>${w.orders_done||0}</h2></div></div>
+ <p class="mu">Без дневного лимита · базовая награда 22 🚬 + бонусы за скорость, серию и уровень · +12 XP за заказ</p><div class="bar"><div style="width:${Math.min(100,100*(w.xp||0)/(w.xp_next||100))}%"></div></div>
+ <p>${esc(w.message||'Загружаем склад…')}</p>
+ <div id="warehouse-world"><canvas id="warehouse-canvas"></canvas><div class="warehouse-hint">Подойди к коробке, нажми «Взаимодействовать», затем доставь её в зелёную зону.</div></div>
+ <div class="warehouse-controls"><div id="warehouse-joystick" aria-label="Джойстик"><div id="warehouse-stick"></div></div><button class="btn" id="warehouse-interact">${!active?'▶ Начать смену':w.stage==='deliver'?'📦 Доставить коробку':'✋ Забрать коробку'}</button></div>
+ ${active?`<p class="mu">Смена до: ${cd(w.shift_end||0)}</p>`:''}<p class="mu">Фарм без суточного потолка. Быстрые доставки и серии повышают награду — ориентир активной игры 200–300 напасов в минуту.</p></div>`;
+}
+const VIEWS={home:viewHome,warehouse:viewWarehouse,move:viewMove,shop:viewShop,city:viewCity,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
 function render(){
   if(!S.me)return;
-  $('#view').innerHTML=VIEWS[S.tab]();if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
+  $('#view').innerHTML=VIEWS[S.tab]();if(S.tab==='warehouse'){needWarehouse();setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
@@ -404,6 +416,16 @@ async function spin(color){
   w.classList.add('spin');w.style.transform=`rotate(${next}deg)`;c.rot=next;
   setTimeout(()=>{c.busy=false;c.last={msg:r.msg,kind:r.kind};render();toast(r.msg,r.kind);if(r.kind==='jackpot'||(r.won&&c.bet>=500))fx()},2700);
 }
+async function needWarehouse(force=false){
+ if(S.warehouse&&!force)return;
+ const r=await api('warehouse');if(r.ok){S.warehouse=r; if(S.tab==='warehouse')render()}else toast(r.msg||'Не удалось загрузить склад','err');
+}
+async function warehouseAction(action){
+ const w=S.warehouse?.warehouse||{};
+ const r=await act('warehouse',{action,order_id:w.order_id||''});
+ if(r.ok){S.warehouse={warehouse:r.warehouse};window.__KUMAR_WAREHOUSE_STATE=r.warehouse;if(r.me)setMe(r.me,false);render();window.KumarWarehouse?.sync?.(S.warehouse.warehouse)}
+}
+window.__KUMAR_WAREHOUSE_ACTION=warehouseAction;window.__KUMAR_WAREHOUSE_TOAST=(m)=>toast(m,'err');window.__KUMAR_WAREHOUSE_MOVE=async(x,z)=>{const r=await api('warehouse',{action:'move',x,z});if(r.ok&&r.warehouse){S.warehouse={warehouse:r.warehouse};window.__KUMAR_WAREHOUSE_STATE=r.warehouse}};
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-more]');if(!b)return;const d=b.dataset;
   if(d.socialAction)return socialAction(d);
@@ -429,7 +451,7 @@ document.addEventListener('click',async e=>{
   if(d.npcAction)return contactAction(d);
   if(d.contact!==undefined){S.contact=d.contact;S.contactResult='';if(!d.tab)return render()}
   if(d.contactsRefresh){await need('contacts','contacts',true);return}
-  if(d.tab){if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;scrollTo(0,0);hap();return render()}
+  if(d.tab){if(d.tab==='warehouse'){S.warehouse=null;await needWarehouse(true)}if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
   if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&S.me.is_admin){const r=await api('admin');if(r.ok)S.data.admin=r}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;hap();return render()}
@@ -464,4 +486,4 @@ setInterval(()=>{if(!document.hidden)refreshBalance()},30000);
   if(!r.ok){$('#view').innerHTML=`<div class="card"><h2>Не получилось войти</h2><p class="mu">${esc(r.msg||'Ошибка')}</p></div>`;return}
   S.skew=r.me.now-Date.now()/1000;S.me=r.me;header();render();
 })();
-</script></body></html>
+</script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script src="/warehouse.js"></script></body></html>

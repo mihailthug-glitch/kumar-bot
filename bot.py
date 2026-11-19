@@ -232,69 +232,6 @@ SAFETY_RELAXED = [
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
-from contextvars import ContextVar
-from aiogram.client.session.middlewares.base import BaseRequestMiddleware
-from aiogram.methods import (
-    SendAnimation, SendAudio, SendDocument, SendMessage,
-    SendPhoto, SendSticker, SendVideo, SendVoice,
-)
-
-_CURRENT_UPDATE_ID: ContextVar[int | None] = ContextVar("_CURRENT_UPDATE_ID", default=None)
-_LAST_BOT_MSGS: dict[int, tuple[int | None, list[int]]] = {}
-_SEND_METHODS = (
-    SendMessage, SendPhoto, SendAnimation, SendVideo,
-    SendDocument, SendVoice, SendAudio, SendSticker,
-)
-
-
-@dp.update.outer_middleware()
-async def _track_update_id_middleware(handler, event, data):
-    token = _CURRENT_UPDATE_ID.set(getattr(event, "update_id", None))
-    try:
-        return await handler(event, data)
-    finally:
-        _CURRENT_UPDATE_ID.reset(token)
-
-
-class _AutoDeletePrevBotReplyMiddleware(BaseRequestMiddleware):
-    async def __call__(self, make_request, bot_instance, method):
-        result = await make_request(bot_instance, method)
-        if not isinstance(method, _SEND_METHODS):
-            return result
-
-        raw_chat_id = getattr(method, "chat_id", None)
-        if raw_chat_id is None or not str(raw_chat_id).lstrip("-").isdigit():
-            return result
-
-        new_msg_id = getattr(result, "message_id", None)
-        if not isinstance(new_msg_id, int):
-            return result
-
-        chat_id = int(raw_chat_id)
-        cur_upd = _CURRENT_UPDATE_ID.get()
-        prev_upd, prev_ids = _LAST_BOT_MSGS.get(chat_id, (None, []))
-
-        # Если это новый запрос/команда/сообщение от юзера — удаляем прошлый ответ бота
-        if cur_upd is not None and cur_upd != prev_upd:
-            for old_id in prev_ids:
-                if old_id != new_msg_id:
-                    try:
-                        await bot_instance.delete_message(chat_id=chat_id, message_id=old_id)
-                    except Exception:
-                        pass
-            _LAST_BOT_MSGS[chat_id] = (cur_upd, [new_msg_id])
-        elif cur_upd is not None and cur_upd == prev_upd:
-            # Если бот в рамках одного ответа шлёт серию сообщений (например /memes), не трём их между собой
-            _LAST_BOT_MSGS[chat_id] = (cur_upd, [*prev_ids, new_msg_id])
-
-        if len(_LAST_BOT_MSGS) > 5000:
-            _LAST_BOT_MSGS.pop(next(iter(_LAST_BOT_MSGS)), None)
-
-        return result
-
-
-bot.session.middleware(_AutoDeletePrevBotReplyMiddleware())
-
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
 chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))

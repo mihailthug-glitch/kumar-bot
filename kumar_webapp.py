@@ -17,6 +17,7 @@ from kumar_gameplay import Gameplay, RuleError
 from kumar_fun import DistrictFun, lucky_find, news, COLLECTIBLES
 from kumar_progression import sync, THEMES, BADGES, upgrade_business
 from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
+from kumar_warehouse import Warehouse, WarehouseError
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
@@ -92,7 +93,7 @@ class KumarWebApi:
 
     async def _save(self):
         caller=inspect.currentframe().f_back.f_code.co_name
-        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок'}.get(caller,'Игровая операция')
+        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара'}.get(caller,'Игровая операция')
         await self.B.save_memory_to_storage(reason=reason)
 
     def _badges(self, econ):
@@ -162,6 +163,22 @@ class KumarWebApi:
                      for k, v in SHOP_ITEMS.items()],
             "has_kebab_shop": B.has_kebab_shop(econ), "kebab_shop_price": KEBAB_SHOP_PRICE,
         }
+
+    async def get_warehouse(self, tg, _):
+        economy = self._econ(tg)
+        return Warehouse(self.B).view(int(tg["id"]), economy)
+
+    async def act_warehouse(self, tg, body):
+        economy = self._econ(tg)
+        action = str(body.get("action", ""))
+        try:
+            result = Warehouse(self.B).act(int(tg["id"]), economy, action, str(body.get("order_id", "")), body.get("x"), body.get("z"))
+        except WarehouseError as exc:
+            raise ApiError(str(exc)) from exc
+        if action != "move":
+            await self._save()
+        result.update(Warehouse(self.B).view(int(tg["id"]), economy))
+        return result
 
     # ---------- чтение ----------
     async def get_kumreddit(self, tg, _):
@@ -672,9 +689,11 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
         if B.accrue_kebab_shops():
             await api._save()
         res = await fn(tg, body)
-        for e in B.get_global_data()['economy'].values():
-            if isinstance(e,dict):sync(e,B.TITLE_THRESHOLDS,B.now_local().timestamp(), 'Игровая операция')
-        await api._save()
+        is_warehouse_move = (not is_get and name == 'warehouse' and body.get('action') == 'move')
+        if not is_warehouse_move:
+            for e in B.get_global_data()['economy'].values():
+                if isinstance(e,dict):sync(e,B.TITLE_THRESHOLDS,B.now_local().timestamp(), 'Игровая операция')
+            await api._save()
         if is_get and name=='me':res={'me':api.snapshot(tg)}
         res.setdefault("ok", True)
     except ApiError as e:
@@ -707,6 +726,16 @@ def register(app, B):
             return web.Response(status=500, text="kumar_app.html не найден рядом с bot.py")
         return web.Response(body=body, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-store"})
 
+    async def warehouse_js(request):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_warehouse.js")
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except OSError:
+            return web.Response(status=404, text="warehouse scene not found")
+        return web.Response(body=body, content_type="application/javascript", charset="utf-8",
+                            headers={"Cache-Control": "no-store"})
+
     async def handle(request):
         body = {}
         if request.method != "GET":
@@ -720,5 +749,6 @@ def register(app, B):
 
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
+    app.router.add_get("/warehouse.js", warehouse_js)
     app.router.add_get("/api/{name}", handle)
     app.router.add_post("/api/{name}", handle)

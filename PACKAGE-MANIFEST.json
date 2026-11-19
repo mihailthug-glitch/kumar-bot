@@ -5,11 +5,11 @@
   "includes_uncommitted_changes": true,
   "tests_passed": 110,
   "sha256": {
-    "INSTALL-KUMAR-CHAT.md": "172b35a31494d1d664136956ff195593a64218252206ec8fbf0270eb9dbd6a53",
+    "INSTALL-KUMAR-CHAT.md": "1181a89e69a5e82af91e6558ac9377620a12f451a15c0966c43ea2ebb7501de6",
     "UPDATE-CHAT.md": "de6909efa8d67e92e00ce0923c55220b2fd8695bb6c512a343add9f6af580fdf",
     "UPDATE-KUMREDDIT.md": "9f26a8a599741cc8a0106eb06dae7228906ea2e18b793c0a4066dd158dfab759",
     "bot.py": "b5968e6a88ccca641263645ca3434c2f159ad7ae74f2f842eab671ddb63b3b65",
-    "kumar_app.html": "b6cfdd8feb344a58254ed6496c2f9c0891888c91dbc757fbca36c29dd76ceaf4",
+    "kumar_app.html": "b906605a9c4d6a6154f87bdefe0fc52231edccace351f684bb5a8a145a3c7193",
     "kumar_chat.py": "8463de004a1f0521a9a358ddc75a03a7ee36f0cdc106b7e65ef4a483c56398bd",
     "kumar_contacts.py": "6860535a8a2e652a65a98afcdf4ab2563bfb35d72308492170a7d4de7243a97c",
     "kumar_economy.py": "964ad46b38df957a8efebbdda5297f354862c681ba48aabac1b20c35afe6c0aa",
@@ -19,7 +19,7 @@
     "kumar_progression.py": "32581112064ac071ab0046e0450e17e56e061c42f0c2fcbafbf15b8d5e4553bc",
     "kumar_social.py": "40173e3831c5c52763d4ef5a7479f1b370726923f8cd4f461fb03e0043a4114d",
     "kumar_sushnyak.py": "513029a18a064aff2209b5127e803b6085d0c593d184f0ef36a049cb8df046e1",
-    "kumar_webapp.py": "182ad20e93bb9a5612a1614f4409f088529b6ca2f8a7bae030728d546d0b391d",
+    "kumar_webapp.py": "af0953a868979b5df669040006f2c166fc8a4d05688b7441fb89397b7a2c7526",
     "requirements.txt": "631686b64074046b47c819e19ad7023c5109c45ca4f56086d9a250272010b7bb",
     "test_kumar_app_management.py": "ca53240d5bc56d386cc4c541894eb847e50062b79b55d0958a4de486e1ae9ce0",
     "test_kumar_chat.py": "3724c5fefe144b8aec78470cf05eaf93dd3fd85cdee9fa44e427d954685a9f5e",
@@ -31,6 +31,12 @@
     "test_kumar_social.py": "1c2e238375e57e1a423d8b514d86c7d71e5a510b1f747fa54b219b262a83d748",
     "test_kumar_social_profiles.py": "c81757276e2468898528dea620d045aed5e29cca6ec58c87ba0a418148723988",
     "test_kumar_social_update.py": "2cd7af69c8e3043b3d54b8d7a3c010fb99df7ab16754441bb71c1ff629e5df83",
-    "test_kumar_sushnyak.py": "fa2877348a7ac3d7b2c53df17d383bd575fa94bca52201a44239a7ad32c99367"
-  }
+    "test_kumar_sushnyak.py": "fa2877348a7ac3d7b2c53df17d383bd575fa94bca52201a44239a7ad32c99367",
+    "kumar_warehouse.py": "af71570e251ee8caeb7223d6255fe12096683e0e3dbd3285d9caa8b2feb6fc80",
+    "kumar_warehouse.js": "f162ccf06554cca219fff85a2af5c4715b8cc209001bacc68a20292ed8de094a",
+    "test_kumar_warehouse.py": "e18f392a55d364136595778d563f558c22fbfdb93428f664f5a34e05ecd4451b"
+  },
+  "warehouse_tests_passed": 5,
+  "note": "The original tests_passed value is the upstream baseline; full suite could not be collected in this build environment because aiogram is not installed.",
+  "warehouse_balance_update": "No daily cap or energy limit; base 22 plus speed/combo/level bonuses."
 }
