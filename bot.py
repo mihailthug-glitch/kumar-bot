@@ -2030,7 +2030,7 @@ async def groq_chat_fallback(prompt: str, system_prompt: str) -> str | None:
     payload = {"model": GROQ_TEXT_MODEL, "messages": [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": prompt},
-    ], "max_completion_tokens": 1200}
+    ], "max_completion_tokens": 260}
     try:
         timeout = aiohttp.ClientTimeout(total=40)
         async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -2071,7 +2071,7 @@ async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
     payload = {"model": OPENAI_TEXT_MODEL, "messages": [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": prompt},
-    ], "max_completion_tokens": 1200}
+    ], "max_completion_tokens": 260}
     try:
         timeout = aiohttp.ClientTimeout(total=35)
         async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -2188,6 +2188,10 @@ async def generate_kumar_reply(
         ordered_models.remove(LAST_WORKING_MODEL)
         ordered_models.insert(0, LAST_WORKING_MODEL)
     sys_prompt = system_override or BASE_SYSTEM_PROMPT
+    # Жёсткое правило краткости добавляется последним, чтобы перебить конфликтующие
+    # старые инструкции в профиле/вайбах и одинаково действовать для всех провайдеров.
+    if not system_override:
+        sys_prompt += "\n\nОБЯЗАТЕЛЬНЫЙ ФОРМАТ КАЖДОГО ОТВЕТА: обычно 1–2 коротких предложения, максимум 35–45 слов. На простой вопрос — одна короткая фраза. Не добавляй вступление, повтор вопроса, несколько вариантов, длинные рассуждения или вывод. Раскрывай тему подробно ТОЛЬКО по прямой просьбе пользователя (например: «подробно», «объясни», «распиши», «составь инструкцию»). Даже если текущий вайб просит сочную телегу или философию — сохраняй краткость.\n"
     gemini_safety_blocked = False
 
     for model_name in ordered_models:
@@ -2197,7 +2201,7 @@ async def generate_kumar_reply(
             try:
                 config_kwargs = {
                     "system_instruction": sys_prompt, "temperature": 0.95,
-                    "top_p": 0.95, "max_output_tokens": 1200,
+                    "top_p": 0.9, "max_output_tokens": 260,
                     "safety_settings": SAFETY_RELAXED,
                 }
                 if use_no_thinking:
