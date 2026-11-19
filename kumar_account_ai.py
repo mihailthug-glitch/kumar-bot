@@ -18,10 +18,12 @@ from aiogram import F, types
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from kumar_account_tools import web_search, send_track, recall
+from kumar_account_tools import web_search, send_track, recall, ask_llm
 
 OWNER_ID = 8647510533
 FLOOD_MAX = 50
+KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
+                  "вспомнить", "флуд", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус"}
 
 
 class AccountAIManager:
@@ -29,6 +31,8 @@ class AccountAIManager:
         self.dp = dp
         self.app = app
         self.pending: dict[int, dict[str, Any]] = {}
+        self.started_at: dict[int, float] = {}
+        self.cmd_count: dict[int, int] = defaultdict(int)
         self.clients: dict[int, Any] = {}
         self.client_locks: dict[tuple[int, int], asyncio.Lock] = defaultdict(asyncio.Lock)
         dp.message.register(self.cmd_accountai, Command("accountai"))
@@ -310,18 +314,110 @@ class AccountAIManager:
                 print(f"[Account AI flood] {type(exc).__name__}")
                 break
 
+    async def _contact_card(self, client, replied) -> str:
+        from telethon.tl.functions.users import GetFullUserRequest
+        from telethon import utils as tl_utils
+        from telethon.tl.types import (UserStatusOnline, UserStatusOffline, UserStatusRecently,
+                                       UserStatusLastWeek, UserStatusLastMonth, User)
+        sender = await replied.get_sender()
+        if sender is None:
+            return "⚠️ Не удалось определить автора сообщения."
+        if not isinstance(sender, User):
+            title = html.escape(getattr(sender, "title", "чат"))
+            return f"👥 <b>{title}</b>\nID: <code>{sender.id}</code>\n(это канал или группа, не человек)"
+        name = " ".join(filter(None, [sender.first_name, sender.last_name])) or "Без имени"
+        lines = [f"👤 <b>{html.escape(name)}</b>"]
+        if sender.username:
+            lines.append(f"Ник: @{html.escape(sender.username)}")
+        lines.append(f"ID: <code>{sender.id}</code>")
+        if sender.phone:
+            lines.append(f"Телефон: <code>+{html.escape(sender.phone)}</code>")
+        st = sender.status
+        if isinstance(st, UserStatusOnline):
+            seen = "онлайн"
+        elif isinstance(st, UserStatusOffline):
+            seen = "был(а) " + st.was_online.astimezone().strftime("%d.%m.%Y %H:%M")
+        elif isinstance(st, UserStatusRecently):
+            seen = "недавно"
+        elif isinstance(st, UserStatusLastWeek):
+            seen = "на этой неделе"
+        elif isinstance(st, UserStatusLastMonth):
+            seen = "в этом месяце"
+        else:
+            seen = "скрыто"
+        lines.append(f"Был в сети: {seen}")
+        flags = [n for n, v in (("бот", sender.bot), ("премиум", getattr(sender, "premium", False)),
+                                ("верифицирован", sender.verified), ("в контактах", sender.contact),
+                                ("взаимный контакт", sender.mutual_contact), ("скам", sender.scam)) if v]
+        if flags:
+            lines.append("Метки: " + ", ".join(flags))
+        try:
+            full = await client(GetFullUserRequest(sender))
+            fu = full.full_user
+            if getattr(fu, "about", None):
+                lines.append("Био: " + html.escape(fu.about[:300]))
+            if getattr(fu, "common_chats_count", None):
+                lines.append(f"Общих чатов: {fu.common_chats_count}")
+            if getattr(fu, "birthday", None):
+                b = fu.birthday
+                lines.append(f"День рождения: {b.day:02d}.{b.month:02d}" + (f".{b.year}" if getattr(b, "year", None) else ""))
+            if getattr(fu, "blocked", False):
+                lines.append("🚫 Заблокирован тобой")
+        except Exception:
+            pass
+        return "\n".join(lines)
+
+    async def _status_card(self, client, own_id: int) -> str:
+        from telethon.tl.functions.account import GetAuthorizationsRequest
+        t0 = time.perf_counter()
+        me = await client.get_me()
+        ping = max(1, int((time.perf_counter() - t0) * 1000))
+        name = " ".join(filter(None, [me.first_name, me.last_name])) or "Без имени"
+        up = int(time.time() - self.started_at.get(own_id, time.time()))
+        h, rem = divmod(up, 3600)
+        lines = [
+            "📡 <b>Статус аккаунта</b>",
+            f"Аккаунт: <b>{html.escape(name)}</b>" + (f" (@{html.escape(me.username)})" if me.username else ""),
+            f"ID: <code>{own_id}</code>" + (" · ⭐ премиум" if getattr(me, "premium", False) else ""),
+            "Режим Кумара: 🟢 работает",
+            f"Задержка Telegram: {ping} мс",
+            f"В работе с запуска: {h} ч {rem // 60} мин",
+            f"Команд выполнено за сессию: {self.cmd_count.get(own_id, 0)}",
+        ]
+        try:
+            auths = await client(GetAuthorizationsRequest())
+            lines.append(f"Активных сессий Telegram: {len(auths.authorizations)}")
+        except Exception:
+            pass
+        ai = [n for n, v in (("Groq", getattr(self.app, "GROQ_API_KEY", "")), ("OpenAI", getattr(self.app, "OPENAI_API_KEY", "")),
+                             ("Gemini", getattr(self.app, "ai_client", None))) if v]
+        lines.append("ИИ-источники: " + (", ".join(ai) or "нет"))
+        return "\n".join(lines)
+
     async def _run_account_command(self, event, client, own_id: int):
         """Личные команды подключённого Telegram-аккаунта. Текстовый ответ редактирует команду."""
         raw = (event.raw_text or "").strip()
         if not raw.startswith("."):
             return False
 
-        first, *tail = raw.split(maxsplit=1)
-        cmd = first.lower().lstrip(".").rstrip(".")
-        args = tail[0].strip() if tail else ""
+        m_cmd = re.match(r"^\.\s*([^\s.]+)\.?\s*(.*)$", raw, re.S)
+        if not m_cmd:
+            return False
+        cmd = m_cmd.group(1).lower()
+        args = m_cmd.group(2).strip()
+        if cmd in KNOWN_COMMANDS:
+            self.cmd_count[own_id] += 1
 
         async def edit(text: str):
-            await event.edit(text[:3900], parse_mode="html")
+            try:
+                await event.edit(text[:3900], parse_mode="html")
+            except Exception as exc:
+                if "not modified" not in str(exc).lower():
+                    print(f"[Account AI edit] {type(exc).__name__}: {exc}")
+                    try:
+                        await event.edit(re.sub(r"<[^>]+>", "", text)[:3900], parse_mode=None)
+                    except Exception:
+                        pass
 
         if cmd in {"help", "помощь"}:
             await edit(
@@ -337,7 +433,12 @@ class AccountAIManager:
                 "• <code>.пик запрос</code> — сгенерировать картинку\n"
                 "• <code>.айди</code> — ID автора сообщения (ответом)\n"
                 "• <code>.майди</code> — твой Telegram ID\n"
-                "• <code>.пинг</code> — задержка Telegram\n\n"
+                "• <code>.пинг</code> — задержка Telegram\n"
+                "• <code>.кратко</code> — (ответом) краткая суть длинного сообщения\n"
+                "• <code>.контакт</code> — (ответом) информация о собеседнике\n"
+                "• <code>.запомни</code> — (ответом) сохранить сообщение в Избранное\n"
+                "• <code>.сравни А и Б</code> — сравнить два объекта\n"
+                "• <code>.статус</code> — состояние подключённого аккаунта\n\n"
                 "<i>Текстовые ответы заменяют исходную команду.</i>"
             )
             return True
@@ -373,15 +474,17 @@ class AccountAIManager:
                 await edit("⚠️ Нельзя выполнить это действие для самого себя или бота.")
                 return True
             try:
+                from telethon.tl.functions.contacts import BlockRequest, UnblockRequest
+                peer = await client.get_input_entity(target)
                 if cmd == "блок":
-                    await client.block_user(target)
+                    await client(BlockRequest(id=peer))
                     await edit(f"🚫 Пользователь <code>{target_id}</code> заблокирован.")
                 else:
-                    await client.unblock_user(target)
+                    await client(UnblockRequest(id=peer))
                     await edit(f"✅ Пользователь <code>{target_id}</code> разблокирован.")
             except Exception as exc:
-                print(f"[Account AI {cmd} user={own_id}] {type(exc).__name__}")
-                await edit("⚠️ Telegram не дал выполнить действие. Возможно, пользователь уже в этом статусе.")
+                print(f"[Account AI {cmd} user={own_id}] {type(exc).__name__}: {exc}")
+                await edit(f"⚠️ Telegram не дал выполнить действие: {html.escape(type(exc).__name__)}")
             return True
 
         if cmd == "бинфо":
@@ -437,6 +540,79 @@ class AccountAIManager:
                 await edit("⚠️ Поиск по перепискам не удался: " + html.escape(str(exc)[:200]))
             return True
 
+        if cmd == "кратко":
+            replied = await event.get_reply_message()
+            text = (getattr(replied, "message", None) or "").strip() if replied else ""
+            if not text:
+                await edit("⚠️ Ответь этой командой на длинное текстовое сообщение.")
+                return True
+            await edit("✂️ Сжимаю…")
+            try:
+                out = await ask_llm(self.app, "Ты суммаризатор. Перескажи сообщение кратко на языке оригинала: "
+                                    "суть в 1-4 предложениях или коротких пунктах, без вступлений.", text[:12000])
+                await edit("✂️ <b>Кратко:</b>\n" + html.escape(out))
+            except Exception as exc:
+                await edit("⚠️ Не вышло сжать: " + html.escape(str(exc)[:200]))
+            return True
+
+        if cmd == "контакт":
+            replied = await event.get_reply_message()
+            if replied is None:
+                await edit("⚠️ Ответь этой командой на сообщение собеседника.")
+                return True
+            try:
+                await edit(await self._contact_card(client, replied))
+            except Exception as exc:
+                print(f"[Account AI contact user={own_id}] {type(exc).__name__}: {exc}")
+                await edit("⚠️ Не удалось получить данные: " + html.escape(type(exc).__name__))
+            return True
+
+        if cmd == "запомни":
+            replied = await event.get_reply_message()
+            if replied is None:
+                await edit("⚠️ Ответь этой командой на сообщение, которое надо сохранить.")
+                return True
+            try:
+                await client.forward_messages("me", replied)
+                await edit("💾 Сохранено в Избранное.")
+            except Exception:
+                try:
+                    body = (replied.message or "").strip()
+                    if not body:
+                        raise ValueError("нет текста")
+                    sender = await replied.get_sender()
+                    who = " ".join(filter(None, [getattr(sender, "first_name", None), getattr(sender, "last_name", None)])) \
+                        or getattr(sender, "title", None) or "?"
+                    await client.send_message("me", f"💾 От {who}:\n\n{body}", parse_mode=None)
+                    await edit("💾 Сохранено в Избранное (копией текста).")
+                except Exception as exc:
+                    await edit("⚠️ Не удалось сохранить: " + html.escape(str(exc)[:150] or "сообщение защищено от пересылки"))
+            return True
+
+        if cmd == "сравни":
+            parts = re.split(r"\s+(?:и|vs|против|или|versus)\s+", args, maxsplit=1, flags=re.I)
+            if len(parts) < 2 or not parts[0].strip() or not parts[1].strip():
+                await edit("Формат: <code>.сравни iPhone 15 и Pixel 8</code>")
+                return True
+            a, b = parts[0].strip()[:150], parts[1].strip()[:150]
+            await edit("⚖️ Сравниваю…")
+            try:
+                out = await ask_llm(self.app, "Ты эксперт-аналитик. Сравни два объекта на русском: 4-6 ключевых критериев "
+                                    "(по строке на критерий, формат «критерий: А — … | Б — …»), затем 1-2 предложения вывода, "
+                                    "что и кому лучше подходит. Без воды, обычный текст без markdown.", f"А: {a}\nБ: {b}")
+                await event.edit(f"⚖️ {a} vs {b}\n\n{out}"[:3900], parse_mode=None)
+            except Exception as exc:
+                await edit("⚠️ Не вышло сравнить: " + html.escape(str(exc)[:200]))
+            return True
+
+        if cmd == "статус":
+            try:
+                await edit(await self._status_card(client, own_id))
+            except Exception as exc:
+                print(f"[Account AI status user={own_id}] {type(exc).__name__}: {exc}")
+                await edit("⚠️ Не удалось собрать статус: " + html.escape(type(exc).__name__))
+            return True
+
         if cmd == "флуд":
             await self._flood(event, client, args)
             return True
@@ -451,8 +627,8 @@ class AccountAIManager:
                 return True
             try:
                 ids = []
-                async for msg in client.iter_messages(event.chat_id, limit=150, from_user="me"):
-                    if int(msg.id) == int(event.id):
+                async for msg in client.iter_messages(event.chat_id, limit=300):
+                    if not msg.out or int(msg.id) == int(event.id):
                         continue
                     ids.append(int(msg.id))
                     if len(ids) >= count:
@@ -475,9 +651,12 @@ class AccountAIManager:
                 if not image_bytes:
                     await edit("⚠️ Не удалось сгенерировать картинку: " + html.escape(str(error or "неизвестная ошибка")[:250]))
                     return True
-                await event.edit(file=image_bytes, text="🎨 Готово от Кумара", parse_mode=None)
+                import io
+                buf = io.BytesIO(image_bytes)
+                buf.name = filename or "kumar.png"
+                await event.edit(file=buf, text="🎨 Готово от Кумара", parse_mode=None)
             except Exception as exc:
-                print(f"[Account AI image user={own_id}] {type(exc).__name__}")
+                print(f"[Account AI image user={own_id}] {type(exc).__name__}: {exc}")
                 await edit("⚠️ Не удалось отправить картинку. Попробуй другой запрос.")
             return True
 
@@ -549,6 +728,7 @@ class AccountAIManager:
 
             client.add_event_handler(on_own_command, events.NewMessage(outgoing=True))
             self.clients[user_id] = client
+            self.started_at[user_id] = time.time()
             rec["enabled"] = True
             rec["telegram_user_id"] = own_id
             rec.pop("history_enc", None)  # локальная история больше не нужна: .вспомнить ищет через Telegram

@@ -491,3 +491,60 @@ async def recall(client, query: str, own_id: int, include_groups: bool = False) 
             f"{html.escape(who[:30])}: {html.escape(_snippet(m.raw_text, stems))}"
         )
     return "\n".join(lines)[:3900]
+
+
+# ============================ LLM-помощник (.кратко, .сравни) ============================
+
+async def ask_llm(app, system: str, user: str, max_chars: int = 3500) -> str:
+    """Groq → OpenAI → Gemini. Возвращает текст или бросает RuntimeError со списком причин."""
+    errors = []
+    key = getattr(app, "GROQ_API_KEY", "")
+    if key:
+        for model in await _groq_chat_models(key):
+            try:
+                payload = {"model": model, "temperature": 0.3, "messages": [
+                    {"role": "system", "content": system}, {"role": "user", "content": user}]}
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+                    async with s.post("https://api.groq.com/openai/v1/chat/completions",
+                                      headers={"Authorization": f"Bearer {key}"}, json=payload) as r:
+                        raw = await r.text()
+                        if r.status >= 400:
+                            errors.append(f"Groq {model}: HTTP {r.status}")
+                            continue
+                text = (json.loads(raw).get("choices") or [{}])[0].get("message", {}).get("content") or ""
+                if text.strip():
+                    return text.strip()[:max_chars]
+            except Exception as exc:
+                errors.append(f"Groq {model}: {str(exc)[:60]}")
+    okey = getattr(app, "OPENAI_API_KEY", "")
+    if okey:
+        try:
+            payload = {"model": app.OPENAI_TEXT_MODEL, "instructions": system, "input": user}
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+                async with s.post("https://api.openai.com/v1/responses",
+                                  headers={"Authorization": f"Bearer {okey}"}, json=payload) as r:
+                    raw = await r.text()
+                    if r.status >= 400:
+                        raise RuntimeError(f"HTTP {r.status}")
+            text = ""
+            for item in json.loads(raw).get("output") or []:
+                for part in item.get("content") or []:
+                    if part.get("type") == "output_text":
+                        text += part.get("text", "")
+            if text.strip():
+                return text.strip()[:max_chars]
+        except Exception as exc:
+            errors.append(f"OpenAI: {str(exc)[:60]}")
+    try:
+        models = list(app.ACTIVE_MODELS)[:2] or ["gemini-2.5-flash"]
+        for model in models:
+            try:
+                resp = await asyncio.wait_for(app.ai_client.aio.models.generate_content(
+                    model=model, contents=f"{system}\n\n{user}"), timeout=45)
+                if (resp.text or "").strip():
+                    return resp.text.strip()[:max_chars]
+            except Exception as exc:
+                errors.append(f"Gemini {model}: {str(exc)[:50]}")
+    except Exception as exc:
+        errors.append(f"Gemini: {str(exc)[:50]}")
+    raise RuntimeError("; ".join(errors)[:300] or "нет доступных ИИ")
