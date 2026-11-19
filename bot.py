@@ -522,6 +522,15 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     if user_name:
         e["name"] = user_name
     prepare(e)
+    # Soft integrity: no negative balances / authority (legacy corruption guard)
+    try:
+        if int(e.get("balance", 0)) < 0:
+            e["balance"] = 0
+        if int(e.get("authority", 0)) < 0:
+            e["authority"] = 0
+    except (TypeError, ValueError):
+        e["balance"] = int(e.get("balance") or 0) if str(e.get("balance", "")).lstrip("-").isdigit() else 0
+        e["authority"] = max(0, int(e.get("authority") or 0) if str(e.get("authority", 0)).lstrip("-").isdigit() else 0)
     return e
 
 

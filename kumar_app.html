@@ -70,6 +70,11 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 .premium-frame{box-shadow:0 0 0 2px #A855F7,0 0 18px #A855F766,inset 0 0 12px #A855F722;animation:neonGlow 2s ease-in-out infinite alternate}
 .vip-frame{box-shadow:0 0 0 2px #FFD700,0 0 12px #FFD70055}
 @keyframes neonGlow{from{box-shadow:0 0 0 2px #A855F7,0 0 12px #A855F755}to{box-shadow:0 0 0 2px #C084FC,0 0 22px #C084FC99}}
+.ledger-scroll{max-height:min(55vh,420px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;margin:10px 0;padding-right:4px}
+.ledger-scroll .item{margin-bottom:8px}
+.player-pick-list{max-height:min(50vh,380px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.player-pick-list .item{cursor:pointer}
+.player-pick-list .item:active{background:var(--s2)}
 </style></head><body>
 <div id="app"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs"><div></div></nav><div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
@@ -96,6 +101,21 @@ async function act(path,body){
   hap(r.ok?r.kind:'err');if(r.kind==='jackpot')fx();
   return r;
 }
+
+async function loadAdminPlayers(append=false){
+  if(!(S.me&&(S.me.is_admin||S.me.is_owner)))return;
+  const page=append?(S.adminPlayersPage||0)+1:0;
+  const r=await act('admin_players',{q:S.adminSearch||'',page,limit:20});
+  if(!r.ok){toast(r.msg||'Нет доступа','err');return}
+  S.adminPlayersPage=page;
+  S.adminPlayersHasNext=!!r.has_next;
+  if(append) S.adminPlayers=(S.adminPlayers||[]).concat(r.players||[]);
+  else S.adminPlayers=r.players||[];
+  // de-dupe by id
+  const seen=new Set();
+  S.adminPlayers=S.adminPlayers.filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true});
+}
+
 function setMe(me,draw=true){
   if(S.me&&me.now<S.me.now)return;
   const o=S.me;S.me=me;document.documentElement.style.setProperty('--lime',me.themes?.[me.profile_theme]?.[1]||'#b8f23c');header(o);
@@ -369,12 +389,29 @@ function viewManagement(){
       const ownerExtra = m.is_owner ? `<button class="btn" style="background:#EF4444" data-admin-role="grant_admin">🔴 Выдать ADMIN</button>
         <button class="btn alt" data-admin-role="revoke_admin">⚪ Снять ADMIN</button>
         <button class="btn" style="background:#FF1E56" data-admin-role="grant_owner">👑 Выдать OWNER</button>` : '';
+      const sel = S.adminTarget;
+      const selCard = sel ? `<div class="card" style="border-color:var(--lime)">
+          <div class="row between"><b>🎯 Цель</b><button class="btn alt sm" data-admin-clear-target>✖ Сменить</button></div>
+          <p><b>${esc(sel.name)}</b> · <code>${sel.id}</code></p>
+          <p class="mu">🚬 ${fmt(sel.balance)} · 🔥 ${fmt(sel.authority)} · ${sel.role}/${sel.status}</p>
+        </div>` : '';
+      const pickList = (S.adminPlayers||[]).map(pl=>`<div class="item" data-admin-pick="${pl.id}" style="cursor:pointer">
+          <div class="grow"><b>${esc(pl.name)}</b> <span class="mu">${pl.role!=='user'?pl.role:''} ${pl.status!=='none'?pl.status:''}</span>
+          <div class="mu"><code>${pl.id}</code> · 🚬 ${fmt(pl.balance)} · 🔥 ${fmt(pl.authority)}</div></div>
+        </div>`).join('') || '<p class="mu">Никого не найдено</p>';
       body=`<h2>${m.is_owner?'👑 Панель Owner / Admin':'🛡️ Админ-панель'}</h2>
         <div class="card"><b>God Mode</b> (x10 фарм, 0 кулдаун, бесплатный склад)
           <button class="btn ${m.god_mode?'':'alt'}" data-admin-role="toggle_god">${m.god_mode?'🟢 ВКЛ — выключить':'⚪ ВЫКЛ — включить'}</button>
         </div>
-        <div class="card"><h3>Выдать роль / статус по ID</h3>
-          <input id="admin-uid" type="number" placeholder="User ID">
+        <div class="card"><h3>👥 Выбрать игрока</h3>
+          <input id="admin-search" placeholder="🔎 Ник или ID..." value="${esc(S.adminSearch||'')}" style="margin-bottom:8px">
+          <button class="btn alt sm" data-admin-search>Найти</button>
+          <div class="player-pick-list" style="margin-top:8px">${pickList}</div>
+          ${(S.adminPlayersHasNext)?`<button class="btn alt sm" data-admin-players-more>Загрузить ещё</button>`:''}
+        </div>
+        ${selCard}
+        <div class="card"><h3>Действия с игроком</h3>
+          <input id="admin-uid" type="number" placeholder="User ID (или выбери сверху)" value="${sel?sel.id:''}">
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
             <button class="btn alt" data-admin-role="grant_vip">⭐ VIP</button>
             <button class="btn alt" data-admin-role="grant_premium">💎 PREMIUM</button>
@@ -470,7 +507,31 @@ function viewMore(){
   const m=S.me,p=m.pet,s=S.sub.more;
   if(s==='fun')return viewFun();
   if(s==='privileges')return viewPrivileges();
-  if(s==='history')return `<div class="card"><h2>📜 История баланса</h2><p>Последние 100 записей с момента обновления. 🚬 — напасы, 🔥 — авторитет.</p>${(m.ledger||[]).map(x=>`<div class="item"><div><b>${esc(x.reason)}</b><p>${new Date(x.ts*1000).toLocaleString('ru-RU')} · ${x.money>0?'+':''}${fmt(x.money)} 🚬 / ${x.authority>0?'+':''}${fmt(x.authority)} 🔥</p><small>Баланс после: ${fmt(x.balance)}</small></div></div>`).join('')||'Операций пока нет.'}</div><button class="btn alt" data-more="">← Назад</button>`;
+  if(s==='history'){
+    const all=m.ledger||[];
+    const shown=Math.min(all.length, S.ledgerShown||20);
+    const slice=all.slice(0,shown);
+    const rows=slice.map(x=>{
+      const mc=x.money>0?'var(--grn)':x.money<0?'#f87171':'var(--mu)';
+      const ac=x.authority>0?'var(--grn)':x.authority<0?'#f87171':'var(--mu)';
+      return `<div class="item" style="border-left:3px solid ${x.money>0?'#22c55e':x.money<0?'#ef4444':'var(--bd)'};padding-left:10px">
+        <div class="grow"><b>${esc(x.reason)}</b>
+          <p class="mu" style="margin:4px 0">${new Date(x.ts*1000).toLocaleString('ru-RU')}</p>
+          <div class="row" style="gap:12px;flex-wrap:wrap">
+            <span style="color:${mc};font-weight:700">${x.money>0?'+':''}${fmt(x.money)} 🚬</span>
+            <span style="color:${ac};font-weight:700">${x.authority>0?'+':''}${fmt(x.authority)} 🔥</span>
+            <span class="mu">→ ${fmt(x.balance)}</span>
+          </div>
+        </div>
+      </div>`;
+    }).join('')||'<p class="mu">Операций пока нет.</p>';
+    return `<div class="card"><h2>📜 История баланса</h2>
+      <p class="mu">Показано ${shown} из ${all.length}. 🚬 напасы · 🔥 авторитет</p>
+      <div class="ledger-scroll">${rows}</div>
+      ${shown<all.length?`<button class="btn alt" style="margin-top:10px" data-ledger-more>Загрузить ещё</button>`:''}
+      <button class="btn alt" style="margin-top:8px" data-more="">← Назад</button>
+    </div>`;
+  }
   if(s==='appearance')return `<div class="card"><h2>🎨 Оформление профиля</h2><p>Твои значки: ${(m.earned_badges||[]).join(' ')||'Открываются со званиями'}</p>${Object.entries(m.themes||{}).map(([k,v])=>`<p>${esc(v[0])} · от ${fmt(v[2])} авторитета <button class="btn alt" data-theme="${k}">${m.profile_theme===k?'✅ Выбрано':'Выбрать'}</button></p>`).join('')}</div><button class="btn alt" data-more="">← Назад</button>`;
   if(['pay','duels','business','admin'].includes(s))return viewManagement();
   if(s==='titles')return `<div class="card"><h2>🏆 Титулы</h2>${m.titles.map(([t,n])=>`<div class="item"><div class="grow">${m.authority>=t?'✅':'🔒'} <b>${esc(n)}</b></div><span class="mu">от ${fmt(t)}${t?` · награда ${fmt((m.titles.findIndex(x=>x[0]===t))*500)} 🚬`:""}</span></div>`).join('')}</div><button class="btn alt" data-more="">← Назад</button>`;
@@ -637,7 +698,7 @@ async function warehouseAction(action){
 }
 window.__KUMAR_WAREHOUSE_ACTION=warehouseAction;window.__KUMAR_WAREHOUSE_TOAST=(m)=>toast(m,'err');window.__KUMAR_WAREHOUSE_MOVE=async(x,z)=>{const r=await api('warehouse',{action:'move',x,z});if(r.ok&&r.warehouse){S.warehouse={warehouse:r.warehouse};window.__KUMAR_WAREHOUSE_STATE=r.warehouse}};
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('button,[data-more]');if(!b)return;const d=b.dataset;
+  const b=e.target.closest('button,[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more]');if(!b)return;const d=b.dataset;
   if(d.socialAction)return socialAction(d);
   if(d.socialRefresh)return refreshSocial();
   if(d.socialPanel){S.socialPanel=d.socialPanel;S.socialPage=0;return refreshSocial()}
@@ -663,7 +724,7 @@ document.addEventListener('click',async e=>{
   if(d.contactsRefresh){await need('contacts','contacts',true);return}
   if(d.tab){if(d.tab==='warehouse'){S.warehouse=null;await needWarehouse(true)}if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
-  if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r}hap();return render()}
+  if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;hap();return render()}
   if(d.spin)return spin(d.spin);
   if(d.pol){const r=await act('police',{enc:S.me.police,action:d.pol});if(r.ok){S.policeShown=0;S.z=null;render()}return}
@@ -721,6 +782,15 @@ document.addEventListener('click',async e=>{
   if(d.do==='passive'){const r=await act('passive_income');toast(r.msg||'',r.ok?'win':'err');if(r.ok)render();return}
   if(d.do==='racket'){const r=await act('racketeer');toast(r.msg||'',r.ok?'win':'err');if(r.ok)render();return}
   if(d.claimRain!==undefined){const r=await act('claim_rain');toast(r.msg||'',r.ok?'win':'err');if(r.ok)render();return}
+  if(d.ledgerMore!==undefined){S.ledgerShown=(S.ledgerShown||20)+20;return render()}
+  if(d.adminSearch!==undefined){S.adminSearch=$('#admin-search')?.value||'';S.adminPlayersPage=0;await loadAdminPlayers(false);return render()}
+  if(d.adminPlayersMore!==undefined){await loadAdminPlayers(true);return render()}
+  if(d.adminPick){
+    const pl=(S.adminPlayers||[]).find(x=>String(x.id)===String(d.adminPick));
+    if(pl){S.adminTarget=pl;const inp=$('#admin-uid');if(inp)inp.value=pl.id}
+    return render();
+  }
+  if(d.adminClearTarget!==undefined){S.adminTarget=null;return render()}
 });
 
 async function refreshBalance(){

@@ -1016,6 +1016,48 @@ class KumarWebApi:
         return {"msg": f"🤡 Щипанул игрока {victim_id}: +{take} напасов.", "kind": "win", "balance": econ["balance"]}
 
 
+
+    async def get_admin_players(self, tg, body):
+        """Paginated player directory for admin panel. Query: q, page (0-based), limit."""
+        if not self.B.is_admin(int(tg['id'])):
+            raise ApiError('Только для администраторов.', status=403)
+        body = body or {}
+        q = str(body.get('q') or '').strip().lower()
+        page = max(0, int(body.get('page') or 0))
+        limit = min(50, max(5, int(body.get('limit') or 20)))
+        rows = []
+        for uid, e in self.B.get_global_data().get('economy', {}).items():
+            if not isinstance(e, dict) or not str(uid).isdigit():
+                continue
+            nick = str(e.get('nickname') or e.get('name') or '')
+            if q:
+                if q not in nick.lower() and q not in str(uid):
+                    continue
+            rows.append({
+                'id': int(uid),
+                'name': nick or f'#{uid}',
+                'balance': int(e.get('balance', 0)),
+                'authority': int(e.get('authority', 0)),
+                'status': str(e.get('status') or 'none'),
+                'role': str(e.get('role') or 'user'),
+                'custom_title': str(e.get('custom_title') or '')[:20],
+            })
+        rows.sort(key=lambda r: (-r['authority'], -r['balance'], r['id']))
+        total = len(rows)
+        start = page * limit
+        chunk = rows[start:start + limit]
+        return {
+            'players': chunk,
+            'page': page,
+            'limit': limit,
+            'total': total,
+            'has_next': start + limit < total,
+        }
+
+    async def act_admin_players(self, tg, body):
+        # POST with search body — same as GET logic
+        return await self.get_admin_players(tg, body)
+
 class RateLimiter:
     def __init__(self, limit=30, window=10.0):
         self.limit, self.window, self.hits = limit, window, defaultdict(deque)
@@ -1049,9 +1091,13 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
             await api._save()
         res = await fn(tg, body)
         is_warehouse_move = (not is_get and name == 'warehouse' and body.get('action') == 'move')
-        if not is_warehouse_move:
-            for e in B.get_global_data()['economy'].values():
-                if isinstance(e,dict):sync(e,B.TITLE_THRESHOLDS,B.now_local().timestamp(), 'Игровая операция')
+        if not is_warehouse_move and not is_get:
+            # Sync ONLY the acting player — full-economy walk was O(n) on every click
+            try:
+                econ = B.get_user_economy(int(tg['id']))
+                sync(econ, B.TITLE_THRESHOLDS, B.now_local().timestamp(), name or 'Игровая операция')
+            except Exception:
+                pass
             await api._save()
         if is_get and name=='me':res={'me':api.snapshot(tg)}
         res.setdefault("ok", True)
