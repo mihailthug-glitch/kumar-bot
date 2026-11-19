@@ -55,6 +55,8 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.4-mini").strip()
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare").strip()
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
+GROQ_TEXT_MODEL = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
 
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
@@ -246,6 +248,7 @@ BOT_INFO = None
 ACTIVE_MODELS = []
 ACTIVE_IMAGE_MODELS = []
 MODEL_STATUS = {}
+AI_METRICS = {}  # локальная статистика запросов; не является точным остатком платной квоты
 LAST_WORKING_MODEL = None
 LAST_WORKING_IMAGE_MODEL = None
 LONG_TERM_MEMORY = {}
@@ -1793,7 +1796,7 @@ def _merge_unique_strings(existing: list, incoming: list, max_len: int) -> list:
 
 async def background_learn_and_memorize(chat_id: int):
     model_to_use = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
-    if not model_to_use and not OPENAI_API_KEY:
+    if not model_to_use and not OPENAI_API_KEY and not GROQ_API_KEY:
         return
 
     async with memory_locks[chat_id]:
@@ -1881,6 +1884,11 @@ async def background_learn_and_memorize(chat_id: int):
                     analyzer_prompt,
                     "Ты — модуль анализа памяти Кумара. Верни только валидный JSON без Markdown и пояснений.",
                 ) or ""
+            if not raw and GROQ_API_KEY:
+                raw = await groq_chat_fallback(
+                    analyzer_prompt,
+                    "Ты — модуль анализа памяти Кумара. Верни только валидный JSON без Markdown и пояснений.",
+                ) or ""
             if not raw:
                 return
             if raw.startswith("```"):
@@ -1953,11 +1961,92 @@ async def background_learn_and_memorize(chat_id: int):
             print(f"[Фоновое обучение пропущено]: {e}")
 
 
+def _ai_metric_start(provider: str, model: str):
+    key = f"{provider}:{model}"
+    item = AI_METRICS.setdefault(key, {"calls": 0, "ok": 0, "errors": 0, "last_ms": None, "avg_ms": None, "last_status": "ещё не вызывалась", "remaining_requests": None, "remaining_tokens": None, "limit_requests": None, "limit_tokens": None})
+    item["calls"] += 1
+    return key, time.monotonic()
+
+
+def _ai_metric_finish(key: str, started: float, ok: bool, status: str, headers=None):
+    item = AI_METRICS.setdefault(key, {"calls": 0, "ok": 0, "errors": 0, "last_ms": None, "avg_ms": None, "last_status": ""})
+    elapsed = round((time.monotonic() - started) * 1000)
+    item["last_ms"] = elapsed
+    item["avg_ms"] = round(elapsed if item.get("avg_ms") is None else item["avg_ms"] * 0.75 + elapsed * 0.25)
+    item["last_status"] = status[:180]
+    item["ok" if ok else "errors"] = item.get("ok" if ok else "errors", 0) + 1
+    if headers:
+        for header, field in (("x-ratelimit-remaining-requests", "remaining_requests"), ("x-ratelimit-remaining-tokens", "remaining_tokens"), ("x-ratelimit-limit-requests", "limit_requests"), ("x-ratelimit-limit-tokens", "limit_tokens")):
+            value = headers.get(header)
+            if value is not None:
+                try:
+                    item[field] = int(value)
+                except (TypeError, ValueError):
+                    item[field] = str(value)
+
+
+def _ai_metrics_block(provider: str, model: str) -> str:
+    item = AI_METRICS.get(f"{provider}:{model}", {})
+    if not item:
+        return "запросов пока нет; остаток квоты API не раскрыт"
+    rem = []
+    if item.get("remaining_requests") is not None:
+        rem.append(f"запросов: {item['remaining_requests']}/{item.get('limit_requests', '?')}")
+    if item.get("remaining_tokens") is not None:
+        rem.append(f"токенов: {item['remaining_tokens']}/{item.get('limit_tokens', '?')}")
+    quota = "; ".join(rem) if rem else "остаток квоты: API не сообщает"
+    avg = item.get("avg_ms")
+    load = f"задержка: {item.get('last_ms')} мс (средняя ~{avg} мс)" if avg is not None else "загруженность: пока нет замеров"
+    return f"{quota}; {load}; запросов {item.get('calls', 0)}, успешно {item.get('ok', 0)}, ошибок {item.get('errors', 0)}"
+
+
+async def groq_chat_fallback(prompt: str, system_prompt: str) -> str | None:
+    """Третий резерв: бесплатная текстовая модель Groq через OpenAI-совместимый Chat Completions API."""
+    if not GROQ_API_KEY:
+        MODEL_STATUS["groq_text"] = "GROQ_API_KEY не задан"
+        return None
+    metric_key, started = _ai_metric_start("Groq", GROQ_TEXT_MODEL)
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
+    payload = {"model": GROQ_TEXT_MODEL, "messages": [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": prompt},
+    ], "max_completion_tokens": 1200}
+    try:
+        timeout = aiohttp.ClientTimeout(total=40)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, headers=headers, json=payload) as response:
+                raw = await response.text()
+                if response.status >= 400:
+                    _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
+                    MODEL_STATUS["groq_text"] = f"HTTP {response.status}: {raw[:160]}"
+                    print(f"[Groq fallback] HTTP {response.status}: {raw[:400]}")
+                    return None
+                data = json.loads(raw)
+                _ai_metric_finish(metric_key, started, True, "OK", response.headers)
+        choices = data.get("choices") or []
+        content = (choices[0].get("message") or {}).get("content") if choices else ""
+        result = str(content or "").strip()
+        if result:
+            MODEL_STATUS["groq_text"] = f"OK ✅ ({GROQ_TEXT_MODEL})"
+            return result
+        MODEL_STATUS["groq_text"] = "Пустой ответ"
+    except asyncio.TimeoutError:
+        _ai_metric_finish(metric_key, started, False, "Таймаут")
+        MODEL_STATUS["groq_text"] = "Таймаут"
+    except Exception as exc:
+        _ai_metric_finish(metric_key, started, False, str(exc)[:100])
+        MODEL_STATUS["groq_text"] = str(exc)[:160]
+        print(f"[Groq fallback error]: {exc}")
+    return None
+
+
 async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
     """Резервный текстовый ответ через OpenAI API без дополнительного SDK."""
     if not OPENAI_API_KEY:
         MODEL_STATUS["openai_text"] = "OPENAI_API_KEY не задан"
         return None
+    metric_key, started = _ai_metric_start("OpenAI", OPENAI_TEXT_MODEL)
     url = "https://api.openai.com/v1/chat/completions"
     headers = {"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"}
     payload = {"model": OPENAI_TEXT_MODEL, "messages": [
@@ -1970,10 +2059,12 @@ async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
             async with session.post(url, headers=headers, json=payload) as response:
                 raw = await response.text()
                 if response.status >= 400:
+                    _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
                     MODEL_STATUS["openai_text"] = f"HTTP {response.status}: {raw[:180]}"
                     print(f"[OpenAI text fallback] HTTP {response.status}: {raw[:500]}")
                     return None
                 data = json.loads(raw)
+                _ai_metric_finish(metric_key, started, True, "HTTP OK", response.headers)
         choices = data.get("choices") or []
         content = (choices[0].get("message") or {}).get("content") if choices else ""
         if isinstance(content, list):
@@ -1984,8 +2075,10 @@ async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
             return result
         MODEL_STATUS["openai_text"] = "Пустой ответ"
     except asyncio.TimeoutError:
+        _ai_metric_finish(metric_key, started, False, "Таймаут")
         MODEL_STATUS["openai_text"] = "Таймаут"
     except Exception as exc:
+        _ai_metric_finish(metric_key, started, False, str(exc)[:100])
         MODEL_STATUS["openai_text"] = str(exc)[:180]
         print(f"[OpenAI text fallback error]: {exc}")
     return None
@@ -2041,6 +2134,8 @@ async def generate_kumar_reply(
 
     for model_name in ordered_models:
         for use_no_thinking in (True, False):
+            metric_key = None
+            metric_started = None
             try:
                 config_kwargs = {
                     "system_instruction": sys_prompt, "temperature": 0.95,
@@ -2049,6 +2144,7 @@ async def generate_kumar_reply(
                 }
                 if use_no_thinking:
                     config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
+                metric_key, metric_started = _ai_metric_start("Gemini", model_name)
                 response = await asyncio.wait_for(
                     ai_client.aio.models.generate_content(
                         model=model_name, contents=prompt,
@@ -2059,9 +2155,13 @@ async def generate_kumar_reply(
                 if answer_text and not answer_text.startswith("Ideas:"):
                     LAST_WORKING_MODEL = model_name
                     MODEL_STATUS[model_name] = "OK ✅"
+                    _ai_metric_finish(metric_key, metric_started, True, "OK")
                     return answer_text
                 MODEL_STATUS[model_name] = "Пустой ответ"
+                _ai_metric_finish(metric_key, metric_started, False, "Пустой ответ")
             except Exception as e:
+                if metric_key is not None and metric_started is not None:
+                    _ai_metric_finish(metric_key, metric_started, False, str(e)[:100])
                 err_str = str(e)
                 upper_err = err_str.upper()
                 if "SAFETY" in upper_err or "BLOCKED" in upper_err:
@@ -2081,11 +2181,14 @@ async def generate_kumar_reply(
         answer_text = await openai_chat_fallback(prompt, sys_prompt)
         if answer_text:
             return answer_text
+        answer_text = await groq_chat_fallback(prompt, sys_prompt)
+        if answer_text:
+            return answer_text
     if fallback_text:
         return fallback_text
     if gemini_safety_blocked:
         return "Не, братан, этот запрос заблокирован фильтром безопасности. Попробуй переформулировать."
-    return "Бля, братан, сейчас недоступны и Gemini, и резервный ChatGPT API. Проверь ключи и лимиты в /debug."
+    return "Бля, братан, сейчас недоступны Gemini, OpenAI и Groq. Проверь ключи и лимиты в /debug."
 
 async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
     clean_sit = situation.strip()[:400]
@@ -7066,19 +7169,35 @@ async def cmd_wipe_memory_blocked(message: types.Message):
 async def cmd_debug(message: types.Message):
     key_preview = f"{GEMINI_API_KEY[:6]}...{GEMINI_API_KEY[-4:]}" if len(GEMINI_API_KEY) > 10 else "ПУСТОЙ"
     openai_key_preview = f"{OPENAI_API_KEY[:6]}...{OPENAI_API_KEY[-4:]}" if len(OPENAI_API_KEY) > 10 else "ПУСТОЙ"
+    groq_key_preview = f"{GROQ_API_KEY[:6]}...{GROQ_API_KEY[-4:]}" if len(GROQ_API_KEY) > 10 else "ПУСТОЙ"
     upstash_status = "Подключён ✅" if (UPSTASH_URL and UPSTASH_TOKEN) else "Локальный файл"
-    status_lines = [f"• <code>{html.escape(m)}</code>: {html.escape(st)}" for m, st in MODEL_STATUS.items()]
+
+    provider_lines = [
+        f"🟣 <b>Gemini</b> — ключ: {'есть ✅' if GEMINI_API_KEY else 'нет ❌'}",
+    ]
+    for model in ACTIVE_MODELS:
+        provider_lines.append(f"  • <code>{html.escape(model)}</code>: {html.escape(_ai_metrics_block('Gemini', model))}")
+    provider_lines.append(f"🟢 <b>OpenAI</b> — ключ: {'есть ✅' if OPENAI_API_KEY else 'нет ❌'}; модель <code>{html.escape(OPENAI_TEXT_MODEL)}</code>")
+    provider_lines.append(f"  • {_ai_metrics_block('OpenAI', OPENAI_TEXT_MODEL)}")
+    provider_lines.append(f"  • Генерация изображений: <code>{html.escape(OPENAI_IMAGE_MODEL)}</code> (Gemini → OpenAI; Groq не подключён к /pic)")
+    provider_lines.append(f"🟠 <b>Groq</b> — ключ: {'есть ✅' if GROQ_API_KEY else 'нет ❌'}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
+    provider_lines.append(f"  • {_ai_metrics_block('Groq', GROQ_TEXT_MODEL)}")
+
+    status_lines = [f"• <code>{html.escape(str(m))}</code>: {html.escape(str(st))}" for m, st in MODEL_STATUS.items()]
     statuses_text = "\n".join(status_lines) if status_lines else "Ещё не было запросов"
+    providers_text = "\n".join(provider_lines)
 
     await message.answer(
         f"🔧 <b>Диагностика Кумара:</b>\n\n"
-        f"• <b>Gemini Key:</b> <code>{key_preview}</code>\n"
-        f"• <b>OpenAI Key:</b> <code>{openai_key_preview}</code>\n"
-        f"• <b>OpenAI текст:</b> <code>{html.escape(OPENAI_TEXT_MODEL)}</code>\n"
-        f"• <b>OpenAI картинки:</b> <code>{html.escape(OPENAI_IMAGE_MODEL)}</code>\n"
-        f"• <b>Upstash память:</b> {upstash_status}\n"
-        f"• <b>Рабочая модель сейчас:</b> <code>{html.escape(LAST_WORKING_MODEL or 'поиск...')}</code>\n\n"
-        f"📊 <b>Статус моделей:</b>\n{statuses_text}",
+        f"🔑 <b>Ключи:</b>\n"
+        f"• Gemini: <code>{key_preview}</code>\n"
+        f"• OpenAI: <code>{openai_key_preview}</code>\n"
+        f"• Groq: <code>{groq_key_preview}</code>\n"
+        f"• Upstash память: {upstash_status}\n"
+        f"• Рабочая Gemini-модель: <code>{html.escape(LAST_WORKING_MODEL or 'поиск...')}</code>\n\n"
+        f"📊 <b>Квоты и нагрузка:</b>\n{providers_text}\n\n"
+        f"🧪 <b>Последние статусы:</b>\n{statuses_text}\n\n"
+        f"<i>Важно: задержка — фактическое время ответа Кумару, а не загрузка серверов провайдера. Остаток лимита показывается только если API прислал его в заголовках. Gemini не всегда отдаёт остаток квоты в ответе; Groq передаёт остаток запросов и токенов в HTTP-заголовках.</i>",
         parse_mode="HTML",
     )
 
