@@ -307,14 +307,142 @@ def get_global_data() -> dict:
     return g
 
 
+OWNER_TELEGRAM_ID = 8647510533
+STATUS_RANK = {"none": 0, "vip": 1, "premium": 2}
+ROLE_RANK = {"user": 0, "admin": 1, "owner": 2}
+
+
 def is_admin(user_id: int) -> bool:
-    return user_id in get_global_data()["admins"]
+    """True for admin or owner (role-based, with legacy list fallback)."""
+    e = get_user_economy(user_id)
+    role = str(e.get("role") or "user")
+    if role in ("admin", "owner"):
+        return True
+    return user_id in get_global_data().get("admins", [])
+
+
+def is_owner(user_id: int) -> bool:
+    if int(user_id) == OWNER_TELEGRAM_ID:
+        return True
+    e = get_user_economy(user_id)
+    return str(e.get("role") or "user") == "owner"
 
 
 def grant_admin(user_id: int):
     g = get_global_data()
     if user_id not in g["admins"]:
         g["admins"].append(user_id)
+    e = get_user_economy(user_id)
+    if str(e.get("role") or "user") not in ("admin", "owner"):
+        e["role"] = "admin"
+
+
+def get_effective_status(e: dict) -> str:
+    """Highest of status / role for multipliers. owner/admin >= premium."""
+    role = str(e.get("role") or "user")
+    if role in ("admin", "owner"):
+        return "premium"
+    st = str(e.get("status") or "none")
+    return st if st in STATUS_RANK else "none"
+
+
+def privilege_multipliers(e: dict) -> dict:
+    """Return dict of multipliers / flags based on status + god_mode."""
+    st = get_effective_status(e)
+    role = str(e.get("role") or "user")
+    god = bool(e.get("god_mode")) and role in ("admin", "owner")
+    if god:
+        return {
+            "farm": 10.0,
+            "cooldown": 0.0,
+            "warehouse_cap": 999999,
+            "warehouse_discount": 1.0,
+            "cashback": 0.0,
+            "xp": 2.0,
+            "daily": 3.0,
+            "minigame_win": 0.20,
+            "transfer_fee": 0.0,
+            "mega_chance": 0.20,
+            "passive_hourly": True,
+            "racketeer": True,
+            "chat_cd": 0,
+            "status_label": "god",
+        }
+    if st == "premium":
+        return {
+            "farm": 2.5,
+            "cooldown": 0.5,
+            "warehouse_cap": 2.0,
+            "warehouse_discount": 0.30,
+            "cashback": 0.0,
+            "xp": 2.0,
+            "daily": 3.0,
+            "minigame_win": 0.20,
+            "transfer_fee": 0.0,
+            "mega_chance": 0.20,
+            "passive_hourly": True,
+            "racketeer": True,
+            "chat_cd": 0,
+            "status_label": "premium",
+        }
+    if st == "vip":
+        return {
+            "farm": 1.5,
+            "cooldown": 0.75,
+            "warehouse_cap": 1.4,
+            "warehouse_discount": 0.15,
+            "cashback": 0.10,
+            "xp": 1.5,
+            "daily": 1.5,
+            "minigame_win": 0.10,
+            "transfer_fee": 0.5,
+            "mega_chance": 0.0,
+            "passive_hourly": False,
+            "racketeer": False,
+            "chat_cd": None,
+            "status_label": "vip",
+        }
+    return {
+        "farm": 1.0,
+        "cooldown": 1.0,
+        "warehouse_cap": 1.0,
+        "warehouse_discount": 0.0,
+        "cashback": 0.0,
+        "xp": 1.0,
+        "daily": 1.0,
+        "minigame_win": 0.0,
+        "transfer_fee": 1.0,
+        "mega_chance": 0.0,
+        "passive_hourly": False,
+        "racketeer": False,
+        "chat_cd": None,
+        "status_label": "none",
+    }
+
+
+def format_player_prefix(e: dict) -> str:
+    """Plain-text prefix for bot messages."""
+    role = str(e.get("role") or "user")
+    st = str(e.get("status") or "none")
+    title = str(e.get("custom_title") or "").strip()[:20]
+    debuff = str(e.get("temp_debuff") or "").strip()
+    parts = []
+    if role == "owner":
+        parts.append("[OWNER]")
+    elif role == "admin":
+        parts.append("[ADMIN]")
+    elif st == "premium":
+        parts.append("[PREMIUM]")
+    elif st == "vip":
+        parts.append("[VIP]")
+    name = str(e.get("nickname") or e.get("name") or "").strip() or "Братан"
+    if title and role in ("admin", "owner") or st == "premium":
+        name = f"{name} «{title}»" if title else name
+    prefix = " ".join(parts)
+    out = f"{prefix} {name}".strip() if prefix else name
+    if debuff:
+        out += f" ({debuff})"
+    return out
 
 
 _ECONOMY_READY: set[str] = set()
@@ -338,6 +466,8 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
             "items": [], "kebab_shop": None, "clan_id": None, "quest": None,
             "quest_progress": 0, "last_quest_ts": 0.0, "pet": None, "duels_won": 0,
             "zamuts_done": 0, "reputation": 0, "reputation_updated_ts": 0.0,
+            "status": "none", "role": "user", "custom_title": "", "temp_debuff": "",
+            "god_mode": False,
         }
         _ECONOMY_READY.add(uid)
 
@@ -349,12 +479,26 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
             "kebab_shop": None, "clan_id": None, "quest": None, "quest_progress": 0,
             "last_quest_ts": 0.0, "pet": None, "duels_won": 0, "zamuts_done": 0,
             "reputation": 0, "reputation_updated_ts": 0.0,
+            "status": "none", "role": "user", "custom_title": "", "temp_debuff": "",
+            "god_mode": False,
         }
         for key, value in defaults.items():
             e.setdefault(key, value)
         if not isinstance(e.get("items"), list):
             e["items"] = []
         _ECONOMY_READY.add(uid)
+
+    # Migration / force owner
+    e.setdefault("status", "none")
+    e.setdefault("role", "user")
+    e.setdefault("custom_title", "")
+    e.setdefault("temp_debuff", "")
+    e.setdefault("god_mode", False)
+    if int(user_id) == OWNER_TELEGRAM_ID:
+        e["role"] = "owner"
+        # Keep in admins list for legacy
+        if OWNER_TELEGRAM_ID not in g.get("admins", []):
+            g.setdefault("admins", []).append(OWNER_TELEGRAM_ID)
 
     if user_name:
         e["name"] = user_name
@@ -841,13 +985,21 @@ def accrue_kebab_shops() -> bool:
 
 def get_zamut_win_chance(items: list, econ: dict | None = None) -> int:
     base = 89 if 'flashlight' in items else 85 if 'bulik' in items else 75
-    return min(95, base + (2 if 'sneakers' in items else 0) + ((vehicle(econ) or {}).get('chance', 0) if econ is not None else 0))
+    chance = base + (2 if 'sneakers' in items else 0) + ((vehicle(econ) or {}).get('chance', 0) if econ is not None else 0)
+    if econ is not None:
+        priv = privilege_multipliers(econ)
+        chance = int(chance + priv.get("minigame_win", 0) * 100)
+    return min(95, chance)
 
 
 def get_zamut_wait_seconds(items: list, econ: dict | None = None) -> int:
+    base = (vehicle(econ) or {}).get('wait', 3) if econ is not None else (1 if 'boomer' in items else 2 if 'bmw_e39' in items else 3)
     if econ is not None:
-        return (vehicle(econ) or {}).get('wait', 3)
-    return 1 if 'boomer' in items else 2 if 'bmw_e39' in items else 3
+        cd = privilege_multipliers(econ).get("cooldown", 1.0)
+        if cd <= 0:
+            return 0
+        return max(0, int(base * cd + 0.999))
+    return base
 
 
 def format_items_list(items: list, econ: dict | None = None) -> str:

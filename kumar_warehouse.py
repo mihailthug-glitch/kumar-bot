@@ -160,10 +160,18 @@ class Warehouse:
             combo_bonus = min(6, int(s["streak"]) // 2)
             level_bonus = min(4, max(0, (int(s["level"]) - 1) // 2))
             reward = BASE_REWARD + speed_bonus + combo_bonus + level_bonus
+            try:
+                priv = self.B.privilege_multipliers(economy)
+                reward = int(reward * priv.get("farm", 1.0))
+                if priv.get("status_label") == "god":
+                    reward = max(reward, 200)
+                xp_gain = int(12 * priv.get("xp", 1.0))
+            except Exception:
+                xp_gain = 12
             economy["balance"] = int(economy.get("balance", 0)) + reward
             s["daily_earned"] = int(s.get("daily_earned", 0)) + reward
             s["orders_done"] = int(s["orders_done"]) + 1
-            s["xp"] = int(s["xp"]) + 12
+            s["xp"] = int(s["xp"]) + xp_gain
             while int(s["xp"]) >= int(s["level"]) * 100:
                 s["xp"] = int(s["xp"]) - int(s["level"]) * 100
                 s["level"] = int(s["level"]) + 1
@@ -174,7 +182,7 @@ class Warehouse:
             s["order_id"] = uuid.uuid4().hex[:12]
             s["order_ts"] = now
             s["picked_ts"] = 0
-            msg = f"✅ +{reward} напасов · +12 XP · серия x{s['streak']}"
+            msg = f"✅ +{reward} напасов · +{xp_gain} XP · серия x{s['streak']}"
             return {"msg": msg, "kind": "win", "reward": reward, "streak": int(s["streak"])}
 
         raise WarehouseError("Неизвестное действие склада.")

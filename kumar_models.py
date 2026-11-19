@@ -17,6 +17,12 @@ class EconomyRecord(TypedDict, total=False):
     items: list[str]
     clan_id: str | None
     pet: dict | None
+    # Privilege system (defaults applied in get_user_economy for migration)
+    status: str          # 'none' | 'vip' | 'premium'
+    role: str            # 'user' | 'admin' | 'owner'
+    custom_title: str    # up to 20 chars, available for premium+
+    temp_debuff: str     # temporary fun title set by admins/owner
+    god_mode: bool       # admin/owner x10 farm toggle
 
 
 class MissionRecord(TypedDict, total=False):

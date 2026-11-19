@@ -68,7 +68,9 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int = 86400, now
 
 
 class ApiError(Exception):
-    pass
+    def __init__(self, msg, status=400):
+        super().__init__(msg)
+        self.status = status
 
 
 def _int(v, lo=None, hi=None) -> int:
@@ -146,7 +148,10 @@ class KumarWebApi:
         chance = min(95, B.get_zamut_win_chance(items, econ) + B._pet_bonus(pet))
         return {
             "garage": garage(econ), "active_car": (vehicle(econ) or {}).get("id", "walk"), "maloy_active": maloy_active(econ, now),
-            "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "nickname": str(econ.get("nickname") or ""),
+            "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "is_owner": B.is_owner(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "nickname": str(econ.get("nickname") or ""),
+            "status": str(econ.get("status") or "none"), "role": str(econ.get("role") or "user"),
+            "custom_title": str(econ.get("custom_title") or "")[:20], "temp_debuff": str(econ.get("temp_debuff") or ""),
+            "god_mode": bool(econ.get("god_mode")),
             "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
             "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
             "title": B.get_title(auth), "title_next": nxt[1] if nxt else None,
@@ -162,6 +167,7 @@ class KumarWebApi:
             "shop": [{"id": k, "price": v[0], "emoji": v[1], "title": v[2], "desc": v[3], "owned": k in items}
                      for k, v in SHOP_ITEMS.items()],
             "has_kebab_shop": B.has_kebab_shop(econ), "kebab_shop_price": KEBAB_SHOP_PRICE,
+            "priv": B.privilege_multipliers(econ),
         }
 
     async def get_warehouse(self, tg, _):
@@ -441,6 +447,8 @@ class KumarWebApi:
             raise ApiError(f"Следующий подгон через {left // 3600} ч {left % 3600 // 60} мин.")
         cur = max(0, int(econ["balance"]))
         reward = daily_reward(cur, random.uniform(0.04, 0.10))
+        mult = B.privilege_multipliers(econ).get("daily", 1.0)
+        reward = int(reward * mult)
         econ["balance"], econ["last_free_ts"] = cur + reward, now
         await self._save()
         return {"msg": f"🎁 +{reward} напасов", "kind": "win"}
@@ -540,7 +548,13 @@ class KumarWebApi:
             if random.random() < (100 - chance) / 100.0:
                 await self._save()
                 return {"outcome": "fail", "msg": "❌ Ненаход. 60 напасов улетели в трубу.", "kind": "err"}
-            profit = zamut_profit(random.randint(*ZAMUT_REWARD), econ)
+            base_profit = zamut_profit(random.randint(*ZAMUT_REWARD), econ)
+            priv = B.privilege_multipliers(econ)
+            profit = int(base_profit * priv.get("farm", 1.0))
+            mega = False
+            if priv.get("mega_chance", 0) and random.random() < priv["mega_chance"]:
+                profit *= 3
+                mega = True
             econ["balance"] += profit
             econ["authority"] += zamut_authority(items, econ)
             econ["zamuts_done"] = int(econ.get("zamuts_done", 0)) + 1
@@ -680,6 +694,160 @@ class KumarWebApi:
         await self._save()
         return {"msg": "✅ Ты в деле! Результат придёт в личку бота.", "kind": "ok"}
 
+    # ---------- Privileges / Roles ----------
+    async def act_buy_status(self, tg, b):
+        B, econ = self.B, self._econ(tg)
+        target = str(b.get("status") or "").lower()
+        cur = str(econ.get("status") or "none")
+        role = str(econ.get("role") or "user")
+        if role in ("admin", "owner") or cur == "premium":
+            return {"msg": "У тебя уже максимальный статус.", "kind": "ok", "status": cur, "role": role}
+        if target == "vip":
+            if cur == "vip":
+                return {"msg": "VIP уже активен.", "kind": "ok", "status": cur}
+            price = 200_000
+            if econ["balance"] < price:
+                raise ApiError(f"Нужно {price} напасов.")
+            econ["balance"] -= price
+            econ["status"] = "vip"
+            await self._save()
+            return {"msg": "👑 VIP активирован! x1.5 фарм, -25% кулдауны, +40% склад.", "kind": "win", "status": "vip", "balance": econ["balance"]}
+        if target == "premium":
+            if cur == "none":
+                price = 1_000_000
+            elif cur == "vip":
+                price = 800_000
+            else:
+                return {"msg": "PREMIUM уже активен.", "kind": "ok", "status": cur}
+            if econ["balance"] < price:
+                raise ApiError(f"Нужно {price} напасов.")
+            econ["balance"] -= price
+            econ["status"] = "premium"
+            await self._save()
+            return {"msg": "💎 PREMIUM активирован! x2.5 фарм, -50% кулдауны, x2 склад.", "kind": "win", "status": "premium", "balance": econ["balance"]}
+        raise ApiError("Неизвестный статус. Используй vip или premium.")
+
+    async def act_set_title(self, tg, b):
+        econ = self._econ(tg)
+        role = str(econ.get("role") or "user")
+        st = str(econ.get("status") or "none")
+        if role not in ("admin", "owner") and st != "premium":
+            raise ApiError("Кастомный титул доступен только PREMIUM и выше.")
+        title = re.sub(r"[\x00-\x1f\x7f]", "", str(b.get("title", ""))).strip()[:20]
+        econ["custom_title"] = title
+        await self._save()
+        return {"msg": "Титул сохранён." if title else "Титул сброшен.", "kind": "ok", "custom_title": title}
+
+    async def act_admin_set_role(self, tg, b):
+        B = self.B
+        caller_id = int(tg["id"])
+        if not B.is_admin(caller_id):
+            raise ApiError("Только для администраторов.", status=403)
+        target_id = int(b.get("user_id") or 0)
+        if not target_id:
+            raise ApiError("Укажи user_id.")
+        action = str(b.get("action") or "").lower()
+        te = B.get_user_economy(target_id)
+        caller_role = str(B.get_user_economy(caller_id).get("role") or "user")
+        is_owner_caller = B.is_owner(caller_id)
+
+        if action in ("grant_admin", "revoke_admin", "grant_owner"):
+            if not is_owner_caller:
+                raise ApiError("Только OWNER может выдавать/снимать ADMIN и OWNER.", status=403)
+            if target_id == B.OWNER_TELEGRAM_ID and action in ("revoke_admin", "grant_admin"):
+                # Cannot demote the true owner
+                if action == "revoke_admin":
+                    raise ApiError("Нельзя снять OWNER с главного аккаунта.", status=403)
+            if action == "grant_admin":
+                te["role"] = "admin"
+                B.grant_admin(target_id)
+                await self._save()
+                return {"msg": f"ADMIN выдан {target_id}.", "kind": "win"}
+            if action == "revoke_admin":
+                if te.get("role") == "owner" and target_id == B.OWNER_TELEGRAM_ID:
+                    raise ApiError("Нельзя снять OWNER.", status=403)
+                te["role"] = "user"
+                g = B.get_global_data()
+                if target_id in g.get("admins", []):
+                    g["admins"] = [x for x in g["admins"] if x != target_id]
+                await self._save()
+                return {"msg": f"ADMIN снят с {target_id}.", "kind": "ok"}
+            if action == "grant_owner":
+                te["role"] = "owner"
+                B.grant_admin(target_id)
+                await self._save()
+                return {"msg": f"OWNER выдан {target_id}.", "kind": "win"}
+
+        if action in ("grant_vip", "grant_premium", "revoke_status"):
+            if action == "grant_vip":
+                te["status"] = "vip"
+            elif action == "grant_premium":
+                te["status"] = "premium"
+            else:
+                te["status"] = "none"
+            await self._save()
+            return {"msg": f"Статус обновлён для {target_id}: {te['status']}.", "kind": "ok"}
+
+        if action == "set_debuff":
+            text = re.sub(r"[\x00-\x1f\x7f]", "", str(b.get("text", ""))).strip()[:40]
+            te["temp_debuff"] = text
+            await self._save()
+            return {"msg": "Титул-прикол обновлён.", "kind": "ok"}
+
+        if action == "add_balance":
+            amount = int(b.get("amount") or 0)
+            if abs(amount) > 10_000_000:
+                raise ApiError("Слишком большая сумма.")
+            te["balance"] = int(te.get("balance", 0)) + amount
+            await self._save()
+            return {"msg": f"Баланс {target_id}: {te['balance']}.", "kind": "ok", "balance": te["balance"]}
+
+        if action == "toggle_god":
+            if not is_owner_caller and caller_role != "admin":
+                raise ApiError("Нет доступа.")
+            # Only for self or owner can toggle for others? Task: toggle for self mainly
+            me = B.get_user_economy(caller_id)
+            me["god_mode"] = not bool(me.get("god_mode"))
+            await self._save()
+            return {"msg": f"God Mode {'ВКЛ' if me['god_mode'] else 'ВЫКЛ'}.", "kind": "ok", "god_mode": me["god_mode"]}
+
+        raise ApiError("Неизвестное действие.")
+
+    async def act_admin_announce(self, tg, b):
+        if not self.B.is_admin(int(tg["id"])):
+            raise ApiError("Только для админов.", status=403)
+        text = str(b.get("text") or "").strip()[:500]
+        if not text:
+            raise ApiError("Пустой анонс.")
+        g = self.B.get_global_data()
+        g["global_announce"] = {"text": text, "ts": time.time(), "by": int(tg["id"])}
+        await self._save()
+        return {"msg": "Анонс отправлен.", "kind": "ok"}
+
+    async def act_admin_gold_rain(self, tg, b):
+        if not self.B.is_admin(int(tg["id"])):
+            raise ApiError("Только для админов.", status=403)
+        amount = max(100, min(100_000, int(b.get("amount") or 1000)))
+        g = self.B.get_global_data()
+        g["gold_rain"] = {"amount": amount, "ts": time.time(), "claimed": {}, "by": int(tg["id"])}
+        await self._save()
+        return {"msg": f"Золотой дождь: {amount} напасов. Игроки могут забрать.", "kind": "win"}
+
+    async def act_claim_rain(self, tg, _):
+        g = self.B.get_global_data()
+        rain = g.get("gold_rain")
+        if not rain or time.time() - float(rain.get("ts", 0)) > 3600:
+            raise ApiError("Дождь уже закончился.")
+        uid = str(tg["id"])
+        if uid in rain.get("claimed", {}):
+            raise ApiError("Ты уже забрал.")
+        amount = int(rain.get("amount", 0))
+        econ = self._econ(tg)
+        econ["balance"] = int(econ.get("balance", 0)) + amount
+        rain.setdefault("claimed", {})[uid] = time.time()
+        await self._save()
+        return {"msg": f"Забрал {amount} напасов из золотого дождя!", "kind": "win", "balance": econ["balance"]}
+
 
 class RateLimiter:
     def __init__(self, limit=30, window=10.0):
@@ -722,6 +890,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
         res.setdefault("ok", True)
     except ApiError as e:
         res = {"ok": False, "msg": str(e)}
+        return getattr(e, "status", 400), res
     except Exception as e:  # не роняем бота из-за мини-аппа
         print(f"[webapp] {name}: {e!r}")
         res = {"ok": False, "msg": "Ошибка сервера, попробуй ещё раз."}
