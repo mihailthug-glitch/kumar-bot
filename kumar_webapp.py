@@ -93,7 +93,7 @@ class KumarWebApi:
 
     async def _save(self):
         caller=inspect.currentframe().f_back.f_code.co_name
-        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара'}.get(caller,'Игровая операция')
+        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара','act_lg':'LG подметание'}.get(caller,'Игровая операция')
         await self.B.save_memory_to_storage(reason=reason)
 
     def _badges(self, econ):
@@ -444,6 +444,30 @@ class KumarWebApi:
         econ["balance"], econ["last_free_ts"] = cur + reward, now
         await self._save()
         return {"msg": f"🎁 +{reward} напасов", "kind": "win"}
+
+    async def act_lg(self, tg, body):
+        """Мини-игра LG: подметание меток на заводе. +200 напасов, кулдаун 4.5 сек."""
+        B, econ = self.B, self._econ(tg)
+        now = B.now_local().timestamp()
+        action = str(body.get("action") or "")
+        if action != "sweep":
+            raise ApiError("Неизвестное действие LG.")
+        last = float(econ.get("lg_last_ts", 0) or 0)
+        if now - last < 4.5:
+            raise ApiError("Подожди немного перед следующей меткой.")
+        # дневной мягкий лимит, чтобы не фармили бесконечно
+        day_key = B.now_local().date().isoformat()
+        if econ.get("lg_day") != day_key:
+            econ["lg_day"] = day_key
+            econ["lg_daily"] = 0
+        if int(econ.get("lg_daily", 0)) >= 120:
+            raise ApiError("На сегодня лимит подметания исчерпан (120 меток). Приходи завтра.")
+        reward = 200
+        econ["balance"] = max(0, int(econ.get("balance", 0))) + reward
+        econ["lg_last_ts"] = now
+        econ["lg_daily"] = int(econ.get("lg_daily", 0)) + 1
+        await self._save()
+        return {"msg": f"🧹 +{reward} напасов за подметание", "kind": "win"}
 
     async def act_buy(self, tg, b):
         B, econ, item = self.B, self._econ(tg), str(b.get("item", ""))
