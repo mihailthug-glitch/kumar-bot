@@ -420,8 +420,11 @@ def privilege_multipliers(e: dict) -> dict:
     }
 
 
+_PREFIX_RE = re.compile(r"^\s*\[(?:OWNER|ADMIN|PREMIUM|VIP)\]\s*", re.I)
+
+
 def format_player_prefix(e: dict) -> str:
-    """Plain-text prefix for bot messages."""
+    """Plain-text prefix for bot messages (exactly one prefix)."""
     role = str(e.get("role") or "user")
     st = str(e.get("status") or "none")
     title = str(e.get("custom_title") or "").strip()[:20]
@@ -435,14 +438,30 @@ def format_player_prefix(e: dict) -> str:
         parts.append("[PREMIUM]")
     elif st == "vip":
         parts.append("[VIP]")
-    name = str(e.get("nickname") or e.get("name") or "").strip() or "Братан"
-    if title and role in ("admin", "owner") or st == "premium":
-        name = f"{name} «{title}»" if title else name
+    # Strip any existing bracket prefix so we never double-tag
+    name = _PREFIX_RE.sub("", str(e.get("nickname") or e.get("name") or "").strip()) or "Братан"
+    if title and (role in ("admin", "owner") or st == "premium"):
+        name = f"{name} «{title}»"
     prefix = " ".join(parts)
     out = f"{prefix} {name}".strip() if prefix else name
     if debuff:
         out += f" ({debuff})"
     return out
+
+
+async def notify_user(user_id: int, text: str, parse_mode: str = "HTML") -> bool:
+    """Best-effort private message to a player. Never raises."""
+    try:
+        uid = int(user_id)
+        if uid <= 0:
+            return False
+        await asyncio.wait_for(
+            bot.send_message(chat_id=uid, text=text, parse_mode=parse_mode),
+            timeout=3,
+        )
+        return True
+    except Exception:
+        return False
 
 
 _ECONOMY_READY: set[str] = set()
@@ -514,16 +533,19 @@ def get_player_name(user: types.User) -> str:
     return user.first_name or "Братан"
 
 
-def resolve_user_display_name(uid_str: str, with_prefix: bool = True) -> str:
+def resolve_user_display_name(uid_str: str, with_prefix: bool = False) -> str:
+    """Clean display name by default. Pass with_prefix=True for bot chat tops/profiles."""
     g = get_global_data()
     econ = g.get("economy", {}).get(str(uid_str))
     if isinstance(econ, dict):
         if with_prefix:
             return format_player_prefix(econ)
-        if econ.get("nickname"):
-            return str(econ["nickname"])
-        if econ.get("name"):
-            return str(econ["name"])
+        nick = str(econ.get("nickname") or "").strip()
+        if nick:
+            return _PREFIX_RE.sub("", nick).strip() or nick
+        name = str(econ.get("name") or "").strip()
+        if name:
+            return _PREFIX_RE.sub("", name).strip() or name
     for cid, mem in LONG_TERM_MEMORY.items():
         if cid == "_global" or not isinstance(mem, dict):
             continue
@@ -2805,7 +2827,7 @@ def _console_resolve_uid(token: str, chat_id: int = 0) -> tuple[int | None, str]
 
 def _console_player_card(uid: int) -> str:
     econ = get_user_economy(uid)
-    name = html.escape(resolve_user_display_name(str(uid)))
+    name = html.escape(resolve_user_display_name(str(uid), with_prefix=True))
     nick = html.escape(str(econ.get("nickname") or "—"))
     bal = int(econ.get("balance", 0))
     auth = int(econ.get("authority", 0))
@@ -2907,7 +2929,7 @@ async def run_admin_console(admin_user: types.User, raw_cmd: str, chat_id: int) 
                 nick = str(econ.get("nickname", "")).lower()
                 name = str(econ.get("name", "")).lower()
                 if ql == uid_str or ql in nick or ql in name or (len(ql) >= 3 and (ql in nick or ql in name)):
-                    hits.append((int(uid_str), resolve_user_display_name(uid_str), int(econ.get("balance", 0)), int(econ.get("authority", 0))))
+                    hits.append((int(uid_str), resolve_user_display_name(uid_str, with_prefix=True), int(econ.get("balance", 0)), int(econ.get("authority", 0))))
             if not hits:
                 return f"🔍 По запросу «{html.escape(q)}» никого не нашёл."
             hits = hits[:15]
@@ -3118,7 +3140,7 @@ async def run_admin_console(admin_user: types.User, raw_cmd: str, chat_id: int) 
                 if not uid_str.isdigit() or not isinstance(econ, dict):
                     continue
                 val = int(econ.get("balance" if use_bal else "authority", 0))
-                rows.append((val, resolve_user_display_name(uid_str), uid_str))
+                rows.append((val, resolve_user_display_name(uid_str, with_prefix=True), uid_str))
             rows.sort(reverse=True)
             title = "балансу" if use_bal else "авторитету"
             lines = [f"🏆 <b>Топ-10 по {title}:</b>"]
@@ -3311,7 +3333,7 @@ def render_rate_view(caller_id: int) -> tuple[str, InlineKeyboardMarkup]:
         bal = int(data.get("balance", 50))
         kebs = int(data.get("kebabs", 0))
         items = data.get("items", []) if isinstance(data.get("items"), list) else []
-        disp_name = resolve_user_display_name(uid_str)
+        disp_name = resolve_user_display_name(uid_str, with_prefix=True)
         entries.append((auth, bal, kebs, uid_str, disp_name, items, data))
 
     entries.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)

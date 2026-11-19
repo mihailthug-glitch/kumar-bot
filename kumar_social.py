@@ -80,7 +80,7 @@ class Kumreddit:
             if isinstance(e, dict):
                 role = str(e.get('role') or 'user')
                 st = str(e.get('status') or 'none')
-                return {'id': key, 'name': self.B.resolve_user_display_name(key[2:])[:40], 'avatar': '👤',
+                return {'id': key, 'name': self.B.resolve_user_display_name(key[2:], with_prefix=False)[:40], 'avatar': '👤',
                         'bio': e.get('social_bio', 'Игрок района'), 'avatar_photo': e.get('social_avatar'), 'virtual': False, 'title': self.B.get_title(e.get('authority', 0)),
                         'authority': e.get('authority', 0), 'brigade': (self.B.get_clan(e.get('clan_id')) or {}).get('name', 'Без бригады'),
                         'status': self.status(key), 'black_mark': self.black_mark(key),

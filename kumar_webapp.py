@@ -291,12 +291,38 @@ class KumarWebApi:
         return result
 
     async def act_gameplay(self, tg, body):
+        uid = int(tg['id'])
+        action = str(body.get('action', ''))
         try:
-            msg = Gameplay(self.B).act(int(tg['id']), str(body.get('action', '')), body)
+            msg = Gameplay(self.B).act(uid, action, body)
         except RuleError as exc:
             raise ApiError(str(exc)) from exc
         await self._save()
-        return {'msg': msg, 'kind': 'ok', 'gameplay': Gameplay(self.B).view(int(tg['id']))}
+        try:
+            target = int(body.get('target') or 0)
+            aname = self.B.get_player_name(self._user(tg))
+            if target and target != uid:
+                if action == 'rob':
+                    if 'Добыча' in msg or '💰' in msg:
+                        await self.B.notify_user(target, f'🚨 Тебя ограбил <b>{_html.escape(aname)}</b>!\n{msg}')
+                    elif 'поймали' in msg.lower() or 'компенсации' in msg:
+                        await self.B.notify_user(target, f'🛡️ Попытка ограбления от <b>{_html.escape(aname)}</b> провалилась. Компенсация у тебя.')
+                elif action == 'job':
+                    await self.B.notify_user(target, f'📦 <b>{_html.escape(aname)}</b> зовёт тебя на совместное задание.\nОткрой мини-апп → Ещё → Игроки (10 мин).')
+                elif action == 'job_accept':
+                    await self.B.notify_user(target, f'📦 <b>{_html.escape(aname)}</b> принял задание.\n{msg}')
+                elif action == 'alliance':
+                    await self.B.notify_user(target, f'🤝 <b>{_html.escape(aname)}</b> предлагает союз на 24 часа.\nОткрой мини-апп → Ещё → Игроки.')
+                elif action == 'alliance_accept':
+                    await self.B.notify_user(target, f'🤝 <b>{_html.escape(aname)}</b> принял союз на 24 часа.')
+                elif action == 'bounty':
+                    amount = body.get('amount', '?')
+                    await self.B.notify_user(target, f'🎯 На тебя объявлена награда <b>{amount}</b> напасов (от {_html.escape(aname)}).')
+                elif action == 'pet_contest':
+                    await self.B.notify_user(target, f'🐾 Соревнование питомцев с <b>{_html.escape(aname)}</b>.\n{msg}')
+        except Exception:
+            pass
+        return {'msg': msg, 'kind': 'ok', 'gameplay': Gameplay(self.B).view(uid)}
 
     async def get_fun(self,tg,_):
         result=DistrictFun(self.B).view(int(tg['id']))
@@ -339,6 +365,11 @@ class KumarWebApi:
         other['balance'] += amount
         await self._save()
         fee_note = f' (комиссия {fee})' if fee else ' (без комиссии 💎)'
+        try:
+            from_name = self.B.get_player_name(self._user(tg))
+            await self.B.notify_user(target, f'💸 <b>{_html.escape(from_name)}</b> перевёл тебе <b>{amount}</b> напасов.')
+        except Exception:
+            pass
         return {'msg': f'Переведено {amount} игроку {target}{fee_note}.'}
 
     async def get_duels(self, tg, _):
@@ -808,6 +839,8 @@ class KumarWebApi:
                 te["role"] = "admin"
                 B.grant_admin(target_id)
                 await self._save()
+                try: await B.notify_user(target_id, "🛡️ Тебе выдана роль <b>ADMIN</b>.")
+                except Exception: pass
                 return {"msg": f"ADMIN выдан {target_id}.", "kind": "win"}
             if action == "revoke_admin":
                 if te.get("role") == "owner" and target_id == B.OWNER_TELEGRAM_ID:
@@ -817,27 +850,45 @@ class KumarWebApi:
                 if target_id in g.get("admins", []):
                     g["admins"] = [x for x in g["admins"] if x != target_id]
                 await self._save()
+                try: await B.notify_user(target_id, "Роль ADMIN снята.")
+                except Exception: pass
                 return {"msg": f"ADMIN снят с {target_id}.", "kind": "ok"}
             if action == "grant_owner":
                 te["role"] = "owner"
                 B.grant_admin(target_id)
                 await self._save()
+                try: await B.notify_user(target_id, "👑 Тебе выдана роль <b>OWNER</b>.")
+                except Exception: pass
                 return {"msg": f"OWNER выдан {target_id}.", "kind": "win"}
 
         if action in ("grant_vip", "grant_premium", "revoke_status"):
             if action == "grant_vip":
                 te["status"] = "vip"
+                note = "⭐ Тебе выдан статус <b>VIP</b>!"
             elif action == "grant_premium":
                 te["status"] = "premium"
+                note = "💎 Тебе выдан статус <b>PREMIUM</b>!"
             else:
                 te["status"] = "none"
+                note = "Статус привилегий снят."
             await self._save()
+            try:
+                await self.B.notify_user(target_id, note)
+            except Exception:
+                pass
             return {"msg": f"Статус обновлён для {target_id}: {te['status']}.", "kind": "ok"}
 
         if action == "set_debuff":
             text = re.sub(r"[\x00-\x1f\x7f]", "", str(b.get("text", ""))).strip()[:40]
             te["temp_debuff"] = text
             await self._save()
+            try:
+                if text:
+                    await B.notify_user(target_id, f"🤡 Админ повесил на тебя титул: <b>{_html.escape(text)}</b>")
+                else:
+                    await B.notify_user(target_id, "Титул-прикол снят.")
+            except Exception:
+                pass
             return {"msg": "Титул-прикол обновлён.", "kind": "ok"}
 
         if action == "add_balance":
@@ -846,6 +897,11 @@ class KumarWebApi:
                 raise ApiError("Слишком большая сумма.")
             te["balance"] = int(te.get("balance", 0)) + amount
             await self._save()
+            try:
+                sign = '+' if amount >= 0 else ''
+                await self.B.notify_user(target_id, f'💰 Админ изменил твой баланс: <b>{sign}{amount}</b> напасов.\nСейчас: <b>{te["balance"]}</b> 🚬')
+            except Exception:
+                pass
             return {"msg": f"Баланс {target_id}: {te['balance']}.", "kind": "ok", "balance": te["balance"]}
 
         if action == "toggle_god":
@@ -945,15 +1001,18 @@ class KumarWebApi:
         victim["balance"] = int(victim["balance"]) - take
         econ["balance"] = int(econ.get("balance", 0)) + take
         econ["racket_ts"] = now
-        # log to global news
+        aname = B.get_player_name(self._user(tg))
         try:
             from kumar_fun import news
             vname = B.resolve_user_display_name(str(victim_id))
-            aname = B.get_player_name(self._user(tg))
             news(B, f"🤡 {aname} щипанул {vname} на {take} напасов.")
         except Exception:
             pass
         await self._save()
+        try:
+            await B.notify_user(victim_id, f"🤡 <b>{_html.escape(aname)}</b> щипанул тебя на <b>{take}</b> напасов.")
+        except Exception:
+            pass
         return {"msg": f"🤡 Щипанул игрока {victim_id}: +{take} напасов.", "kind": "win", "balance": econ["balance"]}
 
 

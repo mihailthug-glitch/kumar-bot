@@ -247,7 +247,7 @@ function viewSocial(){
  if(tab==='following')body=`<div class="card"><h3>Подписки</h3>${socialAccounts(p.following_accounts)}</div>${own?`<div class="card"><h3>Рекомендованные аккаунты</h3>${socialAccounts(d.recommendations)}</div>`:''}`;
  if(tab==='followers')body=`<div class="card"><h3>Подписчики</h3>${socialAccounts(p.followers)}</div>`;
  const edit=own&&S.socialEditing?`<div class="social-edit"><h3>Редактировать профиль</h3><label>Фото аватарки<input id="profile-avatar" type="file" accept="image/jpeg,image/png"></label>${p.avatar_photo?'<label><input id="profile-remove-avatar" type="checkbox" style="width:auto"> Удалить фото</label>':''}<label>Описание<textarea id="profile-bio" class="social-input" maxlength="300" rows="3" placeholder="Расскажи о себе">${esc(p.bio==='Игрок района'?'':p.bio)}</textarea></label><label>Статус на 24 часа<select id="profile-status"><option value="">Оставить текущий</option>${d.statuses.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label><button class="btn" data-social-action="edit_profile">Сохранить</button><button class="btn alt" data-social-edit="cancel">Отмена</button></div>`:'';
- return `<div class="card"><div class="social-profile-head"><div class="social-profile-avatar">${socialAvatar(p)}${own?'<button class="btn alt sm" data-social-edit="open">Редактировать</button>':''}</div><div class="grow"><div class="social-profile-name"><h2>${renderPlayerName({name:p.name,role:p.role,status:p.priv_status||p.status,custom_title:p.custom_title,temp_debuff:p.temp_debuff})} ${p.black_mark?'⚫':''} ${p.meme_flair?'🏆':''}</h2>${!p.virtual?`<span class="social-status">● ${esc(p.status)}</span>`:''}</div><p class="mu">${p.virtual?'Вымышленный житель':'Игрок'} · ${esc(p.title)}${p.role==='owner'?' · 👑 OWNER':p.role==='admin'?' · 🛡️ ADMIN':p.priv_status==='premium'?' · 💎 PREMIUM':p.priv_status==='vip'?' · 👑 VIP':''}</p><p class="social-text">${esc(p.bio)}</p>${!p.virtual?`<p>🔥 ${fmt(p.authority)} · ${esc(p.brigade)}</p><p class="mu">ID: ${esc(p.id.slice(2))}</p>`:''}</div></div><div class="row" style="justify-content:flex-end;margin-top:8px">${reload}</div>${edit}${own?'<button class="btn alt" data-social-compose="1">✍️ Создать пост</button>':`<button class="btn" data-social-action="follow" data-target="${esc(p.id)}" data-enabled="${!p.following}">${p.following?'Отписаться':'Подписаться'}</button><button class="btn alt sm" data-social-report="user">Пожаловаться</button>`}${(S.me.is_admin||S.me.is_owner)&&!p.virtual&&!own?`<div class="card" style="margin-top:10px;border-color:#EF444455"><h3>🛡️ Быстрые действия модератора</h3>
+ return `<div class="card"><div class="social-profile-head"><div class="social-profile-avatar">${socialAvatar(p)}${own?'<button class="btn alt sm" data-social-edit="open">Редактировать</button>':''}</div><div class="grow"><div class="social-profile-name"><h2>${renderPlayerName({name:p.name,role:p.role,status:p.priv_status||p.status,custom_title:p.custom_title,temp_debuff:p.temp_debuff})} ${p.black_mark?'⚫':''} ${p.meme_flair?'🏆':''}</h2>${!p.virtual?`<span class="social-status">● ${esc(p.status)}</span>`:''}</div><p class="mu">${p.virtual?'Вымышленный житель':'Игрок'} · ${esc(p.title)}</p><p class="social-text">${esc(p.bio)}</p>${!p.virtual?`<p>🔥 ${fmt(p.authority)} · ${esc(p.brigade)}</p><p class="mu">ID: ${esc(p.id.slice(2))}</p>`:''}</div></div><div class="row" style="justify-content:flex-end;margin-top:8px">${reload}</div>${edit}${own?'<button class="btn alt" data-social-compose="1">✍️ Создать пост</button>':`<button class="btn" data-social-action="follow" data-target="${esc(p.id)}" data-enabled="${!p.following}">${p.following?'Отписаться':'Подписаться'}</button><button class="btn alt sm" data-social-report="user">Пожаловаться</button>`}${(S.me.is_admin||S.me.is_owner)&&!p.virtual&&!own?`<div class="card" style="margin-top:10px;border-color:#EF444455"><h3>🛡️ Быстрые действия модератора</h3>
 <input id="mod-amount" type="number" placeholder="± напасы"><button class="btn alt sm" data-mod-action="add_balance" data-target="${esc(p.id.slice(2))}">💰 Выдать/списать</button>
 <button class="btn alt sm" data-mod-action="grant_vip" data-target="${esc(p.id.slice(2))}">⭐ VIP</button>
 <button class="btn alt sm" data-mod-action="grant_premium" data-target="${esc(p.id.slice(2))}">💎 PREMIUM</button>
@@ -416,13 +416,16 @@ async function managementAction(d){
 
 function renderPlayerName(p){
   // p: {name, nickname, role, status, custom_title, temp_debuff} or me-like
+  // Name must be clean — strip any leftover [VIP]/[OWNER] tags to avoid double prefixes.
   const role = (p.role||'user');
-  const st = (p.status||'none');
-  const name = esc(p.nickname||p.name||'Братан');
+  const st = (p.status||p.priv_status||'none');
+  let raw = String(p.nickname||p.name||'Братан');
+  raw = raw.replace(/^\s*\[(?:OWNER|ADMIN|PREMIUM|VIP)\]\s*/i,'').trim() || 'Братан';
+  const name = esc(raw);
   const title = (p.custom_title||'').trim().slice(0,20);
   const debuff = (p.temp_debuff||'').trim();
   let prefix='', style='';
-  if(role==='owner'){prefix='[OWNER] ';style='color:#FF1E56;text-shadow:0 0 8px #FF1E56,0 0 2px #ffd700;font-weight:800';}
+  if(role==='owner'){prefix='[OWNER] ';style='color:#FF1E56;text-shadow:0 0 8px #FF1E56,0 0 2px #ffd700;font-weight:800;animation:pulse 1.5s infinite';}
   else if(role==='admin'){prefix='[ADMIN] ';style='color:#EF4444;text-shadow:0 0 6px #EF4444;font-weight:800;animation:pulse 1.5s infinite';}
   else if(st==='premium'){prefix='[PREMIUM] ';style='color:#A855F7;text-shadow:0 0 8px #C084FC;font-weight:700';}
   else if(st==='vip'){prefix='[VIP] ';style='color:#FFD700;font-weight:700';}
