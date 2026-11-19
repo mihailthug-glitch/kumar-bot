@@ -55,6 +55,8 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.4-mini").strip()
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare").strip()
+POLLINATIONS_API_KEY = os.environ.get("POLLINATIONS_API_KEY", "").strip()
+POLLINATIONS_IMAGE_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL", "flux").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
 
@@ -2117,6 +2119,45 @@ async def openai_image_fallback(prompt: str) -> tuple[bytes | None, str | None]:
     return None, None
 
 
+async def pollinations_image_fallback(prompt: str) -> tuple[bytes | None, str | None]:
+    """Третий резерв /pic через Pollinations Gen API."""
+    if not POLLINATIONS_API_KEY:
+        MODEL_STATUS["pollinations_image"] = "POLLINATIONS_API_KEY не задан"
+        return None, None
+
+    encoded_prompt = urllib.parse.quote(prompt[:4000], safe="")
+    url = f"https://gen.pollinations.ai/image/{encoded_prompt}"
+    headers = {"Authorization": f"Bearer {POLLINATIONS_API_KEY}"}
+    params = {"model": POLLINATIONS_IMAGE_MODEL, "width": 1024, "height": 1024}
+    started = time.monotonic()
+    try:
+        timeout = aiohttp.ClientTimeout(total=150, connect=20)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url, headers=headers, params=params) as response:
+                body = await response.read()
+                content_type = (response.headers.get("Content-Type") or "").lower()
+                if response.status >= 400:
+                    detail = body[:220].decode("utf-8", errors="replace")
+                    MODEL_STATUS["pollinations_image"] = f"HTTP {response.status}: {detail}"
+                    print(f"[Pollinations image fallback] HTTP {response.status}: {detail}")
+                    return None, None
+                if not content_type.startswith("image/") or not body:
+                    detail = body[:220].decode("utf-8", errors="replace")
+                    MODEL_STATUS["pollinations_image"] = f"Ответ не изображение: {detail}"
+                    return None, None
+
+        ext = "png" if "png" in content_type else "webp" if "webp" in content_type else "jpg"
+        elapsed = time.monotonic() - started
+        MODEL_STATUS["pollinations_image"] = f"OK 🖼️ ({POLLINATIONS_IMAGE_MODEL}, {elapsed:.1f}s)"
+        return body, f"kumar_pic.{ext}"
+    except asyncio.TimeoutError:
+        MODEL_STATUS["pollinations_image"] = "Таймаут"
+    except Exception as exc:
+        MODEL_STATUS["pollinations_image"] = str(exc)[:180]
+        print(f"[Pollinations image fallback error]: {exc}")
+    return None, None
+
+
 async def generate_kumar_reply(
     prompt: str,
     fallback_text: str | None = None,
@@ -2300,24 +2341,31 @@ async def generate_kumar_image(prompt: str) -> tuple[bytes | None, str | None, s
                 if not last_err_kind:
                     last_err_kind = err_str[:120]
 
-    # Квота Gemini закончилась или его генератор недоступен — переключаемся на OpenAI.
-    # Явную блокировку безопасности не обходим резервной моделью.
+    # Квота Gemini закончилась или генератор недоступен — пробуем OpenAI,
+    # затем Pollinations. Явную блокировку Gemini safety не обходим.
     if last_err_kind != "safety":
         openai_bytes, openai_filename = await openai_image_fallback(prompt)
         if openai_bytes:
             return openai_bytes, openai_filename, None
 
+        # Не обходим явную блокировку контента со стороны OpenAI.
+        openai_status = str(MODEL_STATUS.get("openai_image", "")).lower()
+        if not any(term in openai_status for term in ("safety", "content_policy", "content policy", "moderation")):
+            pollinations_bytes, pollinations_filename = await pollinations_image_fallback(prompt)
+            if pollinations_bytes:
+                return pollinations_bytes, pollinations_filename, None
+
     if last_err_kind == "429":
         return None, None, (
-            "Бля, братан, Gemini исчерпал лимит, а резервный генератор тоже сейчас недоступен. "
-            "Проверь OPENAI_API_KEY и лимиты OpenAI в /debug."
+            "Бля, братан, Gemini исчерпал лимит, а OpenAI и Pollinations сейчас тоже недоступны. "
+            "Проверь ключи и лимиты в /debug."
         )
     if last_err_kind == "safety":
         return None, None, (
             "Не, братан, запрос заблокирован фильтром безопасности. Попробуй перефразировать попроще!"
         )
     return None, None, (
-        "Чёт сейчас не сработали ни Gemini, ни резервный генератор OpenAI. "
+        "Чёт сейчас не сработали Gemini, OpenAI и Pollinations. "
         "Проверь ключи и лимиты в /debug."
     )
 
@@ -7179,7 +7227,10 @@ async def cmd_debug(message: types.Message):
         provider_lines.append(f"  • <code>{html.escape(model)}</code>: {html.escape(_ai_metrics_block('Gemini', model))}")
     provider_lines.append(f"🟢 <b>OpenAI</b> — ключ: {'есть ✅' if OPENAI_API_KEY else 'нет ❌'}; модель <code>{html.escape(OPENAI_TEXT_MODEL)}</code>")
     provider_lines.append(f"  • {_ai_metrics_block('OpenAI', OPENAI_TEXT_MODEL)}")
-    provider_lines.append(f"  • Генерация изображений: <code>{html.escape(OPENAI_IMAGE_MODEL)}</code> (Gemini → OpenAI; Groq не подключён к /pic)")
+    provider_lines.append(f"  • Генерация изображений: <code>{html.escape(OPENAI_IMAGE_MODEL)}</code> (резерв 1; Gemini → OpenAI → Pollinations)")
+    pollinations_key_preview = f"{POLLINATIONS_API_KEY[:6]}...{POLLINATIONS_API_KEY[-4:]}" if len(POLLINATIONS_API_KEY) > 10 else "ПУСТОЙ"
+    provider_lines.append(f"🟡 <b>Pollinations</b> — ключ: {'есть ✅' if POLLINATIONS_API_KEY else 'нет ❌'}; модель <code>{html.escape(POLLINATIONS_IMAGE_MODEL)}</code>")
+    provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
     provider_lines.append(f"🟠 <b>Groq</b> — ключ: {'есть ✅' if GROQ_API_KEY else 'нет ❌'}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
     provider_lines.append(f"  • {_ai_metrics_block('Groq', GROQ_TEXT_MODEL)}")
 
@@ -7193,6 +7244,7 @@ async def cmd_debug(message: types.Message):
         f"• Gemini: <code>{key_preview}</code>\n"
         f"• OpenAI: <code>{openai_key_preview}</code>\n"
         f"• Groq: <code>{groq_key_preview}</code>\n"
+        f"• Pollinations: <code>{pollinations_key_preview}</code>\n"
         f"• Upstash память: {upstash_status}\n"
         f"• Рабочая Gemini-модель: <code>{html.escape(LAST_WORKING_MODEL or 'поиск...')}</code>\n\n"
         f"📊 <b>Квоты и нагрузка:</b>\n{providers_text}\n\n"
