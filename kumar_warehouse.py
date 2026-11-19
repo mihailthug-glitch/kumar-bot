@@ -5,10 +5,18 @@ import uuid
 from datetime import datetime
 
 
-BASE_REWARD = 22
+# Экономика: при нормальной активной игре (цикл «забрал → довёз → вернулся» ~9–12 с)
+# выходит ~200–300 напасов в минуту. Потолок для ботов задаёт MIN_CYCLE_SECONDS.
+BASE_REWARD = 28
 SHIFT_SECONDS = 30 * 60
-MIN_PICK_SECONDS = 1
-MIN_DELIVERY_SECONDS = 4
+MIN_CYCLE_SECONDS = 7       # минимум между выдачей заказа и его оплатой
+MIN_DELIVERY_SECONDS = 2    # минимум между «забрал» и «доставил»
+STREAK_TIMEOUT = 25         # дольше этого серия сбрасывается
+MAX_SPEED = 9.0             # единиц в секунду (клиент бегает ~6)
+MOVE_SLACK = 0.8
+START_X, START_Z = 6.0, 5.0  # смена начинается в зоне отгрузки
+PICK_X, PICK_Z, PICK_RADIUS = -7.0, 4.0, 3.0
+DROP_X, DROP_Z, DROP_RADIUS = 8.0, 5.0, 3.8
 
 
 class WarehouseError(ValueError):
@@ -35,7 +43,7 @@ class Warehouse:
             "energy": 999999, "energy_ts": self.now, "daily_key": self._day_key(),
             "daily_earned": 0, "streak": 0, "best_streak": 0, "stage": "idle", "order_id": "", "picked_ts": 0,
             "last_order_ts": 0, "last_reward": 0, "last_completed_order_id": "",
-            "pos_x": 0.0, "pos_z": 4.0, "pos_ts": self.now,
+            "pos_x": START_X, "pos_z": START_Z, "pos_ts": self.now, "order_ts": 0,
         }
         for key, value in defaults.items():
             state.setdefault(key, value)
@@ -61,6 +69,7 @@ class Warehouse:
                 "last_reward": int(s["last_reward"]),
                 "balance": int(economy.get("balance", 0)),
                 "now": int(self.now),
+                "pos_x": float(s["pos_x"]), "pos_z": float(s["pos_z"]),
                 "message": self._message(s),
             }
         }
@@ -74,9 +83,21 @@ class Warehouse:
             return "Отнеси коробку к зелёной зоне отгрузки."
         return "Смена идёт. Готов к следующему заказу."
 
+    def _apply_move(self, s, now, x, z):
+        try:
+            x, z = float(x), float(z)
+        except (TypeError, ValueError):
+            raise WarehouseError("Некорректные координаты.")
+        if not (x == x and z == z) or not (-12 <= x <= 12 and -9 <= z <= 9):
+            raise WarehouseError("Ты вышел за пределы склада.")
+        elapsed = max(0.0, now - float(s.get("pos_ts", now)))
+        distance = ((x - float(s.get("pos_x", START_X))) ** 2 + (z - float(s.get("pos_z", START_Z))) ** 2) ** 0.5
+        if distance > MAX_SPEED * elapsed + MOVE_SLACK:
+            raise WarehouseError("Слишком быстрое перемещение.")
+        s["pos_x"], s["pos_z"], s["pos_ts"] = x, z, now
+
     def act(self, uid, economy, action, order_id="", x=None, z=None):
         supplied_order = str(order_id or "")
-        body_x, body_z = x, z
         s = self._state(uid)
         now = self.now
 
@@ -86,30 +107,24 @@ class Warehouse:
             s["shift_end"] = now + SHIFT_SECONDS
             s["stage"] = "pickup"
             s["order_id"] = uuid.uuid4().hex[:12]
+            s["order_ts"] = now
             s["picked_ts"] = 0
-            s["pos_x"], s["pos_z"], s["pos_ts"] = 0.0, 4.0, now
-            return {"msg": "🟢 Смена началась! Забирай первую коробку.", "kind": "win"}
+            s["streak"] = 0
+            s["pos_x"], s["pos_z"], s["pos_ts"] = START_X, START_Z, now
+            return {"msg": "🟢 Смена началась! Беги к коробке у приёмки.", "kind": "win"}
 
         if not self._active(s):
             raise WarehouseError("Сначала начни смену.")
 
-        # Movement is server-validated: a client cannot teleport to a parcel or dock.
+        # Позиция проверяется сервером (нельзя телепортироваться). Клиент шлёт её и с
+        # самим действием, поэтому «последний шаг» перед подбором не теряется.
         if action == "move":
-            try:
-                x, z = float(body_x), float(body_z)
-            except (NameError, TypeError, ValueError):
-                raise WarehouseError("Некорректные координаты.")
-            if not (-12 <= x <= 12 and -9 <= z <= 9):
-                raise WarehouseError("Ты вышел за пределы склада.")
-            elapsed = max(0.0, now - float(s.get("pos_ts", now)))
-            distance = ((x-float(s.get("pos_x", 0)))**2 + (z-float(s.get("pos_z", 4)))**2)**0.5
-            if distance > 9.0 * elapsed + 1.25:
-                raise WarehouseError("Слишком быстрое перемещение.")
-            s["pos_x"], s["pos_z"], s["pos_ts"] = x, z, now
+            self._apply_move(s, now, x, z)
             return {"kind": "ok"}
+        if x is not None and z is not None:
+            self._apply_move(s, now, x, z)
 
-        # Each mutating request must identify the current server-issued order.
-        # This makes retries/stale requests harmless and prevents duplicate payouts.
+        # Каждое действие привязано к текущему заказу: повторы и устаревшие запросы безвредны.
         if action in ("pick", "deliver"):
             if not supplied_order or supplied_order != str(s.get("order_id", "")):
                 raise WarehouseError("Заказ уже изменился или запрос устарел. Обнови склад.")
@@ -117,31 +132,33 @@ class Warehouse:
                 raise WarehouseError("Этот заказ уже оплачен.")
 
         if action == "pick":
-            if ((float(s.get("pos_x", 0))+7)**2 + (float(s.get("pos_z", 4))-4)**2)**0.5 > 2.5:
-                raise WarehouseError("Подойди вплотную к коробке у зоны приёмки.")
             if s["stage"] != "pickup":
                 raise WarehouseError("Сначала заверши текущий этап заказа.")
+            if ((float(s["pos_x"]) - PICK_X) ** 2 + (float(s["pos_z"]) - PICK_Z) ** 2) ** 0.5 > PICK_RADIUS:
+                raise WarehouseError("Подойди вплотную к коробке у зоны приёмки.")
             s["stage"] = "deliver"
             s["picked_ts"] = now
-            return {"msg": "📦 Коробка у тебя! Доставь её в зелёную зону.", "kind": "ok"}
+            return {"msg": "📦 Коробка у тебя! Неси в зелёную зону.", "kind": "ok"}
 
         if action == "deliver":
-            if ((float(s.get("pos_x", 0))-8)**2 + (float(s.get("pos_z", 4))-5)**2)**0.5 > 3.4:
-                raise WarehouseError("Доберись до зелёной зоны отгрузки.")
             if s["stage"] != "deliver":
                 raise WarehouseError("Сначала забери коробку.")
+            if ((float(s["pos_x"]) - DROP_X) ** 2 + (float(s["pos_z"]) - DROP_Z) ** 2) ** 0.5 > DROP_RADIUS:
+                raise WarehouseError("Доберись до зелёной зоны отгрузки.")
             if now - float(s.get("picked_ts", 0)) < MIN_DELIVERY_SECONDS:
-                raise WarehouseError("Не торопись: доставь коробку до зоны отгрузки.")
-            if now - float(s.get("last_order_ts", 0)) < MIN_PICK_SECONDS and s.get("last_order_ts"):
-                raise WarehouseError("Слишком быстро. Продолжай играть в обычном темпе.")
-            # No daily cap or stamina wall: active play is the earning loop.
-            # Reward scales through speed, clean consecutive orders and progression.
-            order_seconds = max(0.0, now - float(s.get("picked_ts", now)))
+                raise WarehouseError("Слишком быстро, коробка ещё в руках.")
+            cycle = now - float(s.get("order_ts") or s.get("picked_ts") or now)
+            if cycle < MIN_CYCLE_SECONDS:
+                raise WarehouseError("Слишком быстро. Нажми ещё раз через секунду.")
+            # Без дневного лимита и энергии: доход даёт активная игра.
+            # Награда = база + скорость полного цикла + серия + уровень.
+            if cycle > STREAK_TIMEOUT:
+                s["streak"] = 0
             s["streak"] = int(s.get("streak", 0)) + 1
             s["best_streak"] = max(int(s.get("best_streak", 0)), int(s["streak"]))
-            speed_bonus = 8 if order_seconds <= 10 else 5 if order_seconds <= 15 else 2 if order_seconds <= 22 else 0
-            combo_bonus = min(10, int(s["streak"]) // 2)
-            level_bonus = min(5, max(0, (int(s["level"]) - 1) // 2))
+            speed_bonus = 6 if cycle <= 10 else 3 if cycle <= 14 else 0
+            combo_bonus = min(6, int(s["streak"]) // 2)
+            level_bonus = min(4, max(0, (int(s["level"]) - 1) // 2))
             reward = BASE_REWARD + speed_bonus + combo_bonus + level_bonus
             economy["balance"] = int(economy.get("balance", 0)) + reward
             s["daily_earned"] = int(s.get("daily_earned", 0)) + reward
@@ -155,8 +172,9 @@ class Warehouse:
             s["last_order_ts"] = now
             s["stage"] = "pickup"
             s["order_id"] = uuid.uuid4().hex[:12]
+            s["order_ts"] = now
             s["picked_ts"] = 0
-            msg = f"✅ Заказ выполнен! +{reward} напасов · +12 XP · серия x{s['streak']}."
+            msg = f"✅ +{reward} напасов · +12 XP · серия x{s['streak']}"
             return {"msg": msg, "kind": "win", "reward": reward, "streak": int(s["streak"])}
 
         raise WarehouseError("Неизвестное действие склада.")

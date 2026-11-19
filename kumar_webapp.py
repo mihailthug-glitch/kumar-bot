@@ -701,7 +701,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     except Exception as e:  # не роняем бота из-за мини-аппа
         print(f"[webapp] {name}: {e!r}")
         res = {"ok": False, "msg": "Ошибка сервера, попробуй ещё раз."}
-    if not is_get:
+    if not is_get and not (name == 'warehouse' and isinstance(body, dict) and body.get('action') == 'move'):
         try:
             res["me"] = api.snapshot(tg)
         except Exception as e:
