@@ -88,7 +88,6 @@ def _detect_webapp_url() -> str:
 
 WEBAPP_URL = _detect_webapp_url()
 
-ADMIN_PASSWORD = "napas"
 MEMORY_FILE = "kumar_memory.json"
 BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
@@ -6316,28 +6315,8 @@ async def cmd_admin(message: types.Message, command: CommandObject):
         )
         return
 
-    if raw_pass == ADMIN_PASSWORD:
-        grant_admin(user.id)
-        await save_memory_to_storage()
-        USER_INPUT_STATE.pop(user.id, None)
-        await message.answer(
-            "✅ <b>Доступ разрешён!</b> Твой аккаунт получил постоянный статус <b>Администратор</b>.\n\n"
-            "👑 <b>Админ-панель Кумара Напасовича:</b>",
-            reply_markup=build_admin_main_kb(),
-            parse_mode="HTML",
-        )
-        return
-
-    if raw_pass and raw_pass != ADMIN_PASSWORD:
-        await message.answer("❌ Неверный пароль от админки, братан.")
-        return
-
-    USER_INPUT_STATE[user.id] = {"action": "admin_pass", "chat_id": message.chat.id}
-    await message.answer(
-        "🔐 <b>Вход в админ-панель</b>\n"
-        "Отправь следующим сообщением пароль от админки (или введи <code>/admin пароль</code>):",
-        parse_mode="HTML",
-    )
+    USER_INPUT_STATE.pop(user.id, None)
+    await message.answer("⛔ Нет доступа к админке.")
 
 
 async def render_admin_backups_screen(banner: str = "") -> tuple[str, InlineKeyboardMarkup]:
@@ -8142,26 +8121,6 @@ async def handle_pending_user_input(message: types.Message) -> bool:
     if action == "pic_prompt":
         USER_INPUT_STATE.pop(user.id, None)
         await send_generated_pic_reply(message, raw)
-        return True
-
-    if action == "admin_pass":
-        USER_INPUT_STATE.pop(user.id, None)
-        try:
-            await message.delete()
-        except Exception:
-            pass
-
-        if raw == ADMIN_PASSWORD:
-            grant_admin(user.id)
-            await save_memory_to_storage()
-            await message.answer(
-                "✅ <b>Доступ разрешён!</b> Твой аккаунт получил постоянный статус <b>Администратор</b>.\n\n"
-                "👑 <b>Админ-панель Кумара Напасовича:</b>",
-                reply_markup=build_admin_main_kb(),
-                parse_mode="HTML",
-            )
-        else:
-            await message.answer("❌ Неверный пароль от админки.")
         return True
 
     if action == "adm_give_prompt_target":

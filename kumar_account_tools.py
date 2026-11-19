@@ -108,8 +108,130 @@ async def _openai_search(app, query: str) -> str:
     return text.strip()
 
 
+
+_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+       "Accept-Language": "ru,en;q=0.8"}
+
+
+def _clean(t: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", t or "")).strip()
+
+
+async def _bing_results(query: str) -> list[tuple[str, str, str]]:
+    import base64
+    url = "https://www.bing.com/search?setlang=ru&q=" + urllib.parse.quote_plus(query)
+    out = []
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12), headers=_UA) as s:
+            async with s.get(url) as r:
+                if r.status != 200:
+                    return []
+                page = await r.text(errors="ignore")
+        for blk in re.findall(r'<li class="b_algo".*?</li>', page, re.S):
+            m = re.search(r'<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
+            if not m:
+                continue
+            href = html.unescape(m.group(1))
+            if "bing.com/ck/a" in href:
+                u = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("u", [""])[0]
+                if u.startswith("a1"):
+                    u = u[2:]
+                    try:
+                        href = base64.urlsafe_b64decode(u + "=" * (-len(u) % 4)).decode("utf-8", "ignore")
+                    except Exception:
+                        pass
+            sn = re.search(r"<p[^>]*>(.*?)</p>", blk, re.S)
+            out.append((_clean(m.group(2)), href, _clean(sn.group(1)) if sn else ""))
+            if len(out) >= 6:
+                break
+    except Exception:
+        pass
+    return out
+
+
+async def _wiki_results(query: str) -> list[tuple[str, str, str]]:
+    out = []
+    for lang in ("ru", "en"):
+        url = (f"https://{lang}.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch="
+               + urllib.parse.quote_plus(query))
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10), headers=_UA) as s:
+                async with s.get(url) as r:
+                    if r.status != 200:
+                        continue
+                    data = await r.json(content_type=None)
+            for it in (data.get("query") or {}).get("search") or []:
+                t = it.get("title", "")
+                out.append((t, f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(t.replace(" ", "_")),
+                            _clean(it.get("snippet", ""))))
+        except Exception:
+            pass
+        if out:
+            break
+    return out
+
+
+async def _groq_chat_models(key: str) -> list[str]:
+    env = [m.strip() for m in os.environ.get("GROQ_CHAT_MODELS", "").split(",") if m.strip()]
+    if env:
+        return env
+    found = []
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s:
+            async with s.get("https://api.groq.com/openai/v1/models", headers={"Authorization": f"Bearer {key}"}) as r:
+                if r.status == 200:
+                    data = await r.json(content_type=None)
+                    found = [m.get("id", "") for m in data.get("data", [])]
+    except Exception:
+        pass
+    pref = [m for m in ("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b",
+                        "llama-3.1-8b-instant") if m in found] or []
+    return pref or ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+
+
+async def _free_search(app, query: str) -> str:
+    """Без платных поисковых API: Bing + DDG + Wikipedia, ответ собирает Groq (или сырые выдачи)."""
+    bing, ddg, wiki = await asyncio.gather(_bing_results(query), _ddg_results(query), _wiki_results(query))
+    items = list(bing)
+    items += [(t, u, "") for t, u in ddg]
+    items += wiki
+    seen, uniq = set(), []
+    for t, u, sn in items:
+        if u not in seen:
+            seen.add(u)
+            uniq.append((t, u, sn))
+    uniq = uniq[:10]
+    if not uniq:
+        raise RuntimeError("поисковики ничего не отдали")
+    ctx = "\n\n".join(f"[{i+1}] {t}\n{sn}\n{u}" for i, (t, u, sn) in enumerate(uniq))
+    key = getattr(app, "GROQ_API_KEY", "")
+    if key:
+        now = datetime.now(TZ).strftime("%d.%m.%Y %H:%M")
+        for model in await _groq_chat_models(key):
+            try:
+                payload = {"model": model, "temperature": 0.2, "messages": [
+                    {"role": "system", "content": SEARCH_SYSTEM + f" Сегодня {now}. Отвечай ТОЛЬКО по выдаче ниже; "
+                     "если ответа в ней нет, так и скажи."},
+                    {"role": "user", "content": f"Запрос: {query}\n\nВыдача поиска:\n{ctx}"}]}
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45)) as s:
+                    async with s.post("https://api.groq.com/openai/v1/chat/completions",
+                                      headers={"Authorization": f"Bearer {key}"}, json=payload) as r:
+                        if r.status >= 400:
+                            continue
+                        data = await r.json(content_type=None)
+                text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                if text.strip():
+                    return text.strip()
+            except Exception:
+                continue
+    lines = [f"🔎 {query}"]
+    for t, u, sn in uniq[:5]:
+        lines.append(f"• {t}\n{sn[:160]}\n{u}")
+    return "\n\n".join(lines)
+
+
 async def web_search(app, query: str) -> str:
-    """Порядок: Groq Compound → OpenAI web_search → Gemini grounding → DuckDuckGo."""
+    """Groq Compound → OpenAI → бесплатный (Bing/DDG/Wiki + Groq) → Gemini."""
     query = (query or "").strip()[:300]
     if not query:
         return "Напиши запрос после .поиск"
@@ -119,6 +241,10 @@ async def web_search(app, query: str) -> str:
             return (await fn(app, query))[:3800]
         except Exception as exc:
             errors.append(f"{name}: {str(exc)[:160]}")
+    try:
+        return (await _free_search(app, query))[:3800]
+    except Exception as exc:
+        errors.append(f"Free: {str(exc)[:120]}")
     result = await _gemini_search(app, query)
     if result.startswith("⚠️"):
         print(f"[Account AI search] {errors}")
