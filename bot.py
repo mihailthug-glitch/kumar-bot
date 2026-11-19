@@ -63,6 +63,9 @@ ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "9AjtU6o19uipv7QL8dLL").strip()
 ELEVENLABS_TTS_MODEL = os.environ.get("ELEVENLABS_TTS_MODEL", "eleven_multilingual_v2").strip()
 ELEVENLABS_STT_MODEL = os.environ.get("ELEVENLABS_STT_MODEL", "scribe_v2").strip()
+EDGE_TTS_VOICE = os.environ.get("EDGE_TTS_VOICE", "ru-RU-DmitryNeural").strip()
+EDGE_TTS_RATE = os.environ.get("EDGE_TTS_RATE", "+0%").strip()
+EDGE_TTS_PITCH = os.environ.get("EDGE_TTS_PITCH", "-5Hz").strip()
 
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
@@ -7236,8 +7239,10 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"🟡 <b>Pollinations</b> — ключ: {'есть ✅' if POLLINATIONS_API_KEY else 'нет ❌'}; модель <code>{html.escape(POLLINATIONS_IMAGE_MODEL)}</code>")
     provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
     provider_lines.append(f"🟠 <b>Groq</b> — ключ: {'есть ✅' if GROQ_API_KEY else 'нет ❌'}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
-    provider_lines.append(f"🎙 <b>ElevenLabs</b> — ключ: {'есть ✅' if ELEVENLABS_API_KEY else 'нет ❌'}; voice ID: {'задан ✅' if ELEVENLABS_VOICE_ID else 'не задан ❌'}; TTS: <code>{html.escape(ELEVENLABS_TTS_MODEL)}</code>; STT: <code>{html.escape(ELEVENLABS_STT_MODEL)}</code>")
-    provider_lines.append(f"  • Распознавание: {html.escape(str(MODEL_STATUS.get('elevenlabs_stt', 'ещё не вызывался')))}; озвучка: {html.escape(str(MODEL_STATUS.get('elevenlabs_tts', 'ещё не вызывался')))}")
+    provider_lines.append(f"🎙 <b>ElevenLabs STT</b> — ключ: {'есть ✅' if ELEVENLABS_API_KEY else 'нет ❌'}; модель: <code>{html.escape(ELEVENLABS_STT_MODEL)}</code>")
+    provider_lines.append(f"  • Распознавание: {html.escape(str(MODEL_STATUS.get('elevenlabs_stt', 'ещё не вызывался')))}")
+    provider_lines.append(f"🗣 <b>Бесплатная озвучка Edge TTS</b> — голос: <code>{html.escape(EDGE_TTS_VOICE)}</code>; скорость: <code>{html.escape(EDGE_TTS_RATE)}</code>; тон: <code>{html.escape(EDGE_TTS_PITCH)}</code>")
+    provider_lines.append(f"  • Озвучка: {html.escape(str(MODEL_STATUS.get('edge_tts', 'ещё не вызывался')))}")
     provider_lines.append(f"  • {_ai_metrics_block('Groq', GROQ_TEXT_MODEL)}")
 
     status_lines = [f"• <code>{html.escape(str(m))}</code>: {html.escape(str(st))}" for m, st in MODEL_STATUS.items()]
@@ -8478,37 +8483,41 @@ async def elevenlabs_transcribe_voice(audio_bytes: bytes, filename: str = "voice
         return None, "Голосовое сейчас не удалось распознать. Попробуй ещё раз."
 
 
-async def elevenlabs_text_to_speech(text: str) -> bytes | None:
-    """Генерирует MP3 голос Кумара через ElevenLabs."""
-    if not ELEVENLABS_API_KEY or not ELEVENLABS_VOICE_ID:
-        MODEL_STATUS["elevenlabs_tts"] = "нет API key или voice ID"
-        return None
+async def edge_text_to_speech(text: str) -> bytes | None:
+    """Генерирует бесплатное MP3-голосовое через Microsoft Edge TTS (без API-ключа)."""
     clean_text = re.sub(r"<[^>]+>", "", text or "").strip()
     clean_text = clean_text[:2500]
     if not clean_text:
+        MODEL_STATUS["edge_tts"] = "пустой текст"
         return None
     try:
-        timeout = aiohttp.ClientTimeout(total=75)
-        url = f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE_ID}"
-        params = {"output_format": "mp3_44100_128"}
-        payload = {"text": clean_text, "model_id": ELEVENLABS_TTS_MODEL}
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(
-                url,
-                params=params,
-                headers={"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json"},
-                json=payload,
-            ) as response:
-                if response.status != 200:
-                    detail = (await response.text())[:400]
-                    MODEL_STATUS["elevenlabs_tts"] = f"HTTP {response.status}: {detail}"
-                    return None
-                audio = await response.read()
-        MODEL_STATUS["elevenlabs_tts"] = "OK"
-        return audio if audio else None
+        # Импорт внутри функции: бот сможет стартовать даже до установки edge-tts,
+        # а ошибка будет видна в /debug при первой попытке озвучки.
+        import edge_tts
+
+        communicate = edge_tts.Communicate(
+            clean_text,
+            EDGE_TTS_VOICE,
+            rate=EDGE_TTS_RATE,
+            pitch=EDGE_TTS_PITCH,
+        )
+        audio_chunks = []
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                audio_chunks.append(chunk["data"])
+        audio = b"".join(audio_chunks)
+        if not audio:
+            MODEL_STATUS["edge_tts"] = "ошибка: сервис не вернул аудио"
+            return None
+        MODEL_STATUS["edge_tts"] = f"OK ({len(audio)} bytes)"
+        return audio
+    except ImportError:
+        MODEL_STATUS["edge_tts"] = "пакет edge-tts не установлен; добавь edge-tts в requirements.txt"
+        print("[Edge TTS] Missing dependency: edge-tts")
+        return None
     except Exception as exc:
-        MODEL_STATUS["elevenlabs_tts"] = str(exc)[:160]
-        print(f"[ElevenLabs TTS] {exc}")
+        MODEL_STATUS["edge_tts"] = f"{type(exc).__name__}: {str(exc)[:140]}"
+        print(f"[Edge TTS] {exc}")
         return None
 
 
@@ -8520,7 +8529,7 @@ async def voice_message_handler(message: types.Message):
         await message.reply("Сейчас Кумар ждёт от тебя текст для текущего действия. Заверши его или нажми «Отмена», а потом отправляй голосовое.")
         return
     if not ELEVENLABS_API_KEY:
-        await message.reply("🎙 Голосовой режим пока не подключён. Кумару нужен ELEVENLABS_API_KEY.")
+        await message.reply("🎙 Распознавание голосовых пока не подключено. Для STT нужен ELEVENLABS_API_KEY.")
         return
     if message.voice and message.voice.file_size and message.voice.file_size > 20 * 1024 * 1024:
         await message.reply("Голосовое слишком большое, братан. Максимум 20 МБ.")
@@ -8655,11 +8664,11 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
     mem["msg_log"] = mem["msg_log"][-MAX_MSG_LOG:]
 
     if voice_reply:
-        audio_bytes = await elevenlabs_text_to_speech(reply_text)
+        audio_bytes = await edge_text_to_speech(reply_text)
         if audio_bytes:
             await message.answer_voice(BufferedInputFile(audio_bytes, filename="kumar_voice.mp3"))
         else:
-            await message.reply(reply_text + "\n\nГолосовой ответ временно недоступен, поэтому отправил текстом.")
+            await message.reply(reply_text + "\n\nБесплатная озвучка временно недоступна, поэтому отправил текстом.")
     else:
         await message.reply(reply_text)
 
