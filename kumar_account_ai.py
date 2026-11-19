@@ -230,7 +230,7 @@ class AccountAIManager:
                 state["client"] = client
                 state["phone_code_hash"] = sent.phone_code_hash
                 state["stage"] = "code"
-                await message.answer("📨 Telegram отправил код входа в приложение/служебный чат. Пришли код сюда — сообщение будет удалено сразу после обработки. Никому не пересылай этот код.")
+                await message.answer("📨 Telegram отправил код входа в приложение/служебный чат. Пришли код сюда ОБЯЗАТЕЛЬНО через точки, например: <code>1.2.3.4</code>. Сообщение будет удалено сразу после обработки. Никому не пересылай этот код.", parse_mode="HTML")
             except Exception as exc:
                 print(f"[Account AI auth/send code] {type(exc).__name__}")
                 try:
