@@ -5,3 +5,4 @@ edge-tts
 telethon>=1.36,<2
 cryptography>=42
 yt-dlp>=2025.1.15
+tzdata
