@@ -52,6 +52,9 @@ except Exception:
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.4-mini").strip()
+OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare").strip()
 
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
@@ -1790,7 +1793,7 @@ def _merge_unique_strings(existing: list, incoming: list, max_len: int) -> list:
 
 async def background_learn_and_memorize(chat_id: int):
     model_to_use = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
-    if not model_to_use:
+    if not model_to_use and not OPENAI_API_KEY:
         return
 
     async with memory_locks[chat_id]:
@@ -1856,18 +1859,30 @@ async def background_learn_and_memorize(chat_id: int):
 }}
 """
         try:
-            response = await asyncio.wait_for(
-                ai_client.aio.models.generate_content(
-                    model=model_to_use,
-                    contents=analyzer_prompt,
-                    config=genai_types.GenerateContentConfig(
-                        temperature=0.35,
-                        response_mime_type="application/json",
-                    ),
-                ),
-                timeout=20.0,
-            )
-            raw = (response.text or "").strip()
+            raw = ""
+            if model_to_use:
+                try:
+                    response = await asyncio.wait_for(
+                        ai_client.aio.models.generate_content(
+                            model=model_to_use,
+                            contents=analyzer_prompt,
+                            config=genai_types.GenerateContentConfig(
+                                temperature=0.35,
+                                response_mime_type="application/json",
+                            ),
+                        ),
+                        timeout=20.0,
+                    )
+                    raw = (response.text or "").strip()
+                except Exception as gemini_error:
+                    print(f"[Память] Gemini недоступен, переключаюсь на OpenAI: {gemini_error}")
+            if not raw and OPENAI_API_KEY:
+                raw = await openai_chat_fallback(
+                    analyzer_prompt,
+                    "Ты — модуль анализа памяти Кумара. Верни только валидный JSON без Markdown и пояснений.",
+                ) or ""
+            if not raw:
+                return
             if raw.startswith("```"):
                 raw = raw.strip("`").replace("json", "", 1).strip()
             parsed = json.loads(raw)
@@ -1938,6 +1953,77 @@ async def background_learn_and_memorize(chat_id: int):
             print(f"[Фоновое обучение пропущено]: {e}")
 
 
+async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
+    """Резервный текстовый ответ через OpenAI API без дополнительного SDK."""
+    if not OPENAI_API_KEY:
+        MODEL_STATUS["openai_text"] = "OPENAI_API_KEY не задан"
+        return None
+    url = "https://api.openai.com/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"}
+    payload = {"model": OPENAI_TEXT_MODEL, "messages": [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": prompt},
+    ], "max_completion_tokens": 1200}
+    try:
+        timeout = aiohttp.ClientTimeout(total=35)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, headers=headers, json=payload) as response:
+                raw = await response.text()
+                if response.status >= 400:
+                    MODEL_STATUS["openai_text"] = f"HTTP {response.status}: {raw[:180]}"
+                    print(f"[OpenAI text fallback] HTTP {response.status}: {raw[:500]}")
+                    return None
+                data = json.loads(raw)
+        choices = data.get("choices") or []
+        content = (choices[0].get("message") or {}).get("content") if choices else ""
+        if isinstance(content, list):
+            content = "".join(str(x.get("text", "")) for x in content if isinstance(x, dict))
+        result = str(content or "").strip()
+        if result:
+            MODEL_STATUS["openai_text"] = f"OK ✅ ({OPENAI_TEXT_MODEL})"
+            return result
+        MODEL_STATUS["openai_text"] = "Пустой ответ"
+    except asyncio.TimeoutError:
+        MODEL_STATUS["openai_text"] = "Таймаут"
+    except Exception as exc:
+        MODEL_STATUS["openai_text"] = str(exc)[:180]
+        print(f"[OpenAI text fallback error]: {exc}")
+    return None
+
+
+async def openai_image_fallback(prompt: str) -> tuple[bytes | None, str | None]:
+    """Резервная генерация картинки через OpenAI Images API."""
+    if not OPENAI_API_KEY:
+        MODEL_STATUS["openai_image"] = "OPENAI_API_KEY не задан"
+        return None, None
+    url = "https://api.openai.com/v1/images/generations"
+    headers = {"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"}
+    payload = {"model": OPENAI_IMAGE_MODEL, "prompt": prompt[:4000], "n": 1,
+               "size": "1024x1024", "quality": "medium", "output_format": "jpeg"}
+    try:
+        timeout = aiohttp.ClientTimeout(total=120)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, headers=headers, json=payload) as response:
+                raw = await response.text()
+                if response.status >= 400:
+                    MODEL_STATUS["openai_image"] = f"HTTP {response.status}: {raw[:180]}"
+                    print(f"[OpenAI image fallback] HTTP {response.status}: {raw[:500]}")
+                    return None, None
+                data = json.loads(raw)
+        items = data.get("data") or []
+        encoded = items[0].get("b64_json") if items else None
+        if encoded:
+            MODEL_STATUS["openai_image"] = f"OK 🖼️ ({OPENAI_IMAGE_MODEL})"
+            return base64.b64decode(encoded), "kumar_pic.jpg"
+        MODEL_STATUS["openai_image"] = "Ответ без b64_json"
+    except asyncio.TimeoutError:
+        MODEL_STATUS["openai_image"] = "Таймаут"
+    except Exception as exc:
+        MODEL_STATUS["openai_image"] = str(exc)[:180]
+        print(f"[OpenAI image fallback error]: {exc}")
+    return None, None
+
+
 async def generate_kumar_reply(
     prompt: str,
     fallback_text: str | None = None,
@@ -1946,43 +2032,43 @@ async def generate_kumar_reply(
     global LAST_WORKING_MODEL
     if not ACTIVE_MODELS:
         await discover_working_models()
-
     ordered_models = list(ACTIVE_MODELS)
     if LAST_WORKING_MODEL and LAST_WORKING_MODEL in ordered_models:
         ordered_models.remove(LAST_WORKING_MODEL)
         ordered_models.insert(0, LAST_WORKING_MODEL)
-
     sys_prompt = system_override or BASE_SYSTEM_PROMPT
+    gemini_safety_blocked = False
 
     for model_name in ordered_models:
         for use_no_thinking in (True, False):
             try:
                 config_kwargs = {
-                    "system_instruction": sys_prompt,
-                    "temperature": 0.95,
-                    "top_p": 0.95,
-                    "max_output_tokens": 1200,
+                    "system_instruction": sys_prompt, "temperature": 0.95,
+                    "top_p": 0.95, "max_output_tokens": 1200,
                     "safety_settings": SAFETY_RELAXED,
                 }
                 if use_no_thinking:
                     config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
-
                 response = await asyncio.wait_for(
                     ai_client.aio.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
+                        model=model_name, contents=prompt,
                         config=genai_types.GenerateContentConfig(**config_kwargs),
-                    ),
-                    timeout=15.0,
+                    ), timeout=15.0,
                 )
-                text = (response.text or "").strip()
-                if text and not text.startswith("Ideas:"):
+                answer_text = (response.text or "").strip()
+                if answer_text and not answer_text.startswith("Ideas:"):
                     LAST_WORKING_MODEL = model_name
                     MODEL_STATUS[model_name] = "OK ✅"
-                    return text
+                    return answer_text
+                MODEL_STATUS[model_name] = "Пустой ответ"
             except Exception as e:
                 err_str = str(e)
-                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                upper_err = err_str.upper()
+                if "SAFETY" in upper_err or "BLOCKED" in upper_err:
+                    MODEL_STATUS[model_name] = "Заблокировано фильтром безопасности"
+                    gemini_safety_blocked = True
+                    break
+                elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                     MODEL_STATUS[model_name] = "429 (исчерпан лимит запросов/квота)"
                     break
                 elif "404" in err_str or "NOT_FOUND" in err_str:
@@ -1991,11 +2077,15 @@ async def generate_kumar_reply(
                 else:
                     MODEL_STATUS[model_name] = err_str[:120]
 
+    if not gemini_safety_blocked:
+        answer_text = await openai_chat_fallback(prompt, sys_prompt)
+        if answer_text:
+            return answer_text
     if fallback_text:
         return fallback_text
-
-    return "Бля, братан, дневной лимит бесплатных запросов в Google API на сегодня выгорел (429)! Либо чутка подожди, либо создай новый ключ в новом проекте AI Studio. Глянь /debug"
-
+    if gemini_safety_blocked:
+        return "Не, братан, этот запрос заблокирован фильтром безопасности. Попробуй переформулировать."
+    return "Бля, братан, сейчас недоступны и Gemini, и резервный ChatGPT API. Проверь ключи и лимиты в /debug."
 
 async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
     clean_sit = situation.strip()[:400]
@@ -2107,18 +2197,25 @@ async def generate_kumar_image(prompt: str) -> tuple[bytes | None, str | None, s
                 if not last_err_kind:
                     last_err_kind = err_str[:120]
 
+    # Квота Gemini закончилась или его генератор недоступен — переключаемся на OpenAI.
+    # Явную блокировку безопасности не обходим резервной моделью.
+    if last_err_kind != "safety":
+        openai_bytes, openai_filename = await openai_image_fallback(prompt)
+        if openai_bytes:
+            return openai_bytes, openai_filename, None
+
     if last_err_kind == "429":
         return None, None, (
-            "Бля, братан, лимит бесплатной генерации картинок в Google API на этот ключ сейчас исчерпан (429)! "
-            "Попробуй позже или глянь /debug"
+            "Бля, братан, Gemini исчерпал лимит, а резервный генератор тоже сейчас недоступен. "
+            "Проверь OPENAI_API_KEY и лимиты OpenAI в /debug."
         )
     if last_err_kind == "safety":
         return None, None, (
-            "Не, братан, гугловский фильтр такое рисовать не пускает. Попробуй перефразировать запрос попроще!"
+            "Не, братан, запрос заблокирован фильтром безопасности. Попробуй перефразировать попроще!"
         )
     return None, None, (
-        "Чёт нейросеть сейчас не смогла нарисовать эту картинку — либо модель генерации недоступна на текущем API-ключе, "
-        "либо запрос не прошёл. Глянь /debug"
+        "Чёт сейчас не сработали ни Gemini, ни резервный генератор OpenAI. "
+        "Проверь ключи и лимиты в /debug."
     )
 
 
@@ -6968,6 +7065,7 @@ async def cmd_wipe_memory_blocked(message: types.Message):
 @dp.message(Command("debug"))
 async def cmd_debug(message: types.Message):
     key_preview = f"{GEMINI_API_KEY[:6]}...{GEMINI_API_KEY[-4:]}" if len(GEMINI_API_KEY) > 10 else "ПУСТОЙ"
+    openai_key_preview = f"{OPENAI_API_KEY[:6]}...{OPENAI_API_KEY[-4:]}" if len(OPENAI_API_KEY) > 10 else "ПУСТОЙ"
     upstash_status = "Подключён ✅" if (UPSTASH_URL and UPSTASH_TOKEN) else "Локальный файл"
     status_lines = [f"• <code>{html.escape(m)}</code>: {html.escape(st)}" for m, st in MODEL_STATUS.items()]
     statuses_text = "\n".join(status_lines) if status_lines else "Ещё не было запросов"
@@ -6975,6 +7073,9 @@ async def cmd_debug(message: types.Message):
     await message.answer(
         f"🔧 <b>Диагностика Кумара:</b>\n\n"
         f"• <b>Gemini Key:</b> <code>{key_preview}</code>\n"
+        f"• <b>OpenAI Key:</b> <code>{openai_key_preview}</code>\n"
+        f"• <b>OpenAI текст:</b> <code>{html.escape(OPENAI_TEXT_MODEL)}</code>\n"
+        f"• <b>OpenAI картинки:</b> <code>{html.escape(OPENAI_IMAGE_MODEL)}</code>\n"
         f"• <b>Upstash память:</b> {upstash_status}\n"
         f"• <b>Рабочая модель сейчас:</b> <code>{html.escape(LAST_WORKING_MODEL or 'поиск...')}</code>\n\n"
         f"📊 <b>Статус моделей:</b>\n{statuses_text}",
