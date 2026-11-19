@@ -59,6 +59,10 @@ POLLINATIONS_API_KEY = os.environ.get("POLLINATIONS_API_KEY", "").strip()
 POLLINATIONS_IMAGE_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL", "flux").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
+ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "9AjtU6o19uipv7QL8dLL").strip()
+ELEVENLABS_TTS_MODEL = os.environ.get("ELEVENLABS_TTS_MODEL", "eleven_multilingual_v2").strip()
+ELEVENLABS_STT_MODEL = os.environ.get("ELEVENLABS_STT_MODEL", "scribe_v2").strip()
 
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
@@ -7232,6 +7236,8 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"🟡 <b>Pollinations</b> — ключ: {'есть ✅' if POLLINATIONS_API_KEY else 'нет ❌'}; модель <code>{html.escape(POLLINATIONS_IMAGE_MODEL)}</code>")
     provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
     provider_lines.append(f"🟠 <b>Groq</b> — ключ: {'есть ✅' if GROQ_API_KEY else 'нет ❌'}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
+    provider_lines.append(f"🎙 <b>ElevenLabs</b> — ключ: {'есть ✅' if ELEVENLABS_API_KEY else 'нет ❌'}; voice ID: {'задан ✅' if ELEVENLABS_VOICE_ID else 'не задан ❌'}; TTS: <code>{html.escape(ELEVENLABS_TTS_MODEL)}</code>; STT: <code>{html.escape(ELEVENLABS_STT_MODEL)}</code>")
+    provider_lines.append(f"  • Распознавание: {html.escape(str(MODEL_STATUS.get('elevenlabs_stt', 'ещё не вызывался')))}; озвучка: {html.escape(str(MODEL_STATUS.get('elevenlabs_tts', 'ещё не вызывался')))}")
     provider_lines.append(f"  • {_ai_metrics_block('Groq', GROQ_TEXT_MODEL)}")
 
     status_lines = [f"• <code>{html.escape(str(m))}</code>: {html.escape(str(st))}" for m, st in MODEL_STATUS.items()]
@@ -8441,9 +8447,113 @@ async def handle_pending_user_input(message: types.Message) -> bool:
 # ВАЖНО: aiogram отдаёт сообщение ПЕРВОМУ подошедшему хендлеру. Без фильтра ~F.text.startswith("/")
 # этот «ловец всего» забирал любые команды, объявленные в файле НИЖЕ него (/market, /pet и т.д.),
 # и просто молча делал return. Фильтр делает порядок объявления неважным.
+async def elevenlabs_transcribe_voice(audio_bytes: bytes, filename: str = "voice.ogg") -> tuple[str | None, str | None]:
+    """Распознаёт голосовое Telegram через ElevenLabs Scribe."""
+    if not ELEVENLABS_API_KEY:
+        return None, "ElevenLabs не подключён: добавь ELEVENLABS_API_KEY в переменные окружения."
+    try:
+        form = aiohttp.FormData()
+        form.add_field("file", audio_bytes, filename=filename, content_type="audio/ogg")
+        form.add_field("model_id", ELEVENLABS_STT_MODEL)
+        timeout = aiohttp.ClientTimeout(total=60)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                "https://api.elevenlabs.io/v1/speech-to-text",
+                headers={"xi-api-key": ELEVENLABS_API_KEY},
+                data=form,
+            ) as response:
+                if response.status != 200:
+                    detail = (await response.text())[:500]
+                    MODEL_STATUS["elevenlabs_stt"] = f"HTTP {response.status}: {detail}"
+                    return None, f"Не получилось разобрать голосовое (ElevenLabs {response.status})."
+                payload = await response.json()
+        transcript = str(payload.get("text") or "").strip()
+        MODEL_STATUS["elevenlabs_stt"] = "OK"
+        if not transcript:
+            return None, "Не расслышал, братан. Запиши голосовое ещё разок."
+        return transcript, None
+    except Exception as exc:
+        MODEL_STATUS["elevenlabs_stt"] = str(exc)[:160]
+        print(f"[ElevenLabs STT] {exc}")
+        return None, "Голосовое сейчас не удалось распознать. Попробуй ещё раз."
+
+
+async def elevenlabs_text_to_speech(text: str) -> bytes | None:
+    """Генерирует MP3 голос Кумара через ElevenLabs."""
+    if not ELEVENLABS_API_KEY or not ELEVENLABS_VOICE_ID:
+        MODEL_STATUS["elevenlabs_tts"] = "нет API key или voice ID"
+        return None
+    clean_text = re.sub(r"<[^>]+>", "", text or "").strip()
+    clean_text = clean_text[:2500]
+    if not clean_text:
+        return None
+    try:
+        timeout = aiohttp.ClientTimeout(total=75)
+        url = f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE_ID}"
+        params = {"output_format": "mp3_44100_128"}
+        payload = {"text": clean_text, "model_id": ELEVENLABS_TTS_MODEL}
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                url,
+                params=params,
+                headers={"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json"},
+                json=payload,
+            ) as response:
+                if response.status != 200:
+                    detail = (await response.text())[:400]
+                    MODEL_STATUS["elevenlabs_tts"] = f"HTTP {response.status}: {detail}"
+                    return None
+                audio = await response.read()
+        MODEL_STATUS["elevenlabs_tts"] = "OK"
+        return audio if audio else None
+    except Exception as exc:
+        MODEL_STATUS["elevenlabs_tts"] = str(exc)[:160]
+        print(f"[ElevenLabs TTS] {exc}")
+        return None
+
+
+@dp.message(F.voice)
+async def voice_message_handler(message: types.Message):
+    if not message.from_user:
+        return
+    if message.from_user.id in USER_INPUT_STATE:
+        await message.reply("Сейчас Кумар ждёт от тебя текст для текущего действия. Заверши его или нажми «Отмена», а потом отправляй голосовое.")
+        return
+    if not ELEVENLABS_API_KEY:
+        await message.reply("🎙 Голосовой режим пока не подключён. Кумару нужен ELEVENLABS_API_KEY.")
+        return
+    if message.voice and message.voice.file_size and message.voice.file_size > 20 * 1024 * 1024:
+        await message.reply("Голосовое слишком большое, братан. Максимум 20 МБ.")
+        return
+    status = await message.answer("🎙 Кумар слушает...")
+    try:
+        file_info = await bot.get_file(message.voice.file_id)
+        audio_io = io.BytesIO()
+        await bot.download_file(file_info.file_path, destination=audio_io)
+        transcript, error = await elevenlabs_transcribe_voice(audio_io.getvalue())
+        if error or not transcript:
+            await status.edit_text(error or "Не удалось распознать голосовое.")
+            return
+        await status.edit_text(f"🗣️ <i>Расслышал:</i> {html.escape(transcript[:700])}\n\n💭 Кумар думает...")
+        await _process_kumar_chat(message, transcript, voice_reply=True)
+        try:
+            await status.delete()
+        except Exception:
+            pass
+    except Exception as exc:
+        print(f"[Kumar voice handler] {exc}")
+        try:
+            await status.edit_text("Братан, голосовое где-то потерялось. Попробуй ещё раз.")
+        except Exception:
+            pass
+
+
 @dp.message(F.text, ~F.text.startswith("/"))
 async def chat_handler(message: types.Message):
-    text = (message.text or "").strip()
+    await _process_kumar_chat(message, (message.text or "").strip(), voice_reply=False)
+
+
+async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bool = False):
     if not text or text.startswith("/"):
         return
 
@@ -8544,7 +8654,14 @@ async def chat_handler(message: types.Message):
     mem["msg_log"].append(f"[{ts}] Кумар Напасович: {reply_text}")
     mem["msg_log"] = mem["msg_log"][-MAX_MSG_LOG:]
 
-    await message.reply(reply_text)
+    if voice_reply:
+        audio_bytes = await elevenlabs_text_to_speech(reply_text)
+        if audio_bytes:
+            await message.answer_voice(BufferedInputFile(audio_bytes, filename="kumar_voice.mp3"))
+        else:
+            await message.reply(reply_text + "\n\nГолосовой ответ временно недоступен, поэтому отправил текстом.")
+    else:
+        await message.reply(reply_text)
 
 
 
