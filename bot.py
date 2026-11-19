@@ -39,6 +39,7 @@ from kumar_sushnyak import (
 from kumar_social import kumreddit_loop
 import kumar_webapp
 import kumar_chat
+import kumar_account_ai
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -256,6 +257,7 @@ SAFETY_RELAXED = [
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
+ACCOUNT_AI = kumar_account_ai.AccountAIManager(dp, sys.modules[__name__])
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
 chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))
@@ -2965,7 +2967,7 @@ def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKey
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=label,callback_data='menu:section_'+key)]
         for key,label in [('game','🎲 Игра'),('business','💼 Бизнес'),('clan','🏴 Бригада'),('profile','👤 Профиль')]
-    ] + [[InlineKeyboardButton(text='📲 Мини-апп',callback_data='menu:webapp')]])
+    ] + [[InlineKeyboardButton(text='📲 Мини-апп',callback_data='menu:webapp')], [InlineKeyboardButton(text='🤖 AI-автоответчик',callback_data='menu:account_ai')]])
     return text, kb
 
 
@@ -4195,6 +4197,14 @@ async def menu_callback_handler(callback: types.CallbackQuery):
     if action == "main":
         text, kb = render_main_menu(user)
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await callback.answer()
+        return
+
+    if action == "account_ai":
+        if callback.message.chat.type != "private":
+            await callback.answer("AI-автоответчик настраивается только в личке с Кумаром.", show_alert=True)
+            return
+        await ACCOUNT_AI.show_menu(callback.message, user.id, edit=True)
         await callback.answer()
         return
 
@@ -8573,6 +8583,8 @@ async def voice_message_handler(message: types.Message):
 
 @dp.message(F.text, ~F.text.startswith("/"))
 async def chat_handler(message: types.Message):
+    if await ACCOUNT_AI.handle_setup_message(message):
+        return
     await _process_kumar_chat(message, (message.text or "").strip(), voice_reply=False)
 
 
@@ -9305,6 +9317,7 @@ async def main():
     global BOT_INFO
     await discover_working_models()
     await load_memory_from_storage()
+    await ACCOUNT_AI.restore_active()
     await save_memory_to_storage(reason="Начисления при запуске")
     await create_memory_backup(reason="Авто-бэкап при запуске после обновы")
     await start_web_server()
@@ -9321,7 +9334,10 @@ async def main():
     asyncio.create_task(kumreddit_loop(sys.modules[__name__]))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
-    await dp.start_polling(bot)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await ACCOUNT_AI.shutdown()
 
 
 CHAT_ASSISTANT = kumar_chat.register(dp, sys.modules[__name__])
