@@ -274,6 +274,11 @@ class Gameplay:
             other['balance'] -= loot
             other['robbed_ts'] = self.now
             e['balance'] += 100 + loot
+            try:
+                self.B.adjust_wanted(e, 8)
+                self.B.adjust_wanted(other, 3)
+            except Exception:
+                e['wanted'] = min(100, int(e.get('wanted', 0) or 0) + 8)
             reward = 0
             for b in self.data['bounties']:
                 if b['status'] == 'open' and b['target'] == target and b['sponsor'] != uid and not self.friendly(uid, b['sponsor']):

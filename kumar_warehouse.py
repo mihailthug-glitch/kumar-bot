@@ -15,6 +15,15 @@ STREAK_TIMEOUT = 25         # дольше этого серия сбрасыв�
 MAX_SPEED = 9.0             # единиц в секунду (клиент бегает ~6)
 MOVE_SLACK = 0.8
 START_X, START_Z = 6.0, 5.0  # смена начинается в зоне отгрузки
+
+# Типы грузов: id -> (label, mult, xp_mult, weight for random)
+CARGO_TYPES = [
+    ("box", "Обычная коробка", 1.0, 1.0, 55),
+    ("fragile", "Хрупкий груз", 1.25, 1.15, 25),
+    ("rare", "Редкий заказ", 1.8, 1.4, 12),
+    ("hazard", "Опасный груз", 2.2, 1.6, 8),
+]
+
 PICK_X, PICK_Z, PICK_RADIUS = -7.0, 4.0, 3.0
 DROP_X, DROP_Z, DROP_RADIUS = 8.0, 5.0, 3.8
 
@@ -67,6 +76,8 @@ class Warehouse:
                 "daily_earned": int(s["daily_earned"]), "daily_cap": 0,
                 "stage": s["stage"], "order_id": s["order_id"],
                 "last_reward": int(s["last_reward"]),
+                "cargo": str(s.get("cargo_label") or ""),
+                "cargo_id": str(s.get("cargo_id") or "box"),
                 "balance": int(economy.get("balance", 0)),
                 "now": int(self.now),
                 "pos_x": float(s["pos_x"]), "pos_z": float(s["pos_z"]),
@@ -96,6 +107,50 @@ class Warehouse:
             raise WarehouseError("Слишком быстрое перемещение.")
         s["pos_x"], s["pos_z"], s["pos_ts"] = x, z, now
 
+
+    def _roll_cargo(self, s):
+        import random
+        weights = [c[4] for c in CARGO_TYPES]
+        # high streak slightly boosts rare/hazard
+        streak = int(s.get("streak", 0))
+        if streak >= 10:
+            weights = [45, 28, 17, 10]
+        elif streak >= 5:
+            weights = [50, 27, 15, 8]
+        idx = random.choices(range(len(CARGO_TYPES)), weights=weights, k=1)[0]
+        cid, label, mult, xp_m, _ = CARGO_TYPES[idx]
+        s["cargo_id"] = cid
+        s["cargo_label"] = label
+        s["cargo_mult"] = mult
+        s["cargo_xp_mult"] = xp_m
+        return label
+
+    def _roll_event(self, s, reward):
+        """Random warehouse events. Returns (reward_delta, message_suffix)."""
+        import random
+        r = random.random()
+        streak = int(s.get("streak", 0))
+        if r < 0.04:
+            # tip from client
+            tip = max(8, int(reward * 0.35))
+            return tip, f" · 💵 Чаевые +{tip}"
+        if r < 0.07 and streak >= 3:
+            # perfect form bonus
+            bonus = 12 + min(20, streak)
+            return bonus, f" · ⚡ Идеальная форма +{bonus}"
+        if r < 0.09:
+            # spilled — small loss of reward
+            loss = min(reward // 4, 15)
+            return -loss, f" · 😬 Рассыпали −{loss}"
+        if r < 0.11 and s.get("cargo_id") == "hazard":
+            # hazard scare but pay hazard pay
+            extra = 20
+            return extra, f" · ☢️ Надбавка за риск +{extra}"
+        if r < 0.13 and streak > 0 and streak % 10 == 0:
+            mega = 50 + streak * 2
+            return mega, f" · 🔥 Серия x{streak}! Бонус +{mega}"
+        return 0, ""
+
     def act(self, uid, economy, action, order_id="", x=None, z=None):
         supplied_order = str(order_id or "")
         s = self._state(uid)
@@ -111,7 +166,8 @@ class Warehouse:
             s["picked_ts"] = 0
             s["streak"] = 0
             s["pos_x"], s["pos_z"], s["pos_ts"] = START_X, START_Z, now
-            return {"msg": "🟢 Смена началась! Беги к коробке у приёмки.", "kind": "win"}
+            label = self._roll_cargo(s)
+            return {"msg": f"🟢 Смена началась! Первый заказ: {label}.", "kind": "win"}
 
         if not self._active(s):
             raise WarehouseError("Сначала начни смену.")
@@ -160,15 +216,34 @@ class Warehouse:
             combo_bonus = min(6, int(s["streak"]) // 2)
             level_bonus = min(4, max(0, (int(s["level"]) - 1) // 2))
             reward = BASE_REWARD + speed_bonus + combo_bonus + level_bonus
+            cargo_mult = float(s.get("cargo_mult") or 1.0)
+            cargo_xp = float(s.get("cargo_xp_mult") or 1.0)
+            cargo_label = str(s.get("cargo_label") or "Заказ")
+            reward = int(reward * cargo_mult)
             try:
                 priv = self.B.privilege_multipliers(economy)
                 reward = int(reward * priv.get("farm", 1.0))
                 if priv.get("status_label") == "god":
                     reward = max(reward, 200)
-                xp_gain = int(12 * priv.get("xp", 1.0))
+                xp_gain = int(12 * cargo_xp * priv.get("xp", 1.0))
             except Exception:
-                xp_gain = 12
-            economy["balance"] = int(economy.get("balance", 0)) + reward
+                xp_gain = int(12 * cargo_xp)
+            ev_delta, ev_msg = self._roll_event(s, reward)
+            reward = max(1, reward + ev_delta)
+            # milestone: every 5 streak
+            if int(s["streak"]) > 0 and int(s["streak"]) % 5 == 0:
+                mile = 15 + int(s["streak"])
+                reward += mile
+                ev_msg += f" · 🎯 Рубеж x{s['streak']} +{mile}"
+            try:
+                from kumar_tx import credit
+                credit(economy, reward, reason=f"Склад: {cargo_label}", now=now)
+            except Exception:
+                economy["balance"] = int(economy.get("balance", 0)) + reward
+            # heat reduction for honest work
+            heat = int(economy.get("wanted", 0) or 0)
+            if heat > 0 and reward > 0:
+                economy["wanted"] = max(0, heat - 1)
             s["daily_earned"] = int(s.get("daily_earned", 0)) + reward
             s["orders_done"] = int(s["orders_done"]) + 1
             s["xp"] = int(s["xp"]) + xp_gain
@@ -182,7 +257,8 @@ class Warehouse:
             s["order_id"] = uuid.uuid4().hex[:12]
             s["order_ts"] = now
             s["picked_ts"] = 0
-            msg = f"✅ +{reward} напасов · +{xp_gain} XP · серия x{s['streak']}"
-            return {"msg": msg, "kind": "win", "reward": reward, "streak": int(s["streak"])}
+            next_label = self._roll_cargo(s)
+            msg = f"✅ {cargo_label}: +{reward} 🚬 · +{xp_gain} XP · серия x{s['streak']}{ev_msg}\n📦 Далее: {next_label}"
+            return {"msg": msg, "kind": "win", "reward": reward, "streak": int(s["streak"]), "cargo": cargo_label, "next_cargo": next_label}
 
         raise WarehouseError("Неизвестное действие склада.")

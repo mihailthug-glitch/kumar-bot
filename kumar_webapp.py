@@ -151,7 +151,7 @@ class KumarWebApi:
             "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "is_owner": B.is_owner(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "nickname": str(econ.get("nickname") or ""),
             "status": str(econ.get("status") or "none"), "role": str(econ.get("role") or "user"),
             "custom_title": str(econ.get("custom_title") or "")[:20], "temp_debuff": str(econ.get("temp_debuff") or ""),
-            "god_mode": bool(econ.get("god_mode")),
+            "god_mode": bool(econ.get("god_mode")), "wanted": int(econ.get("wanted", 0) or 0),
             "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
             "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
             "title": B.get_title(auth), "title_next": nxt[1] if nxt else None,
@@ -350,19 +350,17 @@ class KumarWebApi:
         return {'msg':'Оформление сохранено.'}
 
     async def act_pay(self, tg, body):
+        from kumar_tx import transfer, TxError
         target, other = self._target_economy(tg, body)
         amount = _int(body.get('amount'), 1)
         econ = self._econ(tg)
-        if amount > econ['balance']:
-            raise ApiError('Не хватает напасов.')
         priv = self.B.privilege_multipliers(econ)
         fee_mult = float(priv.get('transfer_fee', 1.0))
-        fee = int(amount * 0.05 * fee_mult) if fee_mult > 0 else 0  # base 5% fee, reduced by privilege
-        total = amount + fee
-        if total > econ['balance']:
-            raise ApiError(f'Нужно {total} (перевод {amount} + комиссия {fee}).')
-        econ['balance'] -= total
-        other['balance'] += amount
+        fee = int(amount * 0.05 * fee_mult) if fee_mult > 0 else 0
+        try:
+            transfer(econ, other, amount, fee=fee, reason='Перевод', now=self.B.now_local().timestamp())
+        except TxError as e:
+            raise ApiError(str(e)) from e
         await self._save()
         fee_note = f' (комиссия {fee})' if fee else ' (без комиссии 💎)'
         try:
@@ -598,9 +596,17 @@ class KumarWebApi:
                 B.POLICE_ENCOUNTERS[enc] = {"user_id": uid, "created_ts": time.time()}
                 if len(B.POLICE_ENCOUNTERS) > 150:
                     B.POLICE_ENCOUNTERS.pop(next(iter(B.POLICE_ENCOUNTERS)), None)
-                return {"outcome": "police", "msg": "🚨 Облава! Тебя поймала полиция.", "kind": "err"}
+                try:
+                    self.B.adjust_wanted(econ, 12)
+                except Exception:
+                    pass
+                return {"outcome": "police", "msg": "🚨 Облава! Тебя поймала полиция. Розыск +12.", "kind": "err"}
             if random.random() < (100 - chance) / 100.0:
                 await self._save()
+                try:
+                    self.B.adjust_wanted(econ, 2)
+                except Exception:
+                    pass
                 return {"outcome": "fail", "msg": "❌ Ненаход. 60 напасов улетели в трубу.", "kind": "err"}
             base_profit = zamut_profit(random.randint(*ZAMUT_REWARD), econ)
             priv = B.privilege_multipliers(econ)
@@ -1057,6 +1063,66 @@ class KumarWebApi:
     async def act_admin_players(self, tg, body):
         # POST with search body — same as GET logic
         return await self.get_admin_players(tg, body)
+
+
+    async def act_clan_treasury(self, tg, body):
+        uid = int(tg["id"])
+        action = str(body.get("action") or "deposit")
+        amount = _int(body.get("amount"), 50)
+        if action == "deposit":
+            ok, msg = self.B.clan_deposit(uid, amount)
+        elif action == "withdraw":
+            ok, msg = self.B.clan_withdraw(uid, amount)
+        elif action == "set_role":
+            ok, msg = self.B.clan_set_role(uid, _int(body.get("target"), 1), str(body.get("role") or "member"))
+        else:
+            raise ApiError("Неизвестное действие казны.")
+        if not ok:
+            raise ApiError(msg)
+        await self._save()
+        return {"msg": msg, "kind": "ok"}
+
+    async def act_car_tune(self, tg, body):
+        """Garage: light tune — +profit or +chance for active car, costs napas."""
+        from kumar_tx import debit, TxError
+        econ = self._econ(tg)
+        car_id = str(body.get("car_id") or econ.get("active_car") or "")
+        kind = str(body.get("kind") or "profit")  # profit | chance | paint
+        cars = list(econ.get("cars") or [])
+        car = next((c for c in cars if c.get("id") == car_id), None)
+        if not car and car_id in ("bmw_e39", "boomer"):
+            raise ApiError("Магазинные тачки тюнингуются через Сани (контакты).")
+        if not car:
+            raise ApiError("Выбери свою тачку из гаража.")
+        levels = car.setdefault("tune", {"profit": 0, "chance": 0})
+        if kind == "paint":
+            color = re.sub(r"[^\w\s#]", "", str(body.get("color") or ""))[:20]
+            cost = 2500
+            try:
+                debit(econ, cost, reason="Покраска авто", now=self.B.now_local().timestamp())
+            except TxError as e:
+                raise ApiError(str(e)) from e
+            car["paint"] = color or "custom"
+            await self._save()
+            return {"msg": f"🎨 Покраска «{car['paint']}» нанесена (−{cost}).", "kind": "win"}
+        if kind not in ("profit", "chance"):
+            raise ApiError("Тюнинг: profit, chance или paint.")
+        lvl = int(levels.get(kind, 0))
+        if lvl >= 5:
+            raise ApiError("Максимум 5 уровней тюнинга.")
+        cost = 5000 + lvl * 4000
+        try:
+            debit(econ, cost, reason=f"Тюнинг {kind}", now=self.B.now_local().timestamp())
+        except TxError as e:
+            raise ApiError(str(e)) from e
+        levels[kind] = lvl + 1
+        if kind == "profit":
+            car["profit"] = int(car.get("profit", 0)) + 3
+        else:
+            car["chance"] = int(car.get("chance", 0)) + 1
+        await self._save()
+        return {"msg": f"🔧 Тюнинг {kind} ур.{levels[kind]} (−{cost}).", "kind": "win", "car": car}
+
 
 class RateLimiter:
     def __init__(self, limit=30, window=10.0):

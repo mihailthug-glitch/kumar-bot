@@ -486,7 +486,7 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
             "quest_progress": 0, "last_quest_ts": 0.0, "pet": None, "duels_won": 0,
             "zamuts_done": 0, "reputation": 0, "reputation_updated_ts": 0.0,
             "status": "none", "role": "user", "custom_title": "", "temp_debuff": "",
-            "god_mode": False,
+            "god_mode": False, "wanted": 0,
         }
         _ECONOMY_READY.add(uid)
 
@@ -499,7 +499,7 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
             "last_quest_ts": 0.0, "pet": None, "duels_won": 0, "zamuts_done": 0,
             "reputation": 0, "reputation_updated_ts": 0.0,
             "status": "none", "role": "user", "custom_title": "", "temp_debuff": "",
-            "god_mode": False,
+            "god_mode": False, "wanted": 0,
         }
         for key, value in defaults.items():
             e.setdefault(key, value)
@@ -513,6 +513,7 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     e.setdefault("custom_title", "")
     e.setdefault("temp_debuff", "")
     e.setdefault("god_mode", False)
+    e.setdefault("wanted", 0)
     if int(user_id) == OWNER_TELEGRAM_ID:
         e["role"] = "owner"
         # Keep in admins list for legacy
@@ -758,6 +759,10 @@ def create_clan(owner_id: int, name: str, emoji: str = "🏴") -> tuple[bool, st
         "authority": 0,
         "created_ts": now_local().timestamp(),
         "description": "",
+        "roles": {str(owner_id): "leader"},
+        "history": [],
+        "level": 1,
+        "war_ready_ts": 0.0,
     }
     owner_econ["balance"] -= 500
     owner_econ["clan_id"] = clan_id
@@ -945,6 +950,87 @@ def get_kebab_shop_hourly_yield(biz: dict) -> tuple[int, int]:
     return gross_napas, gross_auth
 
 
+
+
+def ensure_clan_shape(clan: dict) -> dict:
+    clan.setdefault("roles", {})
+    clan.setdefault("history", [])
+    clan.setdefault("level", 1)
+    clan.setdefault("balance", 0)
+    clan.setdefault("authority", 0)
+    if clan.get("owner_id") is not None:
+        clan["roles"].setdefault(str(clan["owner_id"]), "leader")
+    return clan
+
+
+def clan_deposit(user_id: int, amount: int) -> tuple[bool, str]:
+    from kumar_tx import debit, TxError
+    econ = get_user_economy(user_id)
+    clan = get_clan(econ.get("clan_id"))
+    if not clan:
+        return False, "Ты не в бригаде."
+    ensure_clan_shape(clan)
+    amount = int(amount)
+    if amount < 50:
+        return False, "Минимум 50 напасов."
+    try:
+        debit(econ, amount, reason="Взнос в казну бригады", now=now_local().timestamp())
+    except TxError as e:
+        return False, str(e)
+    clan["balance"] = int(clan.get("balance", 0)) + amount
+    clan["history"] = (clan.get("history") or [])[-40:] + [{
+        "ts": now_local().timestamp(), "uid": user_id, "kind": "deposit", "amount": amount
+    }]
+    return True, f"В казну бригады внесено {amount}. Всего: {clan['balance']}."
+
+
+def clan_withdraw(user_id: int, amount: int) -> tuple[bool, str]:
+    from kumar_tx import credit, TxError
+    econ = get_user_economy(user_id)
+    clan = get_clan(econ.get("clan_id"))
+    if not clan:
+        return False, "Ты не в бригаде."
+    ensure_clan_shape(clan)
+    role = clan.get("roles", {}).get(str(user_id), "member")
+    if user_id != clan.get("owner_id") and role not in ("leader", "officer"):
+        return False, "Снимать с казны могут лидер и офицеры."
+    amount = int(amount)
+    if amount < 50:
+        return False, "Минимум 50 напасов."
+    if int(clan.get("balance", 0)) < amount:
+        return False, "В казне недостаточно напасов."
+    clan["balance"] = int(clan["balance"]) - amount
+    credit(econ, amount, reason="Снятие с казны бригады", now=now_local().timestamp())
+    clan["history"] = (clan.get("history") or [])[-40:] + [{
+        "ts": now_local().timestamp(), "uid": user_id, "kind": "withdraw", "amount": amount
+    }]
+    return True, f"Снято {amount}. В казне: {clan['balance']}."
+
+
+def clan_set_role(actor_id: int, target_id: int, role: str) -> tuple[bool, str]:
+    econ = get_user_economy(actor_id)
+    clan = get_clan(econ.get("clan_id"))
+    if not clan or actor_id != clan.get("owner_id"):
+        return False, "Только лидер бригады назначает должности."
+    if target_id not in clan.get("members", []):
+        return False, "Игрок не в бригаде."
+    if target_id == clan.get("owner_id"):
+        return False, "Лидер уже на месте."
+    role = str(role or "member").lower()
+    if role not in ("member", "officer", "fighter"):
+        return False, "Должности: member, officer, fighter."
+    ensure_clan_shape(clan)
+    clan["roles"][str(target_id)] = role
+    return True, f"Должность {target_id}: {role}."
+
+
+def adjust_wanted(econ: dict, delta: int, cap: int = 100) -> int:
+    w = max(0, min(cap, int(econ.get("wanted", 0) or 0) + int(delta)))
+    econ["wanted"] = w
+    return w
+
+
+
 def get_kebab_owner_hourly_yield(biz: dict) -> tuple[int, int]:
     income = net_shop_yield(biz, get_global_data()['economy'], get_kebab_shop_hourly_yield(biz))
     if any(a <= now_local().timestamp() < b for a, b in biz.get('sauce_windows', [])):
@@ -1022,7 +1108,11 @@ def get_zamut_win_chance(items: list, econ: dict | None = None) -> int:
     if econ is not None:
         priv = privilege_multipliers(econ)
         chance = int(chance + priv.get("minigame_win", 0) * 100)
-    return min(95, chance)
+        # wanted heat reduces success chance
+        heat = int(econ.get("wanted", 0) or 0)
+        if heat:
+            chance -= min(25, heat // 4)
+    return max(35, min(95, chance))
 
 
 def get_zamut_wait_seconds(items: list, econ: dict | None = None) -> int:

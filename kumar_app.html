@@ -125,7 +125,7 @@ function setMe(me,draw=true){
 }
 function header(o){
   const m=S.me,d=(k)=>o&&m[k]!==o[k]?`<i style="color:var(--${m[k]>o[k]?'grn':'red'})">${m[k]>o[k]?'+':''}${fmt(m[k]-o[k])}</i>`:'';
-  $('#top').innerHTML=`<div class="chip"><small>🚬 Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</div><div class="chip"><small>🔥 Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</div>`;
+  $('#top').innerHTML=`<div class="chip"><small>🚬 Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</div><div class="chip"><small>🔥 Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</div>${(m.wanted>0)?`<div class="chip" style="border-color:#ef4444"><small>🚨 Розыск</small><b>${m.wanted}</b></div>`:''}`;
 }
 function tabs(){const bar=$('#tabs div');bar.innerHTML=TABS.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}"><span>${t[1]}</span>${t[2]}</button>`).join('');const on=bar.querySelector('.on');if(on)bar.scrollLeft=Math.max(0,on.offsetLeft-(bar.clientWidth-on.offsetWidth)/2);fitTabs()}
 function fitTabs(){const n=document.getElementById('tabs');if(n)document.documentElement.style.setProperty('--tabs-h',n.offsetHeight+'px')}
@@ -549,7 +549,7 @@ function viewWarehouse(){
  return `<div class="card"><div class="row between"><h2>📦 Склад Кумара</h2><span class="tag" id="wh-level">Уровень ${w.level||1}</span></div>
  <div class="g2"><div class="card"><small class="mu">🚬 Напасы</small><h2 id="wh-balance">${fmt(w.balance||S.me?.balance||0)}</h2></div><div class="card"><small class="mu">🔥 Серия заказов</small><h2 id="wh-streak">x${w.streak||0}</h2></div><div class="card"><small class="mu">⭐ Опыт</small><h2 id="wh-xp">${w.xp||0}/${w.xp_next||100}</h2></div><div class="card"><small class="mu">📦 Заказы</small><h2 id="wh-orders">${w.orders_done||0}</h2></div></div>
  <p class="mu">Без дневного лимита · 28 🚬 за заказ + бонусы за скорость, серию и уровень · +12 XP за заказ</p><div class="bar"><div id="wh-bar" style="width:${Math.min(100,100*(w.xp||0)/(w.xp_next||100))}%"></div></div>
- <p id="wh-msg">${esc(w.message||'Загружаем склад…')}</p>
+ <p id="wh-msg">${esc(w.message||'Загружаем склад…')}</p>${w.cargo?`<p class="mu">📦 Текущий груз: <b>${esc(w.cargo)}</b></p>`:''}
  <div id="warehouse-world"><canvas id="warehouse-canvas"></canvas><div class="warehouse-hint" id="warehouse-hint">Подойди к коробке и нажми кнопку.</div></div>
  <div class="warehouse-controls"><div id="warehouse-joystick" aria-label="Джойстик"><div id="warehouse-stick"></div></div><button class="btn" id="warehouse-interact">${whLabel(w)}</button></div>
  <p class="mu" id="wh-shift">${w.shift_active?`Смена до: ${cd(w.shift_end||0)}`:''}</p><p class="mu">Быстрые доставки и серии повышают награду — при активной игре выходит примерно 200–300 напасов в минуту.</p></div>`;
