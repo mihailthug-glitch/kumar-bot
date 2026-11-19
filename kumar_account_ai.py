@@ -10,22 +10,18 @@ import html
 import os
 import re
 import time
-import inspect
-import json
-import tempfile
-import urllib.parse
-from datetime import datetime
-from zoneinfo import ZoneInfo
-import aiohttp
 from types import SimpleNamespace
-from collections import defaultdict, deque
+from collections import defaultdict
 from typing import Any
 
 from aiogram import F, types
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from kumar_account_tools import web_search, send_track, recall
+
 OWNER_ID = 8647510533
+FLOOD_MAX = 50
 
 
 class AccountAIManager:
@@ -35,9 +31,6 @@ class AccountAIManager:
         self.pending: dict[int, dict[str, Any]] = {}
         self.clients: dict[int, Any] = {}
         self.client_locks: dict[tuple[int, int], asyncio.Lock] = defaultdict(asyncio.Lock)
-        self.histories: dict[tuple[int, int], deque] = defaultdict(lambda: deque(maxlen=8))
-        self.last_reply_at: dict[tuple[int, int], float] = {}
-        self._semaphore = asyncio.Semaphore(4)
         dp.message.register(self.cmd_accountai, Command("accountai"))
         dp.message.register(self.cmd_apiss, Command("apiss"))
         dp.callback_query.register(self.callback_handler, F.data.startswith("aai:"))
@@ -91,7 +84,7 @@ class AccountAIManager:
                 "🤖 <b>Личный Кумар</b>\n\n"
                 f"Статус: <b>{status}</b>\n"
                 f"Аккаунт: <code>{html.escape(phone)}</code>\n\n"
-                "Автоответов нет. Подключённый аккаунт слушает только твои команды с точкой и сохраняет историю личных переписок для .вспомнить."
+                "Автоответов нет. Подключённый аккаунт слушает только твои команды с точкой. Список команд: <code>.помощь</code>"
             )
         else:
             body = (
@@ -223,6 +216,7 @@ class AccountAIManager:
                 await message.answer("Нужен номер в международном формате, например +48123456789.")
                 return True
             state["phone"] = phone
+            client = None
             try:
                 from telethon import TelegramClient
                 from telethon.sessions import StringSession
@@ -236,7 +230,8 @@ class AccountAIManager:
             except Exception as exc:
                 print(f"[Account AI auth/send code] {type(exc).__name__}")
                 try:
-                    client.disconnect()
+                    if client:
+                        await client.disconnect()
                 except Exception:
                     pass
                 self.pending.pop(user.id, None)
@@ -283,200 +278,47 @@ class AccountAIManager:
             return True
         return False
 
-    def _history_items(self, user_id: int) -> list[dict]:
-        rec = self._records().get(str(user_id)) or {}
-        encrypted = rec.get("history_enc")
-        if not encrypted:
-            return []
-        try:
-            value = json.loads(self._open(encrypted))
-            return value if isinstance(value, list) else []
-        except Exception as exc:
-            print(f"[Account AI history user={user_id}] decrypt/read failed: {type(exc).__name__}")
-            return []
+    async def _flood(self, event, client, args: str):
+        """.флуд текст кол-во — отправляет текст N раз в текущий чат от имени аккаунта."""
+        from telethon.errors import FloodWaitError
 
-    async def _record_history(self, user_id: int, chat_id: int, chat_name: str,
-                              sender_id: int, sender_name: str, text: str):
-        """Store a bounded, encrypted private-chat history for the owner's .вспомнить."""
-        if not text or text.startswith(".") or text.startswith("/"):
+        m = re.match(r"^(.+?)\s+(\d+)$", args or "", re.S)
+        if not m:
+            await event.edit("Формат: <code>.флуд текст 20</code>", parse_mode="html")
             return
-        rec = self._records().get(str(user_id))
-        if not rec:
+        phrase = m.group(1).strip()[:1000]
+        count = int(m.group(2))
+        if not 1 <= count <= FLOOD_MAX:
+            await event.edit(f"Количество должно быть от 1 до {FLOOD_MAX}.", parse_mode="html")
             return
-        items = self._history_items(user_id)
-        items.append({
-            "ts": int(time.time()),
-            "chat_id": int(chat_id),
-            "chat": (chat_name or "Личный чат")[:100],
-            "sender_id": int(sender_id),
-            "sender": (sender_name or "Собеседник")[:80],
-            "text": text[:1200],
-        })
-        items = items[-500:]
+        chat_id = event.chat_id
         try:
-            rec["history_enc"] = self._seal(json.dumps(items, ensure_ascii=False, separators=(",", ":")))
-            rec["_history_dirty"] = int(rec.get("_history_dirty", 0)) + 1
-            if rec["_history_dirty"] >= 10:
-                rec.pop("_history_dirty", None)
-                await self.app.save_memory_to_storage(force=True, reason="История личного аккаунта")
-        except Exception as exc:
-            print(f"[Account AI history user={user_id}] save failed: {type(exc).__name__}")
-
-    async def _web_search_answer(self, query: str) -> str:
-        """Search several public engines, then summarize with any configured model."""
-        if not query.strip():
-            return "Напиши запрос после .поиск."
-        headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
-        timeout = aiohttp.ClientTimeout(total=14, connect=6)
-        engines = [
-            ("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote_plus(query[:250]), "ddg"),
-            ("https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote_plus(query[:250]), "ddg"),
-        ]
-        results = []
-        errors = []
-        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-            for url, engine in engines:
-                try:
-                    async with session.get(url, allow_redirects=True) as response:
-                        if response.status != 200:
-                            errors.append(f"{engine}:{response.status}")
-                            continue
-                        page = await response.text(errors="ignore")
-                    # DDG менял порядок атрибутов; не привязываемся к одному HTML-шаблону.
-                    for match in re.finditer(r"<a\b([^>]*class=[\"'][^\"']*(?:result__a|result-link)[^\"']*[\"'][^>]*)>(.*?)</a>", page, re.I | re.S):
-                        attrs, title_html = match.group(1), match.group(2)
-                        href_m = re.search(r"href=[\"']([^\"']+)", attrs, re.I)
-                        if not href_m:
-                            continue
-                        href = html.unescape(href_m.group(1))
-                        if "uddg=" in href:
-                            try:
-                                href = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
-                            except Exception:
-                                pass
-                        title = html.unescape(re.sub(r"<[^>]+>", "", title_html)).strip()
-                        if title and href.startswith(("http://", "https://")):
-                            results.append((title, href))
-                        if len(results) >= 7:
-                            break
-                    if results:
-                        break
-                except Exception as exc:
-                    errors.append(type(exc).__name__)
-        # Дополнительный источник: DuckDuckGo Instant Answer API (если HTML заблокирован).
-        if not results:
+            await event.delete()
+        except Exception:
+            pass
+        sent = 0
+        while sent < count:
             try:
-                api_url = "https://api.duckduckgo.com/?q=" + urllib.parse.quote_plus(query[:250]) + "&format=json&no_html=1&skip_disambig=1"
-                async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-                    async with session.get(api_url) as response:
-                        if response.status == 200:
-                            data = await response.json(content_type=None)
-                            abstract = data.get("AbstractText") or ""
-                            abstract_url = data.get("AbstractURL") or ""
-                            if abstract:
-                                results.append((abstract[:600], abstract_url or "https://duckduckgo.com/"))
-                            for topic in data.get("RelatedTopics", [])[:6]:
-                                if isinstance(topic, dict) and topic.get("Text") and topic.get("FirstURL"):
-                                    results.append((topic["Text"][:400], topic["FirstURL"]))
+                await client.send_message(chat_id, phrase)
+                sent += 1
+                await asyncio.sleep(0.5)  # небольшая пауза, чтобы Telegram не ограничил аккаунт
+            except FloodWaitError as exc:
+                if exc.seconds > 60:
+                    break
+                await asyncio.sleep(exc.seconds + 1)
             except Exception as exc:
-                errors.append(type(exc).__name__)
-        if not results:
-            raise RuntimeError("Не удалось получить результаты поиска: " + ",".join(errors[:4]))
-        source_text = "\n\n".join(f"{i+1}. {title}\n{url}" for i, (title, url) in enumerate(results[:7]))
-        prompt = (
-            "Ответь на запрос пользователя, опираясь на найденные результаты. Не выдумывай факты. "
-            "Если источники не дают ответа — прямо скажи. Дай краткий ответ на русском и добавь до 3 ссылок.\n\n"
-            f"Запрос: {query[:250]}\n\nРезультаты:\n{source_text}"
-        )
-        system = "Ты — поисковый помощник Кумара. Проверяй, что вывод следует из источников; отделяй факты от предположений. Кратко и по делу."
-        answer = ""
-        # Основной маршрутизатор уже перебирает активные Gemini-модели, OpenAI и Groq.
-        try:
-            answer = (await self.app.generate_kumar_reply(prompt, system_override=system) or "").strip()
-        except Exception as exc:
-            errors.append("router:" + type(exc).__name__)
-        unavailable = ("сейчас недоступны gemini", "недоступны gemini", "проверь ключи и лимиты", "не удалось получить ответ")
-        if not answer or any(x in answer.lower() for x in unavailable):
-            for name in ("openai_chat_fallback", "groq_chat_fallback"):
-                fn = getattr(self.app, name, None)
-                if not fn:
-                    continue
-                try:
-                    candidate = (await fn(prompt, system) or "").strip()
-                    if candidate:
-                        answer = candidate
-                        break
-                except Exception as exc:
-                    errors.append(name + ":" + type(exc).__name__)
-        if not answer:
-            answer = "Нашёл источники, но сейчас ни одна подключённая модель не смогла собрать ответ. Ссылки:\n" + "\n".join(u for _, u in results[:5])
-        return answer[:3500]
-
-    async def _send_youtube_track(self, event, client, query: str, own_id: int):
-        """Find one YouTube result and send its audio when yt-dlp is installed."""
-        if not query:
-            await event.edit("Напиши исполнителя и название: <code>.трек Miyagi Captain</code>", parse_mode="html")
-            return
-        try:
-            import yt_dlp
-        except ImportError:
-            await event.edit("⚠️ Для .трек не установлен yt-dlp. Добавь в requirements.txt строку <code>yt-dlp</code> и перезапусти Render.", parse_mode="html")
-            return
-        await event.edit("🎧 Ищу трек на YouTube и готовлю аудио…", parse_mode=None)
-        try:
-            with tempfile.TemporaryDirectory(prefix="kumar_track_") as tmp:
-                opts = {
-                    "format": "bestaudio[ext=m4a]/bestaudio",
-                    "outtmpl": os.path.join(tmp, "%(title).80s.%(ext)s"),
-                    "noplaylist": True,
-                    "quiet": True,
-                    "no_warnings": True,
-                    "default_search": "ytsearch1",
-                    "max_filesize": 48 * 1024 * 1024,
-                    "socket_timeout": 18,
-                    "retries": 1,
-                    "extractor_retries": 1,
-                }
-                info = await asyncio.to_thread(self._download_youtube_audio, yt_dlp, opts, query)
-                filepath = info.get("filepath") or info.get("_filename")
-                if not filepath or not os.path.isfile(filepath):
-                    # yt-dlp may return a postprocessed path under requested_downloads.
-                    requested = info.get("requested_downloads") or []
-                    filepath = requested[0].get("filepath") if requested else None
-                if not filepath or not os.path.isfile(filepath):
-                    raise RuntimeError("downloaded file missing")
-                title = str(info.get("title") or query)[:180]
-                await event.delete()
-                await client.send_file(event.chat_id, filepath, caption=f"🎵 <b>{html.escape(title)}</b>\nИсточник: YouTube", parse_mode="html", force_document=False)
-        except Exception as exc:
-            print(f"[Account AI track user={own_id}] {type(exc).__name__}")
-            try:
-                await event.edit("⚠️ Не удалось получить аудио. Попробуй другое название или проверь доступ YouTube на Render.", parse_mode=None)
-            except Exception:
-                await client.send_message(event.chat_id, "⚠️ Не удалось получить аудио. Попробуй другое название.")
-
-    @staticmethod
-    def _download_youtube_audio(yt_dlp, options, query):
-        with yt_dlp.YoutubeDL(options) as ydl:
-            info = ydl.extract_info("ytsearch1:" + query[:180], download=True)
-            if isinstance(info, dict) and info.get("entries"):
-                return info["entries"][0]
-            return info
+                print(f"[Account AI flood] {type(exc).__name__}")
+                break
 
     async def _run_account_command(self, event, client, own_id: int):
         """Личные команды подключённого Telegram-аккаунта. Текстовый ответ редактирует команду."""
         raw = (event.raw_text or "").strip()
-        if not raw:
+        if not raw.startswith("."):
             return False
 
-        # Команды пишутся через точку, чтобы не конфликтовать с обычными slash-командами.
         first, *tail = raw.split(maxsplit=1)
         cmd = first.lower().lstrip(".").rstrip(".")
         args = tail[0].strip() if tail else ""
-        if cmd in {"пинг", "ping"}:
-            cmd = "пинг"
-        elif not first.startswith("."):
-            return False
 
         async def edit(text: str):
             await event.edit(text[:3900], parse_mode="html")
@@ -484,24 +326,23 @@ class AccountAIManager:
         if cmd in {"help", "помощь"}:
             await edit(
                 "🤖 <b>Личный Кумар — команды</b>\n\n"
-                "• <code>.поиск запрос</code> — поиск в интернете через доступные модели\n"
-                "• <code>.трек запрос</code> — найти песню на YouTube и прислать аудио\n"
+                "• <code>.поиск запрос</code> — поиск в интернете\n"
+                "• <code>.трек запрос</code> — найти песню и прислать аудио\n"
+                "• <code>.вспомнить слово</code> — поиск по всем личным перепискам (когда и с кем обсуждал)\n"
+                "• <code>.вспомнить все слово</code> — то же, но ещё и по группам\n"
+                "• <code>.флуд текст 20</code> — отправить текст N раз в этот чат (до 50)\n"
                 "• <code>.бинфо</code> — твоя игровая статистика\n"
-                "• <code>.блок</code> — заблокировать автора сообщения (ответом)\n"
-                "• <code>.анблок</code> — разблокировать автора сообщения (ответом)\n"
-                "• <code>.вспомнить запрос</code> — поиск по сохранённой истории личных чатов\n"
-                "• <code>.вспомнить очистить</code> — удалить сохранённую историю\n"
+                "• <code>.блок</code> / <code>.анблок</code> — заблокировать / разблокировать автора сообщения (ответом)\n"
                 "• <code>.дел 10</code> — удалить последние 10 своих сообщений в этом чате\n"
-                "• <code>.повтор текст 3</code> — повторить до 3 раз, только в «Избранном»\n"
                 "• <code>.пик запрос</code> — сгенерировать картинку\n"
                 "• <code>.айди</code> — ID автора сообщения (ответом)\n"
                 "• <code>.майди</code> — твой Telegram ID\n"
-                "• <code>.пинг</code> — проверить задержку Telegram\n\n"
-                "<i>Все текстовые ответы заменяют исходную команду. История хранится зашифрованной, последние 500 сообщений.</i>"
+                "• <code>.пинг</code> — задержка Telegram\n\n"
+                "<i>Текстовые ответы заменяют исходную команду.</i>"
             )
             return True
 
-        if cmd == "пинг":
+        if cmd in {"пинг", "ping"}:
             started = time.perf_counter()
             await client.get_me()
             latency = max(1, int((time.perf_counter() - started) * 1000))
@@ -553,7 +394,7 @@ class AccountAIManager:
                 info = self.app.build_user_info_text(user, int(event.chat_id), is_self=True)
                 await edit(info)
             except Exception as exc:
-                print(f"[Account AI binfо user={own_id}] {type(exc).__name__}")
+                print(f"[Account AI binfo user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось получить игровую статистику. Возможно, этот чат ещё не зарегистрирован у Кумара.")
             return True
 
@@ -563,15 +404,15 @@ class AccountAIManager:
                 return True
             await edit("🔎 Ищу в интернете…")
             try:
-                result = await self._web_search_answer(args)
+                result = await web_search(self.app, args)
                 await event.edit(result[:3900], parse_mode=None)
             except Exception as exc:
-                print(f"[Account AI search user={own_id}] {type(exc).__name__}")
-                await edit("⚠️ Поиск сейчас не сработал. Попробуй чуть позже.")
+                print(f"[Account AI search user={own_id}] {type(exc).__name__}: {exc}")
+                await edit("⚠️ Поиск сейчас не сработал: " + html.escape(str(exc)[:200]))
             return True
 
         if cmd == "трек":
-            await self._send_youtube_track(event, client, args, own_id)
+            await send_track(event, client, args)
             return True
 
         if cmd == "вспомнить":
@@ -581,28 +422,23 @@ class AccountAIManager:
                     rec.pop("history_enc", None)
                     rec.pop("_history_dirty", None)
                     await self.app.save_memory_to_storage(force=True, reason="Очистка истории личного аккаунта")
-                await edit("🧹 Сохранённая история личных чатов очищена.")
+                await edit("🧹 Старая локальная история удалена.")
                 return True
             if not args:
-                await edit("Напиши фразу для поиска: <code>.вспомнить обсуждали работу</code>")
+                await edit("Напиши слово для поиска: <code>.вспомнить работа</code>")
                 return True
-            words = [w.lower() for w in re.findall(r"[\wё-]+", args) if len(w) > 1]
-            items = self._history_items(own_id)
-            matches = [item for item in items if all(w in (str(item.get("text", "")) + " " + str(item.get("chat", ""))).lower() for w in words)]
-            if not matches:
-                # Fallback to any-term matching, useful for natural-language queries.
-                matches = [item for item in items if any(w in (str(item.get("text", "")) + " " + str(item.get("chat", ""))).lower() for w in words)]
-            if not matches:
-                await edit(f"🧠 По запросу «{html.escape(args[:100])}» в сохранённой истории ничего не нашёл.")
-                return True
-            out = ["🧠 <b>Нашёл в истории:</b>"]
-            for item in matches[-8:][::-1]:
-                stamp = datetime.fromtimestamp(int(item.get("ts", 0)), ZoneInfo("Europe/Warsaw")).strftime("%d.%m.%Y %H:%M")
-                who = html.escape(str(item.get("sender", "Собеседник"))[:60])
-                chat_name = html.escape(str(item.get("chat", "Личный чат"))[:60])
-                body = html.escape(str(item.get("text", ""))[:260])
-                out.append(f"\n<b>{stamp}</b> · {chat_name}\n{who}: {body}")
-            await edit("\n".join(out))
+            include_groups = args.lower().startswith("все ")
+            query = args[4:].strip() if include_groups else args
+            await edit("🧠 Ищу по всем перепискам…")
+            try:
+                await edit(await recall(client, query, own_id, include_groups=include_groups))
+            except Exception as exc:
+                print(f"[Account AI recall user={own_id}] {type(exc).__name__}: {exc}")
+                await edit("⚠️ Поиск по перепискам не удался: " + html.escape(str(exc)[:200]))
+            return True
+
+        if cmd == "флуд":
+            await self._flood(event, client, args)
             return True
 
         if cmd == "дел":
@@ -627,29 +463,6 @@ class AccountAIManager:
             except Exception as exc:
                 print(f"[Account AI delete user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось удалить сообщения. Возможно, часть из них недоступна.")
-            return True
-
-        if cmd == "повтор":
-            if not event.is_private or int(event.chat_id) != own_id:
-                await edit("⚠️ `.повтор` работает только в «Избранном» — чтобы случайно не заспамить людей.")
-                return True
-            m = re.match(r"^(.*?)(?:\s+(\d+))?$", args, re.S)
-            phrase = (m.group(1) or "").strip() if m else ""
-            count = int(m.group(2) or 1) if m else 1
-            if not phrase or not 1 <= count <= 3:
-                await edit("Формат: <code>.повтор текст 3</code> (не более 3 раз).")
-                return True
-            now = time.monotonic()
-            last = getattr(self, "_repeat_last", {}).get(own_id, 0)
-            if now - last < 15:
-                await edit("⏳ Подожди 15 секунд перед следующим повтором.")
-                return True
-            if not hasattr(self, "_repeat_last"):
-                self._repeat_last = {}
-            self._repeat_last[own_id] = now
-            await edit("🔁 Повторяю в «Избранном».")
-            for _ in range(count):
-                await client.send_message("me", phrase[:1000])
             return True
 
         if cmd == "пик":
@@ -726,49 +539,25 @@ class AccountAIManager:
             me = await client.get_me()
             own_id = int(me.id)
 
-            async def on_new_message(event):
-                # Никаких автоматических ответов: только локальная история для .вспомнить.
-                try:
-                    if not event.is_private or int(event.sender_id or 0) == own_id:
-                        return
-                    sender = await event.get_sender()
-                    if getattr(sender, "bot", False):
-                        return
-                    incoming = (event.raw_text or "").strip()
-                    if not incoming:
-                        return
-                    sender_name = " ".join(filter(None, [getattr(sender, "first_name", None), getattr(sender, "last_name", None)])) or "Собеседник"
-                    await self._record_history(user_id, int(event.chat_id), sender_name, int(sender.id), sender_name, incoming)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    print(f"[Account AI history listener user={user_id}] {type(exc).__name__}")
-
-            client.add_event_handler(on_new_message, events.NewMessage(incoming=True))
-
             async def on_own_command(event):
                 try:
-                    raw_text = (event.raw_text or "").strip()
-                    handled = await self._run_account_command(event, client, own_id)
-                    if not handled and event.is_private and raw_text and not raw_text.startswith((".", "/")):
-                        me_obj = await client.get_me()
-                        chat_obj = await event.get_chat()
-                        chat_name = getattr(chat_obj, "first_name", None) or getattr(chat_obj, "title", None) or "Избранное"
-                        await self._record_history(user_id, int(event.chat_id), chat_name, own_id, "Я", raw_text)
+                    await self._run_account_command(event, client, own_id)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    print(f"[Account AI own command user={user_id}] {type(exc).__name__}")
+                    print(f"[Account AI own command user={user_id}] {type(exc).__name__}: {exc}")
 
             client.add_event_handler(on_own_command, events.NewMessage(outgoing=True))
             self.clients[user_id] = client
             rec["enabled"] = True
             rec["telegram_user_id"] = own_id
+            rec.pop("history_enc", None)  # локальная история больше не нужна: .вспомнить ищет через Telegram
+            rec.pop("_history_dirty", None)
             await self.app.save_memory_to_storage(force=True, reason="Запуск личного режима аккаунта")
-            await self._notify_saved(user_id, "🔄 Личный режим Кумара восстановлен." if restored else "🟢 Личный режим Кумара запущен. Автоответы отключены.")
+            await self._notify_saved(user_id, "🔄 Личный режим Кумара восстановлен." if restored else "🟢 Личный режим Кумара запущен. Список команд: .помощь")
             return True, "Личный режим запущен. Автоответы отключены."
         except Exception as exc:
-            print(f"[Account AI start user={user_id}] {type(exc).__name__}")
+            print(f"[Account AI start user={user_id}] {type(exc).__name__}: {exc}")
             return False, "Не удалось запустить. Проверь настройки шифрования и логи Render."
 
     async def _stop_account(self, user_id: int):
