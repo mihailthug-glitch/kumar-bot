@@ -168,6 +168,7 @@ class KumarWebApi:
                      for k, v in SHOP_ITEMS.items()],
             "has_kebab_shop": B.has_kebab_shop(econ), "kebab_shop_price": KEBAB_SHOP_PRICE,
             "priv": B.privilege_multipliers(econ),
+            "gold_rain": (lambda r: {"amount": int(r.get("amount",0)), "ts": float(r.get("ts",0))} if r and time.time()-float(r.get("ts",0))<3600 and str(uid) not in r.get("claimed",{}) else None)(B.get_global_data().get("gold_rain")),
         }
 
     async def get_warehouse(self, tg, _):
@@ -242,7 +243,10 @@ class KumarWebApi:
                 rows.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "authority": int(e.get("authority", 0)),
                              "balance": int(e.get("balance", 0)), "kebabs": int(e.get("kebabs", 0)),
                              "title": B.get_title(int(e.get("authority", 0))), "badges": self._badges(e),
-                             "clan": (clan.get("emoji") or "🏴") if clan else ""})
+                             "clan": (clan.get("emoji") or "🏴") if clan else "",
+                             "role": str(e.get("role") or "user"), "status": str(e.get("status") or "none"),
+                             "custom_title": str(e.get("custom_title") or "")[:20],
+                             "temp_debuff": str(e.get("temp_debuff") or "")})
         rows.sort(key=lambda r: (r["authority"], r["balance"], r["kebabs"]), reverse=True)
         me = int(tg["id"])
         rank = next((i for i, r in enumerate(rows, 1) if r["id"] == me), None)
@@ -325,10 +329,17 @@ class KumarWebApi:
         econ = self._econ(tg)
         if amount > econ['balance']:
             raise ApiError('Не хватает напасов.')
-        econ['balance'] -= amount
+        priv = self.B.privilege_multipliers(econ)
+        fee_mult = float(priv.get('transfer_fee', 1.0))
+        fee = int(amount * 0.05 * fee_mult) if fee_mult > 0 else 0  # base 5% fee, reduced by privilege
+        total = amount + fee
+        if total > econ['balance']:
+            raise ApiError(f'Нужно {total} (перевод {amount} + комиссия {fee}).')
+        econ['balance'] -= total
         other['balance'] += amount
         await self._save()
-        return {'msg': f'Переведено {amount} игроку {target}.'}
+        fee_note = f' (комиссия {fee})' if fee else ' (без комиссии 💎)'
+        return {'msg': f'Переведено {amount} игроку {target}{fee_note}.'}
 
     async def get_duels(self, tg, _):
         uid, now = int(tg['id']), time.time()
@@ -505,15 +516,27 @@ class KumarWebApi:
         price, emoji, title, _d = SHOP_ITEMS[item]
         if item in econ["items"]:
             raise ApiError("Это у тебя уже есть.")
-        if econ["balance"] < price:
-            raise ApiError(f"Не хватает напасов: нужно {price}.")
-        econ["balance"] -= price
-        B.add_quest_progress(econ, "spend", price)
+        priv = B.privilege_multipliers(econ)
+        disc = float(priv.get("warehouse_discount", 0) or 0)  # reuse discount for shop too
+        paid = int(price * (1.0 - disc))
+        if econ["balance"] < paid:
+            raise ApiError(f"Не хватает напасов: нужно {paid}" + (f" (скидка {int(disc*100)}%)" if disc else f": {price}"))
+        econ["balance"] -= paid
+        cashback = 0
+        if paid >= 10000 and priv.get("cashback", 0):
+            cashback = int(paid * float(priv["cashback"]))
+            econ["balance"] += cashback
+        B.add_quest_progress(econ, "spend", paid)
         econ["items"].append(item)
         if item == "house":
             econ["authority"] += 5000
         await self._save()
-        return {"msg": f"{emoji} {title} куплен!", "kind": "win"}
+        extra = ""
+        if disc:
+            extra += f" · скидка {int(disc*100)}% (−{price - paid})"
+        if cashback:
+            extra += f" · кэшбэк +{cashback}"
+        return {"msg": f"{emoji} {title} куплен!{extra}", "kind": "win"}
 
     async def act_zamut(self, tg, _):
         B, econ, uid = self.B, self._econ(tg), int(tg["id"])
@@ -609,18 +632,41 @@ class KumarWebApi:
             raise ApiError("Выбери цвет.")
         if econ["balance"] < bet:
             raise ApiError("Не хватает напасов на ставку.")
+        priv = B.privilege_multipliers(econ)
         econ["balance"] -= bet
         r = random.random()
+        # Premium+ slight edge on win chance already in zamut; for casino use minigame_win as soft edge
+        edge = float(priv.get("minigame_win", 0)) * 0.5
         landed = "red" if r < 0.4865 else "black" if r < 0.973 else "green"
         won = landed == color
+        # Small bias: re-roll loss with edge probability for premium
+        if not won and edge and random.random() < edge:
+            won = True
+            landed = color
         profit = (bet * (GREEN_MULTIPLIER - 1) if landed == "green" else bet) if won else 0
+        extra = ""
         if won:
+            # 15% chance to double win for premium+
+            if priv.get("status_label") in ("premium", "god") and random.random() < 0.15:
+                profit *= 2
+                extra = " ✨ Удвоение выигрыша!"
             econ["balance"] += bet + profit
+        else:
+            # Insurance: up to 2 loss insurances/day for premium — return 70% of stake
+            day_key = B.now_local().date().isoformat()
+            if econ.get("insure_day") != day_key:
+                econ["insure_day"] = day_key
+                econ["insure_used"] = 0
+            if priv.get("status_label") in ("premium", "god") and int(econ.get("insure_used", 0)) < 2:
+                refund = int(bet * 0.70)
+                econ["balance"] += refund
+                econ["insure_used"] = int(econ.get("insure_used", 0)) + 1
+                extra = f" 🛡️ Страховка вернула {refund} (осталось {2 - econ['insure_used']}/2)"
         B.CASINO_BETS[int(tg["id"])] = bet
         await self._save()
         names = {"red": "красное", "black": "чёрное", "green": "зелёное"}
         return {"landed": landed, "won": won, "kind": ("jackpot" if landed == "green" else "win") if won else "err",
-                "msg": f"Выпало {names[landed]}: " + (f"+{profit} напасов!" if won else f"−{bet} напасов.")}
+                "msg": f"Выпало {names[landed]}: " + (f"+{profit} напасов!{extra}" if won else f"−{bet} напасов.{extra}")}
 
     async def act_pet_feed(self, tg, _):
         ok, msg = self.B._pet_feed(self._econ(tg))
@@ -847,6 +893,68 @@ class KumarWebApi:
         rain.setdefault("claimed", {})[uid] = time.time()
         await self._save()
         return {"msg": f"Забрал {amount} напасов из золотого дождя!", "kind": "win", "balance": econ["balance"]}
+
+    async def act_passive_income(self, tg, _):
+        """PREMIUM+ hourly passive napas. Call from client or on snapshot."""
+        B, econ = self.B, self._econ(tg)
+        priv = B.privilege_multipliers(econ)
+        if not priv.get("passive_hourly"):
+            raise ApiError("Пассивный доход только для PREMIUM и выше.")
+        now = time.time()
+        last = float(econ.get("passive_ts", 0) or 0)
+        hours = int((now - last) // 3600) if last else 1
+        if hours < 1:
+            left = int(3600 - (now - last))
+            raise ApiError(f"Следующий пассив через {left // 60} мин.")
+        hours = min(hours, 24)  # cap backlog
+        # ~0.3–0.8% of balance per hour, min 150, max 8000
+        rate = random.uniform(0.003, 0.008)
+        per = max(150, min(8000, int(max(0, econ["balance"]) * rate)))
+        total = per * hours
+        econ["balance"] = int(econ.get("balance", 0)) + total
+        econ["passive_ts"] = now
+        await self._save()
+        return {"msg": f"💎 Пассив: +{total} напасов за {hours} ч.", "kind": "win", "balance": econ["balance"]}
+
+    async def act_racketeer(self, tg, _):
+        """PREMIUM 'Щипануть' — take 1% (cap 5000) from random statusless player, once per 12h."""
+        B, econ = self.B, self._econ(tg)
+        priv = B.privilege_multipliers(econ)
+        if not priv.get("racketeer"):
+            raise ApiError("Щипануть доступно только PREMIUM и выше.")
+        now = time.time()
+        last = float(econ.get("racket_ts", 0) or 0)
+        if now - last < 12 * 3600:
+            left = int(12 * 3600 - (now - last))
+            raise ApiError(f"Щипануть через {left // 3600} ч {left % 3600 // 60} мин.")
+        # pick random victim without status/role
+        candidates = []
+        for uid, e in B.get_global_data()["economy"].items():
+            if not isinstance(e, dict) or not str(uid).isdigit():
+                continue
+            if int(uid) == int(tg["id"]):
+                continue
+            st = str(e.get("status") or "none")
+            role = str(e.get("role") or "user")
+            if st == "none" and role == "user" and int(e.get("balance", 0)) >= 100:
+                candidates.append((int(uid), e))
+        if not candidates:
+            raise ApiError("Некого щипануть — все под крышей.")
+        victim_id, victim = random.choice(candidates)
+        take = min(5000, max(1, int(victim["balance"] * 0.01)))
+        victim["balance"] = int(victim["balance"]) - take
+        econ["balance"] = int(econ.get("balance", 0)) + take
+        econ["racket_ts"] = now
+        # log to global news
+        try:
+            from kumar_fun import news
+            vname = B.resolve_user_display_name(str(victim_id))
+            aname = B.get_player_name(self._user(tg))
+            news(B, f"🤡 {aname} щипанул {vname} на {take} напасов.")
+        except Exception:
+            pass
+        await self._save()
+        return {"msg": f"🤡 Щипанул игрока {victim_id}: +{take} напасов.", "kind": "win", "balance": econ["balance"]}
 
 
 class RateLimiter:

@@ -514,10 +514,12 @@ def get_player_name(user: types.User) -> str:
     return user.first_name or "Братан"
 
 
-def resolve_user_display_name(uid_str: str) -> str:
+def resolve_user_display_name(uid_str: str, with_prefix: bool = True) -> str:
     g = get_global_data()
-    econ = g.get("economy", {}).get(uid_str)
+    econ = g.get("economy", {}).get(str(uid_str))
     if isinstance(econ, dict):
+        if with_prefix:
+            return format_player_prefix(econ)
         if econ.get("nickname"):
             return str(econ["nickname"])
         if econ.get("name"):
@@ -525,10 +527,10 @@ def resolve_user_display_name(uid_str: str) -> str:
     for cid, mem in LONG_TERM_MEMORY.items():
         if cid == "_global" or not isinstance(mem, dict):
             continue
-        uinfo = mem.get("users", {}).get(uid_str)
+        uinfo = mem.get("users", {}).get(str(uid_str))
         if isinstance(uinfo, dict) and uinfo.get("name"):
             return str(uinfo["name"])
-    return f"Пацан #{uid_str[-4:]}"
+    return f"Пацан #{str(uid_str)[-4:]}"
 
 
 def find_user_id_by_name_query(query: str, chat_id: int) -> int | None:
@@ -3205,7 +3207,19 @@ def build_admin_main_kb() -> InlineKeyboardMarkup:
 
 
 def build_user_info_text(target_user: types.User, chat_id: int, is_self: bool = True) -> str:
-    status_label = "👑 Администратор" if is_admin(target_user.id) else "👤 Пользователь"
+    e = get_user_economy(target_user.id)
+    role = str(e.get("role") or "user")
+    st = str(e.get("status") or "none")
+    if role == "owner":
+        status_label = "👑 OWNER"
+    elif role == "admin":
+        status_label = "🛡️ ADMIN"
+    elif st == "premium":
+        status_label = "💎 PREMIUM"
+    elif st == "vip":
+        status_label = "👑 VIP"
+    else:
+        status_label = "👤 Пользователь"
     full_name = html.escape(" ".join(filter(None, [target_user.first_name, target_user.last_name])).strip() or "Без имени")
     username_str = f"@{html.escape(target_user.username)}" if target_user.username else "нет"
 

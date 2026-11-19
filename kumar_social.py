@@ -73,15 +73,23 @@ class Kumreddit:
 
     def account(self, key):
         if key in self.data['virtual']:
-            return dict(self.data['virtual'][key], virtual=True, title='Житель Kumreddit')
+            return dict(self.data['virtual'][key], virtual=True, title='Житель Kumreddit',
+                        role='user', priv_status='none', custom_title='', temp_debuff='')
         if isinstance(key, str) and key.startswith('p:') and key[2:].isdigit():
             e = self.B.get_global_data()['economy'].get(key[2:])
             if isinstance(e, dict):
+                role = str(e.get('role') or 'user')
+                st = str(e.get('status') or 'none')
                 return {'id': key, 'name': self.B.resolve_user_display_name(key[2:])[:40], 'avatar': '👤',
                         'bio': e.get('social_bio', 'Игрок района'), 'avatar_photo': e.get('social_avatar'), 'virtual': False, 'title': self.B.get_title(e.get('authority', 0)),
                         'authority': e.get('authority', 0), 'brigade': (self.B.get_clan(e.get('clan_id')) or {}).get('name', 'Без бригады'),
                         'status': self.status(key), 'black_mark': self.black_mark(key),
-                        'meme_flair': self.data.get('meme_flair', {}).get('author') == key and self.data['meme_flair']['until'] > self.now}
+                        'meme_flair': self.data.get('meme_flair', {}).get('author') == key and self.data['meme_flair']['until'] > self.now,
+                        'role': role, 'priv_status': st,
+                        'custom_title': str(e.get('custom_title') or '')[:20],
+                        'temp_debuff': str(e.get('temp_debuff') or ''),
+                        'is_admin': role in ('admin', 'owner') or self.B.is_admin(int(key[2:])),
+                        'is_owner': role == 'owner' or int(key[2:]) == getattr(self.B, 'OWNER_TELEGRAM_ID', 0)}
         raise RuleError('Профиль не найден.')
 
     def touch(self, uid, target):

@@ -101,6 +101,24 @@ def test_zamut_wait_reduction():
     assert B.get_zamut_wait_seconds([], e) == 0
 
 
+def test_transfer_fee_mult():
+    e = B.get_user_economy(777, "Fee")
+    e["status"] = "none"
+    assert B.privilege_multipliers(e)["transfer_fee"] == 1.0
+    e["status"] = "vip"
+    assert B.privilege_multipliers(e)["transfer_fee"] == 0.5
+    e["status"] = "premium"
+    assert B.privilege_multipliers(e)["transfer_fee"] == 0.0
+
+
+def test_racketeer_flag():
+    e = B.get_user_economy(888, "Rack")
+    e["status"] = "vip"
+    assert not B.privilege_multipliers(e)["racketeer"]
+    e["status"] = "premium"
+    assert B.privilege_multipliers(e)["racketeer"]
+
+
 if __name__ == "__main__":
     setup_module()
     test_owner_forced()
@@ -112,4 +130,6 @@ if __name__ == "__main__":
     test_cannot_demote_true_owner_logic()
     test_format_prefix()
     test_zamut_wait_reduction()
+    test_transfer_fee_mult()
+    test_racketeer_flag()
     print("All privilege tests passed.")

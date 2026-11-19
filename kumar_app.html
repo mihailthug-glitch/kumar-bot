@@ -67,6 +67,9 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 #warehouse-world{position:relative;height:300px;border-radius:16px;overflow:hidden;background:#101820;border:1px solid var(--bd);touch-action:none}#warehouse-canvas{display:block;width:100%;height:100%;touch-action:none}.warehouse-hint{position:absolute;left:8px;right:8px;bottom:8px;padding:7px 9px;border-radius:10px;background:#07100dcc;color:#d8e6d9;font-size:11px;pointer-events:none}.warehouse-controls{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px}#warehouse-joystick{width:104px;height:104px;flex:none;border-radius:50%;background:#29352dcc;border:2px solid #82927c;display:grid;place-items:center;touch-action:none}#warehouse-stick{width:42px;height:42px;border-radius:50%;background:var(--lime);box-shadow:0 3px 12px #0008;pointer-events:none}#warehouse-interact{flex:1;min-height:58px}@media(min-width:700px){#warehouse-world{height:420px}.warehouse-controls{max-width:430px}}
 #lg-world{position:relative;height:380px;border-radius:16px;overflow:hidden;background:#1a2228;border:1px solid var(--bd);touch-action:none}#lg-canvas{display:block;width:100%;height:100%;touch-action:none}.lg-hint{position:absolute;left:8px;right:8px;bottom:8px;padding:7px 9px;border-radius:10px;background:#07100dcc;color:#d8e6d9;font-size:12px;pointer-events:none;text-align:center}.lg-controls{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px}#lg-joystick{width:104px;height:104px;flex:none;border-radius:50%;background:#29352dcc;border:2px solid #82927c;display:grid;place-items:center;touch-action:none}#lg-stick{width:42px;height:42px;border-radius:50%;background:var(--lime);box-shadow:0 3px 12px #0008;pointer-events:none}#lg-interact{flex:1;min-height:58px;font-size:15px}#lg-master{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#ff4d5ecc;color:#fff;padding:6px 14px;border-radius:20px;font-weight:700;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;z-index:5}.lg-progress{position:absolute;left:50%;bottom:50px;transform:translateX(-50%);width:140px;height:10px;background:#0006;border-radius:6px;overflow:hidden;display:none}#lg-progress-bar{height:100%;width:0;background:var(--lime);transition:width .1s linear}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.7}}
+.premium-frame{box-shadow:0 0 0 2px #A855F7,0 0 18px #A855F766,inset 0 0 12px #A855F722;animation:neonGlow 2s ease-in-out infinite alternate}
+.vip-frame{box-shadow:0 0 0 2px #FFD700,0 0 12px #FFD70055}
+@keyframes neonGlow{from{box-shadow:0 0 0 2px #A855F7,0 0 12px #A855F755}to{box-shadow:0 0 0 2px #C084FC,0 0 22px #C084FC99}}
 </style></head><body>
 <div id="app"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs"><div></div></nav><div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
@@ -96,6 +99,7 @@ async function act(path,body){
 function setMe(me,draw=true){
   if(S.me&&me.now<S.me.now)return;
   const o=S.me;S.me=me;document.documentElement.style.setProperty('--lime',me.themes?.[me.profile_theme]?.[1]||'#b8f23c');header(o);
+  window._goldRain=me.gold_rain||null;
   if(me.police&&S.tab!=='move'&&!S.policeShown){S.policeShown=1;S.tab='move'}
   if(draw)render();
 }
@@ -116,11 +120,14 @@ setInterval(tick,1000);
 /* ---------- экраны ---------- */
 function viewHome(){
   const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,ev=m.event,p=m.pet;
-  return `<div class="card hero"><div class="row"><div class="ava">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h3 style="font-size:19px">${esc(m.name)} ${(m.earned_badges||[]).join(" ")}</h3>
+  const stBadge=m.role==='owner'?'👑 OWNER':m.role==='admin'?'🛡️ ADMIN':m.status==='premium'?'💎 PREMIUM':m.status==='vip'?'👑 VIP':'';
+  const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
+  return `<div class="card hero ${frameCls}"><div class="row"><div class="ava">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h3 style="font-size:19px">${renderPlayerName(m)} ${(m.earned_badges||[]).join(" ")}</h3>${stBadge?`<span class="tag" style="margin-top:4px">${stBadge}</span>`:''}
   <span class="tag">🏆 ${esc(m.title)}</span>${m.clan?`<span class="tag">${esc(m.clan.emoji)} ${esc(m.clan.name)}</span>`:''}</div></div>
   <div><div class="row between mu" style="margin-bottom:6px"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} pts`:'Максимальный титул'}</span><span>${m.title_pct}%</span></div><div class="bar"><div style="width:${m.title_pct}%"></div></div></div>
   <div>${m.badges.map(b=>`<span class="tag">${esc(b)}</span>`).join('')||'<span class="mu">Инвентарь пуст — загляни в магазин</span>'}</div>${(m.garage||[]).map(c=>`<p>🚘 ${esc(c.name)} · ${esc(c.rarity)} · ${c.wait} сек. · +${c.auth} 🔥 · +${c.chance}% шанс · +${c.profit}% выплата ${c.broken?'🔧 сломана':''}</p>`).join('')}</div>
   <div class="g2"><div class="card"><h3>🎁 Подгон</h3><p class="mu">${free?'Готов забрать 4–10% баланса, минимум 2 000':'Следующий через '+cd(m.free_ts)}</p><button class="btn" data-do="free" ${free?'':'disabled'}>Забрать</button></div>
+  ${(window._goldRain)?`<div class="card" style="background:linear-gradient(135deg,#FFD70033,#FFA50022);border-color:#FFD700"><h3>🌧️ Золотой дождь!</h3><p>+${fmt(window._goldRain.amount||0)} напасов</p><button class="btn" data-claim-rain>Забрать халяву</button></div>`:''}
   <div class="card"><h3>🎯 Квест</h3>${q?`<p class="mu" style="min-height:40px">${esc(q.desc)}</p><div class="bar"><div style="width:${q.completed?100:q.progress*100/q.target}%"></div></div><p class="mu" style="margin:6px 0 0">${q.completed?'✅ Выполнен':`${q.progress}/${q.target} · 🎁 ${q.reward_napas} напасов`}</p>`:'<p class="mu">Нет квеста</p>'}</div></div>
   ${ev?`<div class="card"><h3>${esc(ev.title)}</h3><p class="mu">${esc(ev.desc)} · ещё ${cd(ev.ends_ts)}</p>${ev.joined?'<div class="res">✅ Ты участвуешь</div>':ev.options.map(o=>`<button class="btn alt" style="margin-top:8px" data-ev="${esc(ev.id)}:${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`:''}
   <div class="card row"><div class="em">🐾</div><div class="grow"><h3>${esc(p.name)} · ур. ${p.level}</h3><div class="bar" style="margin:6px 0"><div style="width:${100-p.hunger}%"></div></div><span class="mu">Сытость ${100-p.hunger}% · +${p.bonus}% к замуту</span></div><button class="btn sm" data-do="pet_feed">🥙 60</button></div>
@@ -157,8 +164,8 @@ function viewShop(){
 }
 function viewCity(){
   const sub=S.sub.city,d=S.data[sub],m=S.me;let body=!d?'<div class="skel"></div>':'';
-  if(d&&sub==='top')body=`<div class="card"><h2>🏆 Топ авторитетов</h2><p class="mu">Твоё место: #${d.rank||'—'} из ${d.total}</p>${d.top.map((r,i)=>`<div class="item" ${r.id===m.id?'style="background:#b8f23c14;margin:0 -8px;padding:10px 8px;border-radius:12px"':''}><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="grow"><b>${esc(r.name)}</b> ${r.badges.join('')}<div class="mu">${esc(r.title)} · 🚬 ${fmt(r.balance)} · 🌯 ${r.kebabs}</div></div><span class="num">🔥 ${fmt(r.authority)}</span></div>`).join('')}</div>`;
-  if(d&&sub==='district')body=`<div class="card"><h2>📈 Рейтинг дня</h2><p class="mu">Кто больше поднял авторитет за сутки. Призы: 🥇 500 · 🥈 300 · 🥉 150</p>${d.top.length?d.top.map((r,i)=>`<div class="item"><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="grow"><b>${esc(r.name)}</b></div><span class="num" style="color:var(--grn)">+${fmt(r.gain)}</span></div>`).join(''):'<p class="mu">Пока тихо. Сходи на замут или закрой квест!</p>'}</div>`;
+  if(d&&sub==='top')body=`<div class="card"><h2>🏆 Топ авторитетов</h2><p class="mu">Твоё место: #${d.rank||'—'} из ${d.total}</p>${d.top.map((r,i)=>`<div class="item" ${r.id===m.id?'style="background:#b8f23c14;margin:0 -8px;padding:10px 8px;border-radius:12px"':''}><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="grow"><b>${renderPlayerName(r)}</b> ${r.badges.join('')}<div class="mu">${esc(r.title)} · 🚬 ${fmt(r.balance)} · 🌯 ${r.kebabs}</div></div><span class="num">🔥 ${fmt(r.authority)}</span></div>`).join('')}</div>`;
+  if(d&&sub==='district')body=`<div class="card"><h2>📈 Рейтинг дня</h2><p class="mu">Кто больше поднял авторитет за сутки. Призы: 🥇 500 · 🥈 300 · 🥉 150</p>${d.top.length?d.top.map((r,i)=>`<div class="item"><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="grow"><b>${renderPlayerName(r)}</b></div><span class="num" style="color:var(--grn)">+${fmt(r.gain)}</span></div>`).join(''):'<p class="mu">Пока тихо. Сходи на замут или закрой квест!</p>'}</div>`;
   if(d&&sub==='points')body=`<div class="card"><h2>🏙 Территории</h2><p class="mu">Свободная: ${d.cost} с личного баланса. Чужая: война, 300 из казны, босс/зам. Точка даёт казне +25 🚬 и +3 🔥 в час.</p>${d.points.map(p=>`<div class="item"><div class="grow"><b>${esc(p.name)}</b><div class="mu">${p.owner?esc(p.owner.emoji+' '+p.owner.name):'Свободна'}</div></div>${p.mine?'<span class="tag">Ваша</span>':`<button class="btn sm" data-cap="${esc(p.id)}" ${d.has_clan?'':'disabled'}>${p.owner?'⚔️ Война':'Захватить'}</button>`}</div>`).join('')}${d.has_clan?'':'<p class="mu">Сначала вступи в бригаду (/clan в чате).</p>'}</div>`;
   if(sub==='clans')body=viewGameplay();
   return seg('city',[['top','🏆 Топ'],['district','📈 День'],['points','🏙 Точки'],['clans','🏴 Бригады']])+body;
@@ -202,7 +209,13 @@ function viewClan(g){
 }
 
 function socialAvatar(a,small=false){return a.avatar_photo?`<img class="social-avatar ${small?'tiny':''}" alt="" src="data:${esc(a.avatar_photo.mime)};base64,${esc(a.avatar_photo.data)}">`:`<span class="social-avatar ${small?'tiny':''}" aria-hidden="true">${esc(a.avatar)}</span>`}
-function socialAccount(a){return a.id?`<button class="social-name" data-social-user="${esc(a.id)}">${socialAvatar(a,true)} ${esc(a.name)} ${a.black_mark?'⚫':''} ${a.meme_flair?'🏆 Мем недели':''}<span class="mu">${a.virtual?' · Вымышленный':''}</span></button>`:`<b>🎭 Аноним района</b>`}
+function socialAccount(a){
+  if(!a||!a.id) return `<b>🎭 Аноним района</b>`;
+  const nameHtml = (typeof renderPlayerName==='function')
+    ? renderPlayerName({name:a.name,nickname:a.name,role:a.role,status:a.priv_status||a.status,custom_title:a.custom_title,temp_debuff:a.temp_debuff})
+    : esc(a.name);
+  return `<button class="social-name" data-social-user="${esc(a.id)}">${socialAvatar(a,true)} ${nameHtml} ${a.black_mark?'⚫':''} ${a.meme_flair?'🏆 Мем недели':''}<span class="mu">${a.virtual?' · Вымышленный':''}</span></button>`;
+}
 function socialPages(p){return p?`<div class="row between" style="margin:12px 0"><button class="btn alt sm" data-social-page="${p.page-1}" ${p.page===0?'disabled':''}>← Назад</button><span class="mu">${p.page+1} · всего ${p.total}</span><button class="btn alt sm" data-social-page="${p.page+1}" ${!p.has_next?'disabled':''}>Ещё →</button></div>`:''}
 function socialPost(p){
  const reply=S.socialReply?.post===p.id?S.socialReply:null;
@@ -234,7 +247,16 @@ function viewSocial(){
  if(tab==='following')body=`<div class="card"><h3>Подписки</h3>${socialAccounts(p.following_accounts)}</div>${own?`<div class="card"><h3>Рекомендованные аккаунты</h3>${socialAccounts(d.recommendations)}</div>`:''}`;
  if(tab==='followers')body=`<div class="card"><h3>Подписчики</h3>${socialAccounts(p.followers)}</div>`;
  const edit=own&&S.socialEditing?`<div class="social-edit"><h3>Редактировать профиль</h3><label>Фото аватарки<input id="profile-avatar" type="file" accept="image/jpeg,image/png"></label>${p.avatar_photo?'<label><input id="profile-remove-avatar" type="checkbox" style="width:auto"> Удалить фото</label>':''}<label>Описание<textarea id="profile-bio" class="social-input" maxlength="300" rows="3" placeholder="Расскажи о себе">${esc(p.bio==='Игрок района'?'':p.bio)}</textarea></label><label>Статус на 24 часа<select id="profile-status"><option value="">Оставить текущий</option>${d.statuses.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label><button class="btn" data-social-action="edit_profile">Сохранить</button><button class="btn alt" data-social-edit="cancel">Отмена</button></div>`:'';
- return `<div class="card"><div class="social-profile-head"><div class="social-profile-avatar">${socialAvatar(p)}${own?'<button class="btn alt sm" data-social-edit="open">Редактировать</button>':''}</div><div class="grow"><div class="social-profile-name"><h2>${esc(p.name)} ${p.black_mark?'⚫':''} ${p.meme_flair?'🏆':''}</h2>${!p.virtual?`<span class="social-status">● ${esc(p.status)}</span>`:''}</div><p class="mu">${p.virtual?'Вымышленный житель':'Игрок'} · ${esc(p.title)}</p><p class="social-text">${esc(p.bio)}</p>${!p.virtual?`<p>🔥 ${fmt(p.authority)} · ${esc(p.brigade)}</p><p class="mu">ID: ${esc(p.id.slice(2))}</p>`:''}</div></div><div class="row" style="justify-content:flex-end;margin-top:8px">${reload}</div>${edit}${own?'<button class="btn alt" data-social-compose="1">✍️ Создать пост</button>':`<button class="btn" data-social-action="follow" data-target="${esc(p.id)}" data-enabled="${!p.following}">${p.following?'Отписаться':'Подписаться'}</button><button class="btn alt sm" data-social-report="user">Пожаловаться</button>`}${S.socialReport==='user'?`<textarea id="social-reason" class="social-input" maxlength="300" placeholder="Причина жалобы"></textarea><button class="btn alt" data-social-action="report_user" data-target="${esc(p.id)}">Отправить жалобу</button>`:''}<div class="social-sections">${[['posts','Посты',p.post_count],['wall','Стена',p.wall_count],['following','Подписки',p.following_count],['followers','Подписчики',p.follower_count]].map(([k,label,n])=>`<button class="btn alt sm" data-social-panel="${k}" ${tab===k?'style="color:var(--lime)"':''}>${label} ${n}</button>`).join('')}</div></div>${body}${socialPages(p.pagination)}`;
+ return `<div class="card"><div class="social-profile-head"><div class="social-profile-avatar">${socialAvatar(p)}${own?'<button class="btn alt sm" data-social-edit="open">Редактировать</button>':''}</div><div class="grow"><div class="social-profile-name"><h2>${renderPlayerName({name:p.name,role:p.role,status:p.priv_status||p.status,custom_title:p.custom_title,temp_debuff:p.temp_debuff})} ${p.black_mark?'⚫':''} ${p.meme_flair?'🏆':''}</h2>${!p.virtual?`<span class="social-status">● ${esc(p.status)}</span>`:''}</div><p class="mu">${p.virtual?'Вымышленный житель':'Игрок'} · ${esc(p.title)}${p.role==='owner'?' · 👑 OWNER':p.role==='admin'?' · 🛡️ ADMIN':p.priv_status==='premium'?' · 💎 PREMIUM':p.priv_status==='vip'?' · 👑 VIP':''}</p><p class="social-text">${esc(p.bio)}</p>${!p.virtual?`<p>🔥 ${fmt(p.authority)} · ${esc(p.brigade)}</p><p class="mu">ID: ${esc(p.id.slice(2))}</p>`:''}</div></div><div class="row" style="justify-content:flex-end;margin-top:8px">${reload}</div>${edit}${own?'<button class="btn alt" data-social-compose="1">✍️ Создать пост</button>':`<button class="btn" data-social-action="follow" data-target="${esc(p.id)}" data-enabled="${!p.following}">${p.following?'Отписаться':'Подписаться'}</button><button class="btn alt sm" data-social-report="user">Пожаловаться</button>`}${(S.me.is_admin||S.me.is_owner)&&!p.virtual&&!own?`<div class="card" style="margin-top:10px;border-color:#EF444455"><h3>🛡️ Быстрые действия модератора</h3>
+<input id="mod-amount" type="number" placeholder="± напасы"><button class="btn alt sm" data-mod-action="add_balance" data-target="${esc(p.id.slice(2))}">💰 Выдать/списать</button>
+<button class="btn alt sm" data-mod-action="grant_vip" data-target="${esc(p.id.slice(2))}">⭐ VIP</button>
+<button class="btn alt sm" data-mod-action="grant_premium" data-target="${esc(p.id.slice(2))}">💎 PREMIUM</button>
+<button class="btn alt sm" data-mod-action="revoke_status" data-target="${esc(p.id.slice(2))}">❌ Снять статус</button>
+<input id="mod-debuff" maxlength="40" placeholder="Титул-прикол"><button class="btn alt sm" data-mod-action="set_debuff" data-target="${esc(p.id.slice(2))}">🤡 Повесить</button>
+${S.me.is_owner?`<button class="btn sm" style="background:#EF4444" data-mod-action="grant_admin" data-target="${esc(p.id.slice(2))}">🔴 ADMIN</button>
+<button class="btn alt sm" data-mod-action="revoke_admin" data-target="${esc(p.id.slice(2))}">⚪ Снять ADMIN</button>
+<button class="btn sm" style="background:#FF1E56" data-mod-action="grant_owner" data-target="${esc(p.id.slice(2))}">👑 OWNER</button>`:''}
+</div>`:''}${S.socialReport==='user'?`<textarea id="social-reason" class="social-input" maxlength="300" placeholder="Причина жалобы"></textarea><button class="btn alt" data-social-action="report_user" data-target="${esc(p.id)}">Отправить жалобу</button>`:''}<div class="social-sections">${[['posts','Посты',p.post_count],['wall','Стена',p.wall_count],['following','Подписки',p.following_count],['followers','Подписчики',p.follower_count]].map(([k,label,n])=>`<button class="btn alt sm" data-social-panel="${k}" ${tab===k?'style="color:var(--lime)"':''}>${label} ${n}</button>`).join('')}</div></div>${body}${socialPages(p.pagination)}`;
 }
 function socialQuery(){return {mode:S.socialMode||'mixed',page:S.socialPage||0,section:S.socialPanel||'posts',post_id:S.socialPostId||'',view_target:S.tab==='profile'?S.socialTarget:undefined}}
 async function refreshSocial(){
@@ -434,6 +456,11 @@ function viewPrivileges(){
         <li>XP x2 · ежедневный x3 · +20% мини-игры · страховки</li><li>0% комиссии · «Щипануть» · неоновая рамка</li>
       </ul>${premBtn}
     </div>
+    ${(hasPrem)?`<div class="card"><h3>💎 PREMIUM-фичи</h3>
+      <button class="btn" data-do="passive">💰 Забрать пассивный доход</button>
+      <button class="btn alt" style="margin-top:8px" data-do="racket">🤡 Щипануть (1%/12ч, до 5к)</button>
+      <p class="mu" style="margin-top:8px">Страховка казино 2×/день · 15% шанс удвоить выигрыш · 0% комиссии</p>
+    </div>`:''}
     <button class="btn alt" data-more="">← Назад</button></div>`;
 }
 function viewMore(){
@@ -679,6 +706,18 @@ document.addEventListener('click',async e=>{
     const r=await act('admin_announce',{text:$('#announce-text')?.value||''});
     S.managementResult=r.msg||'';if(r.ok)render();return;
   }
+  if(d.modAction){
+    const body={action:d.modAction,user_id:d.target};
+    if(d.modAction==='add_balance')body.amount=$('#mod-amount')?.value;
+    if(d.modAction==='set_debuff')body.text=$('#mod-debuff')?.value;
+    const r=await act('admin_set_role',body);
+    toast(r.msg||(r.ok?'OK':'Ошибка'), r.ok?'win':'err');
+    if(r.ok){S.data.social=null;await refreshSocial()}
+    return;
+  }
+  if(d.do==='passive'){const r=await act('passive_income');toast(r.msg||'',r.ok?'win':'err');if(r.ok)render();return}
+  if(d.do==='racket'){const r=await act('racketeer');toast(r.msg||'',r.ok?'win':'err');if(r.ok)render();return}
+  if(d.claimRain!==undefined){const r=await act('claim_rain');toast(r.msg||'',r.ok?'win':'err');if(r.ok)render();return}
 });
 
 async function refreshBalance(){
