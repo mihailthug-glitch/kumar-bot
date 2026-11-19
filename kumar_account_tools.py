@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import json
 import os
 import re
 import tempfile
@@ -42,8 +43,91 @@ async def _ddg_results(query: str) -> list[tuple[str, str]]:
     return out
 
 
+SEARCH_SYSTEM = ("Ты поисковый помощник. Найди актуальную информацию в интернете и ответь на русском "
+                 "коротко (до 8 предложений), только по фактам. В конце дай 1-3 ссылки на источники.")
+
+
+async def _groq_search(app, query: str) -> str:
+    """Groq Compound — модели со встроенным веб-поиском (бесплатный тариф)."""
+    key = getattr(app, "GROQ_API_KEY", "")
+    if not key:
+        raise RuntimeError("нет GROQ_API_KEY")
+    models = [m.strip() for m in os.environ.get("GROQ_SEARCH_MODELS", "groq/compound-mini,groq/compound").split(",") if m.strip()]
+    last = "пусто"
+    for model in models:
+        try:
+            payload = {"model": model, "messages": [
+                {"role": "system", "content": SEARCH_SYSTEM},
+                {"role": "user", "content": query},
+            ]}
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+                async with s.post("https://api.groq.com/openai/v1/chat/completions",
+                                  headers={"Authorization": f"Bearer {key}"}, json=payload) as r:
+                    raw = await r.text()
+                    if r.status >= 400:
+                        last = f"{model}: HTTP {r.status} {raw[:140]}"
+                        continue
+                    data = json.loads(raw)
+            text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            if text.strip():
+                return text.strip()
+            last = f"{model}: пустой ответ"
+        except Exception as exc:
+            last = f"{model}: {str(exc)[:120]}"
+    raise RuntimeError(last)
+
+
+async def _openai_search(app, query: str) -> str:
+    """OpenAI Responses API с инструментом web_search."""
+    key = getattr(app, "OPENAI_API_KEY", "")
+    if not key:
+        raise RuntimeError("нет OPENAI_API_KEY")
+    payload = {"model": app.OPENAI_TEXT_MODEL, "tools": [{"type": "web_search"}],
+               "instructions": SEARCH_SYSTEM, "input": query}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+        async with s.post("https://api.openai.com/v1/responses",
+                          headers={"Authorization": f"Bearer {key}"}, json=payload) as r:
+            raw = await r.text()
+            if r.status >= 400:
+                raise RuntimeError(f"HTTP {r.status} {raw[:140]}")
+            data = json.loads(raw)
+    text, links = "", []
+    for item in data.get("output") or []:
+        if item.get("type") != "message":
+            continue
+        for part in item.get("content") or []:
+            if part.get("type") == "output_text":
+                text += part.get("text", "")
+                for a in part.get("annotations") or []:
+                    if a.get("type") == "url_citation" and a.get("url"):
+                        links.append(a["url"])
+    if not text.strip():
+        raise RuntimeError("пустой ответ")
+    if links and "http" not in text:
+        text += "\n\nИсточники:\n" + "\n".join(list(dict.fromkeys(links))[:3])
+    return text.strip()
+
+
 async def web_search(app, query: str) -> str:
-    """Главный способ: Gemini с Google Search grounding. Резерв: DuckDuckGo + любая модель."""
+    """Порядок: Groq Compound → OpenAI web_search → Gemini grounding → DuckDuckGo."""
+    query = (query or "").strip()[:300]
+    if not query:
+        return "Напиши запрос после .поиск"
+    errors = []
+    for name, fn in (("Groq", _groq_search), ("OpenAI", _openai_search)):
+        try:
+            return (await fn(app, query))[:3800]
+        except Exception as exc:
+            errors.append(f"{name}: {str(exc)[:160]}")
+    result = await _gemini_search(app, query)
+    if result.startswith("⚠️"):
+        print(f"[Account AI search] {errors}")
+        return result + "\n\n" + "\n".join(errors)[:700]
+    return result
+
+
+async def _gemini_search(app, query: str) -> str:
+    """Gemini с Google Search grounding. Резерв: DuckDuckGo + любая модель."""
     from google.genai import types as gt
 
     query = (query or "").strip()[:300]
