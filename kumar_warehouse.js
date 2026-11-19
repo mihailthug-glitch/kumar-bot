@@ -1,13 +1,12 @@
-/* Kumar Warehouse 3D client. Сервер остаётся главным по заказам, позиции и наградам. */
+/* Kumar Warehouse 3D — detailed scene + character from photo (blue vest, sunglasses). */
 (()=>{
  'use strict';
- const SPEED=6, SEND_MS=700;
+ const SPEED=6.2, SEND_MS=650;
  const PICK={x:-7,z:4,r:2.6}, DROP={x:8,z:5,r:3.4}, BOUNDS={x:12,z:9};
- // камера смотрит на игрока из точки (+8, +11): поворачиваем ввод, чтобы «вверх» на джойстике = «вверх» на экране
  const FWD=(()=>{const l=Math.hypot(8,11);return{x:-8/l,z:-11/l}})(), RIGHT={x:-FWD.z,z:FWD.x};
  let renderer=null,scene=null,camera=null,player=null,carried=null,box=null,delivery=null,raf=0,host=null,canvasRef=null;
  let position={x:6,z:5},move={x:0,y:0},keys={},lastT=0,lastSent=0,lastSentPos=null,posInit=false,held=false,hintT=0;
- let resizeBound=false,keysBound=false;
+ let resizeBound=false,keysBound=false,walkPhase=0,playerParts=null;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
  const state=()=>window.__KUMAR_WAREHOUSE_STATE||{};
@@ -15,45 +14,157 @@
  function teardown(){
   cancelAnimationFrame(raf);raf=0;
   if(renderer){try{renderer.dispose()}catch(e){}}
-  renderer=scene=camera=player=carried=box=delivery=canvasRef=null;
+  renderer=scene=camera=player=carried=box=delivery=canvasRef=playerParts=null;
+ }
+
+ function mat(c,rough=.78,metal=0){
+  return new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:metal});
  }
 
  function makeWorld(canvas){
   const THREE=window.THREE;
   if(!THREE||!canvas)return false;
   canvasRef=canvas;
-  scene=new THREE.Scene();scene.background=new THREE.Color(0x111a20);scene.fog=new THREE.Fog(0x111a20,18,42);
-  camera=new THREE.PerspectiveCamera(55,1,.1,100);
-  renderer=new THREE.WebGLRenderer({canvas,antialias:false,alpha:false});
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=false;
-  scene.add(new THREE.HemisphereLight(0xddeeff,0x35402d,2));
-  const light=new THREE.DirectionalLight(0xffe2b6,1.6);light.position.set(-5,10,6);scene.add(light);
-  const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.82});
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(30,22),mat(0x38434a));floor.rotation.x=-Math.PI/2;scene.add(floor);
-  const grid=new THREE.GridHelper(30,30,0x61706c,0x46534f);grid.position.y=.012;scene.add(grid);
-  const block=(x,y,z,w,h,d,color)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));m.position.set(x,y,z);scene.add(m);return m};
-  // стеллажи с коробками
-  [-7,-3,1].forEach(z=>{for(let level=0;level<3;level++){
-   block(-5,level*1.25+0.7,z,7,.12,.45,0x9a7044);
-   block(-8.35,level*1.25+1.05,z,0.16,2.3,.5,0x687b7d);block(-1.65,level*1.25+1.05,z,0.16,2.3,.5,0x687b7d);
-   for(let j=0;j<3;j++)block(-7.2+j*2.1,level*1.25+1.05,z,.8,.65,.38,[0xb77d45,0x9f6639,0xc69a60][(j+level)%3]);
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x0e151c);
+  scene.fog=new THREE.Fog(0x0e151c,16,38);
+
+  camera=new THREE.PerspectiveCamera(52,1,.1,80);
+  renderer=new THREE.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'});
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.4));
+  renderer.shadowMap.enabled=false;
+
+  scene.add(new THREE.HemisphereLight(0xd0e4ff,0x2a3028,1.35));
+  const sun=new THREE.DirectionalLight(0xffe6c0,1.55);
+  sun.position.set(-6,12,5);scene.add(sun);
+  const fill=new THREE.DirectionalLight(0x88aacc,.45);
+  fill.position.set(8,6,-4);scene.add(fill);
+  [[-5,4.2,-3],[3,4.2,0],[8,4.2,4]].forEach(([x,y,z])=>{
+   const l=new THREE.PointLight(0xffcc88,.55,12,2);l.position.set(x,y,z);scene.add(l);
+  });
+
+  const block=(x,y,z,w,h,d,color,r=.8)=>{
+   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color,r));
+   m.position.set(x,y,z);scene.add(m);return m;
+  };
+
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(32,24),mat(0x3a454e,.92));
+  floor.rotation.x=-Math.PI/2;scene.add(floor);
+  const grid=new THREE.GridHelper(30,30,0x4a5860,0x3a4650);
+  grid.position.y=.015;scene.add(grid);
+  const lineMat=new THREE.MeshBasicMaterial({color:0xc9a227});
+  [[-11,0,-8,22,.04,.12],[11,0,-8,22,.04,.12],[-11,0,8,22,.04,.12]].forEach(([x,y,z,w,h,d])=>{
+   const ln=new THREE.Mesh(new THREE.BoxGeometry(d,h,w),lineMat);ln.position.set(x,.02,z);scene.add(ln);
+  });
+
+  block(0,3,-11,30,6,.4,0x2a333c);
+  block(-14.5,3,0,.4,6,22,0x2a333c);
+  block(14.5,3,0,.4,6,22,0x2a333c);
+
+  const boxColors=[0xb77d45,0x9f6639,0xc69a60,0x8a5a30,0xd4a060];
+  [-7.5,-3.5,0.5].forEach((z,zi)=>{
+   for(let level=0;level<4;level++){
+    const y=level*1.15+0.55;
+    block(-5.2,y,z,7.2,.1,.5,0x8a6a44);
+    block(-8.6,y+.5,z,.18,2.1,.55,0x5a6a72);
+    block(-1.8,y+.5,z,.18,2.1,.55,0x5a6a72);
+    for(let j=0;j<3;j++){
+     const c=boxColors[(j+level+zi)%5];
+     block(-7.1+j*2.05,y+.42,z,.85,.7,.42,c,.75);
+    }
   }});
-  // конвейер
-  block(3,0.3,-3,2.2,.5,8,0x303c42);for(let z=-6;z<1;z+=.55)block(3,0.57,z,1.9,.05,.12,0x879397);
-  // зона отгрузки
-  delivery=new THREE.Mesh(new THREE.BoxGeometry(4,.06,3),new THREE.MeshStandardMaterial({color:0x20c875,emissive:0x08743b,emissiveIntensity:.5}));
-  delivery.position.set(DROP.x,.05,DROP.z);scene.add(delivery);
-  for(let i=0;i<4;i++)block(6.4+i*1.05,.6,2.6,.85,1,.85,0x367a57);
-  // коробка у приёмки (+ жёлтое кольцо на полу)
-  box=block(PICK.x,.55,PICK.z,1,1,1,0xe4a64f);box.userData.baseY=.55;
-  const ring=new THREE.Mesh(new THREE.RingGeometry(1.2,1.5,32),new THREE.MeshBasicMaterial({color:0xffc83d,side:THREE.DoubleSide}));
+
+  [3,6.5].forEach((z,zi)=>{
+   for(let level=0;level<3;level++){
+    const y=level*1.2+0.55;
+    block(11,y,z,5,.1,.45,0x8a6a44);
+    block(8.7,y+.5,z,.16,2,.5,0x5a6a72);block(13.3,y+.5,z,.16,2,.5,0x5a6a72);
+    for(let j=0;j<2;j++) block(9.8+j*2.1,y+.4,z,.9,.65,.4,boxColors[(j+zi)%5],.75);
+   }
+  });
+
+  block(2.8,.28,-2.5,2.4,.45,9,0x2a353c);
+  for(let z=-6.5;z<1.5;z+=.5) block(2.8,.55,z,2.1,.06,.18,0x7a8a92);
+  for(let z=-6;z<1;z+=1.1){
+   const r=new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,2.0,8),mat(0x555e66,.4,.3));
+   r.rotation.z=Math.PI/2;r.position.set(2.8,.42,z);scene.add(r);
+  }
+
+  delivery=new THREE.Mesh(
+    new THREE.BoxGeometry(4.2,.07,3.2),
+    new THREE.MeshStandardMaterial({color:0x1ecf78,emissive:0x0a6b3a,emissiveIntensity:.55,roughness:.6})
+  );
+  delivery.position.set(DROP.x,.04,DROP.z);scene.add(delivery);
+  for(let i=0;i<4;i++){
+   block(6.3+i*1.1,.35,2.4,.9,.55,.9,0x2f6b4a);
+   block(6.3+i*1.1,.08,2.4,1,.06,1,0x6a5a3a);
+  }
+
+  block(-2,0.55,7.5,2.2,.1,1.2,0x4a3a28);
+  block(-2.7,0.3,7.5,.12,.5,1.1,0x3a2e20);block(-1.3,0.3,7.5,.12,.5,1.1,0x3a2e20);
+  block(-2,1.0,7.3,.5,.4,.15,0x1a1a1a);
+
+  const barrel=(x,z)=>{
+   const g=new THREE.Group();
+   const body=new THREE.Mesh(new THREE.CylinderGeometry(.45,.48,1.1,12),mat(0x4a5a3a,.7));
+   body.position.y=.55;g.add(body);
+   const top=new THREE.Mesh(new THREE.CylinderGeometry(.46,.46,.06,12),mat(0x5a6a4a));
+   top.position.y=1.12;g.add(top);
+   g.position.set(x,0,z);scene.add(g);
+  };
+  barrel(-9.5,6); barrel(10,-4); barrel(-3,-7.5);
+
+  box=block(PICK.x,.55,PICK.z,1.05,1.05,1.05,0xe4a64f,.65);
+  box.userData.baseY=.55;
+  const ring=new THREE.Mesh(
+    new THREE.RingGeometry(1.15,1.55,28),
+    new THREE.MeshBasicMaterial({color:0xffc83d,side:THREE.DoubleSide,transparent:true,opacity:.85})
+  );
   ring.rotation.x=-Math.PI/2;ring.position.set(PICK.x,.03,PICK.z);scene.add(ring);
-  // игрок (CapsuleGeometry нет в three r128 — собираем из цилиндра и сфер)
+
+  for(let x=-10;x<=10;x+=5) block(x,5.2,0,.25,.25,20,0x3a4550);
+
+  // PLAYER — blue vest, sunglasses, jeans (photo reference)
   player=new THREE.Group();
-  const body=new THREE.Mesh(new THREE.CylinderGeometry(.34,.38,1.0,10),mat(0xb8f23c));body.position.y=.75;player.add(body);
-  const head=new THREE.Mesh(new THREE.SphereGeometry(.28,10,8),mat(0xe0b48c));head.position.y=1.5;player.add(head);
-  carried=new THREE.Mesh(new THREE.BoxGeometry(.7,.6,.7),mat(0xe4a64f));carried.position.set(0,2.15,0);carried.visible=false;player.add(carried);
-  scene.add(player);player.position.set(position.x,0,position.z);
+  const skin=mat(0xe0b48c,.7);
+  const vest=mat(0x2a6fd4,.55);
+  const jeans=mat(0x3b5a7a,.75);
+  const shoe=mat(0x1a1a1a,.6);
+  const hair=mat(0x3a2a1a,.85);
+  const glass=mat(0x111111,.3,.4);
+
+  const legL=new THREE.Mesh(new THREE.CylinderGeometry(.13,.15,.55,8),jeans);legL.position.set(-.16,.28,0);
+  const legR=new THREE.Mesh(new THREE.CylinderGeometry(.13,.15,.55,8),jeans);legR.position.set(.16,.28,0);
+  const shoeL=new THREE.Mesh(new THREE.BoxGeometry(.22,.1,.32),shoe);shoeL.position.set(-.16,.04,.04);
+  const shoeR=new THREE.Mesh(new THREE.BoxGeometry(.22,.1,.32),shoe);shoeR.position.set(.16,.04,.04);
+  const stripeL=new THREE.Mesh(new THREE.BoxGeometry(.08,.04,.33),mat(0xeeeeee));stripeL.position.set(-.16,.06,.04);
+  const stripeR=new THREE.Mesh(new THREE.BoxGeometry(.08,.04,.33),mat(0xeeeeee));stripeR.position.set(.16,.06,.04);
+
+  const torso=new THREE.Mesh(new THREE.CylinderGeometry(.32,.36,.7,10),vest);torso.position.y=.9;
+  const sleeveL=new THREE.Mesh(new THREE.CylinderGeometry(.1,.11,.28,8),mat(0x6ba3d4));sleeveL.position.set(-.38,.95,0);sleeveL.rotation.z=.4;
+  const sleeveR=new THREE.Mesh(new THREE.CylinderGeometry(.1,.11,.28,8),mat(0x6ba3d4));sleeveR.position.set(.38,.95,0);sleeveR.rotation.z=-.4;
+  const zip=new THREE.Mesh(new THREE.BoxGeometry(.04,.55,.02),mat(0x1a4a9a));zip.position.set(0,.92,.34);
+
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.26,12,10),skin);head.position.y=1.48;
+  const hairCap=new THREE.Mesh(new THREE.SphereGeometry(.255,12,8),hair);hairCap.position.y=1.52;hairCap.scale.set(1,.55,1);
+  const glasses=new THREE.Group();
+  const gL=new THREE.Mesh(new THREE.BoxGeometry(.16,.07,.04),glass);gL.position.set(-.1,1.5,.22);
+  const gR=new THREE.Mesh(new THREE.BoxGeometry(.16,.07,.04),glass);gR.position.set(.1,1.5,.22);
+  const bridge=new THREE.Mesh(new THREE.BoxGeometry(.06,.03,.03),glass);bridge.position.set(0,1.5,.23);
+  glasses.add(gL,gR,bridge);
+
+  const armL=new THREE.Mesh(new THREE.CylinderGeometry(.09,.1,.45,8),skin);armL.position.set(-.42,.85,0);
+  const armR=new THREE.Mesh(new THREE.CylinderGeometry(.09,.1,.45,8),skin);armR.position.set(.42,.85,0);
+
+  player.add(legL,legR,shoeL,shoeR,stripeL,stripeR,torso,sleeveL,sleeveR,zip,head,hairCap,glasses,armL,armR);
+
+  carried=new THREE.Mesh(new THREE.BoxGeometry(.7,.6,.7),mat(0xe4a64f,.65));
+  carried.position.set(0,2.05,.15);carried.visible=false;player.add(carried);
+
+  playerParts={legL,legR,armL,armR,torso};
+  scene.add(player);
+  player.position.set(position.x,0,position.z);
+
   resize();
   return true;
  }
@@ -85,22 +196,35 @@
  function animate(t){
   raf=requestAnimationFrame(animate);
   if(!renderer)return;
-  if(!canvasRef||!canvasRef.isConnected){teardown();return}   // вкладку закрыли — не жжём батарею
+  if(!canvasRef||!canvasRef.isConnected){teardown();return}
   const dt=Math.min(.05,Math.max(0,(t-(lastT||t))/1000));lastT=t;
   let ix=move.x+((keys.ArrowRight||keys.d||keys.D)?1:0)-((keys.ArrowLeft||keys.a||keys.A)?1:0);
   let iy=move.y+((keys.ArrowDown||keys.s||keys.S)?1:0)-((keys.ArrowUp||keys.w||keys.W)?1:0);
   const mag=Math.hypot(ix,iy);
   if(mag>1){ix/=mag;iy/=mag}
-  if(mag>0.08){
+  const moving=mag>0.08;
+  if(moving){
    const vx=RIGHT.x*ix+FWD.x*(-iy), vz=RIGHT.z*ix+FWD.z*(-iy);
    position.x=clamp(position.x+vx*SPEED*dt,-BOUNDS.x,BOUNDS.x);
    position.z=clamp(position.z+vz*SPEED*dt,-BOUNDS.z,BOUNDS.z);
    player.rotation.y=Math.atan2(vx,vz);
    sendPos(false);
-  }else sendPos(false);   // дослать последнюю позицию после остановки
+   walkPhase+=dt*10;
+  }else{
+   sendPos(false);
+   walkPhase*=0.9;
+  }
+  if(playerParts){
+   const s=Math.sin(walkPhase)*(moving?.35:0);
+   playerParts.legL.rotation.x=s;
+   playerParts.legR.rotation.x=-s;
+   playerParts.armL.rotation.x=-s*.7;
+   playerParts.armR.rotation.x=s*.7;
+  }
   player.position.set(position.x,0,position.z);
-  camera.position.set(position.x+8,9,position.z+11);camera.lookAt(position.x,0,position.z);
-  box.position.y=box.userData.baseY+Math.sin(Date.now()*.003)*.07;
+  camera.position.set(position.x+8,9.2,position.z+11);
+  camera.lookAt(position.x,0.6,position.z);
+  if(box)box.position.y=box.userData.baseY+Math.sin(Date.now()*.003)*.08;
   if(t-hintT>250){hintT=t;updateHint()}
   renderer.render(scene,camera);
  }
@@ -124,7 +248,6 @@
   if(!canvas||!host)return;
   const st=state();
   if(!posInit&&isFinite(st.pos_x)&&isFinite(st.pos_z)&&st.shift_active)setPos(st.pos_x,st.pos_z);
-  // Кнопка и джойстик привязываются ПЕРВЫМИ: даже если 3D не запустится, смена должна стартовать.
   try{bindControls()}catch(e){console.error('warehouse controls',e)}
   const warn=t=>{if(!host.querySelector('.wh-warn'))host.insertAdjacentHTML('beforeend','<div class="warehouse-hint wh-warn" style="top:8px;bottom:auto">'+t+'</div>')};
   try{
