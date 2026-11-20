@@ -18,6 +18,7 @@ from kumar_fun import DistrictFun, lucky_find, news, COLLECTIBLES
 from kumar_progression import sync, THEMES, BADGES, upgrade_business
 from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
 from kumar_warehouse import Warehouse, WarehouseError
+import kumar_panther
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
@@ -95,7 +96,7 @@ class KumarWebApi:
 
     async def _save(self):
         caller=inspect.currentframe().f_back.f_code.co_name
-        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара','act_lg':'LG подметание'}.get(caller,'Игровая операция')
+        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара','act_lg':'LG подметание','act_panther':'Розовая пантера'}.get(caller,'Игровая операция')
         await self.B.save_memory_to_storage(reason=reason)
 
     def _badges(self, econ):
@@ -516,6 +517,21 @@ class KumarWebApi:
         econ["lg_daily"] = int(econ.get("lg_daily", 0)) + 1
         await self._save()
         return {"msg": f"🧹 +{reward} напасов за подметание", "kind": "win"}
+
+    async def get_panther(self, tg, _):
+        return {"panther": kumar_panther.view(self._econ(tg), self.B.now_local().timestamp())}
+
+    async def act_panther(self, tg, body):
+        """Розовая пантера: раскопки (7 сек, шансы на сервере) и ломбард."""
+        econ = self._econ(tg)
+        now = self.B.now_local().timestamp()
+        try:
+            res = kumar_panther.act(econ, now, body)
+        except kumar_panther.PantherError as exc:
+            raise ApiError(str(exc)) from exc
+        await self._save()
+        res["panther"] = kumar_panther.view(econ, now)
+        return res
 
     async def act_buy(self, tg, b):
         B, econ, item = self.B, self._econ(tg), str(b.get("item", ""))
