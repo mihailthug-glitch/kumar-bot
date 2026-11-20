@@ -26,7 +26,7 @@ OWNER_ID = 8647510533
 FLOOD_MAX = 50
 KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
                   "вспомнить", "флуд", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
-                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать"}
+                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить"}
 
 
 class AccountAIManager:
@@ -672,12 +672,64 @@ class AccountAIManager:
                     except Exception:
                         pass
 
+        # RP-действия: команда редактируется в короткую сценку с автором и целью.
+        rp_actions = {
+            "набить": ("набил", "👊"),
+            "обнять": ("обнял", "🫂"),
+            "поцеловать": ("поцеловал", "💋"),
+            "датьпять": ("дал пять", "🙌"),
+            "пнуть": ("пнул", "🦶"),
+            "укусить": ("укусил", "🦷"),
+            "пожатьруку": ("пожал руку", "🤝"),
+            "погладить": ("погладил", "🐾"),
+            "прижать": ("прижал к себе", "❤️"),
+            "шлепнуть": ("шлёпнул", "🍑"),
+            "поддержать": ("поддержал", "💪"),
+            "поздравить": ("поздравил", "🎉"),
+            "покормить": ("покормил", "🍕"),
+            "напугать": ("напугал", "👻"),
+            "рассмешить": ("рассмешил", "😂"),
+        }
+        if cmd in rp_actions:
+            target = None
+            target_arg = args.strip()
+            if not target_arg:
+                replied = await event.get_reply_message()
+                if replied:
+                    target = await replied.get_sender()
+            else:
+                # Поддерживаем @username и обычную ссылку на профиль.
+                target_arg = target_arg.split()[0].strip().rstrip(",.!?:;")
+                try:
+                    target = await client.get_entity(target_arg)
+                except Exception:
+                    target = None
+            if target is None:
+                await edit(f"⚠️ Укажи цель: ответь на сообщение командой <code>.{cmd}</code> или напиши <code>.{cmd} @username</code>.")
+                return True
+            if getattr(target, "bot", False):
+                await edit("🤖 С ботами RP-действия пока не работают.")
+                return True
+            me = await client.get_me()
+            def display_name(user):
+                username = getattr(user, "username", None)
+                if username:
+                    return "@" + username
+                name = " ".join(filter(None, [getattr(user, "first_name", None), getattr(user, "last_name", None)]))
+                return name or "пользователь"
+            actor_name = display_name(me)
+            target_name = display_name(target)
+            verb, emoji = rp_actions[cmd]
+            await event.edit(f"{emoji} {html.escape(actor_name)} {verb} {html.escape(target_name)}", parse_mode="html")
+            return True
+
         if cmd in {"help", "помощь"}:
             await edit(
                 "🤖 <b>Личный Кумар — команды</b>\n\n"
                 "• <code>.поиск запрос</code> — поиск в интернете\n"
                 "• <code>.трек запрос</code> — найти песню и прислать аудио\n"
                 "• <code>.скачать</code> — ответом на TikTok-ссылку скачать видео вместо команды\n"
+                "• <code>.обнять</code>, <code>.набить</code>, <code>.поцеловать</code> и другие RP-действия — ответом на сообщение или через @username\n"
                 "• <code>.вспомнить слово</code> — поиск по всем личным перепискам (когда и с кем обсуждал)\n"
                 "• <code>.вспомнить все слово</code> — то же, но ещё и по группам\n"
                 "• <code>.флуд текст 20</code> — отправить текст N раз в этот чат (до 50)\n"
