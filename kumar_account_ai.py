@@ -592,7 +592,7 @@ class AccountAIManager:
         if host not in allowed:
             raise ValueError("Пришли ссылку именно на TikTok-видео.")
 
-        opts = {
+        base_opts = {
             "format": "best[ext=mp4]/best",
             "outtmpl": os.path.join(temp_dir, "%(id)s.%(ext)s"),
             "noplaylist": True,
@@ -604,22 +604,48 @@ class AccountAIManager:
             "fragment_retries": 2,
             "max_filesize": 100 * 1024 * 1024,
         }
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            if info and info.get("entries"):
-                info = next((item for item in info["entries"] if item), None)
-            if not info:
-                raise RuntimeError("TikTok не вернул данные видео.")
-            candidates = []
-            for item in info.get("requested_downloads") or []:
-                candidates.extend([item.get("filepath"), item.get("_filename")])
-            candidates.extend([info.get("filepath"), info.get("_filename"), ydl.prepare_filename(info)])
-            path = next((x for x in candidates if x and os.path.isfile(x)), None)
-            if not path:
-                raise RuntimeError("yt-dlp не создал видеофайл.")
-            if os.path.getsize(path) > 100 * 1024 * 1024:
-                raise RuntimeError("Видео больше 100 МБ — Telegram может не принять его в этом режиме.")
-            return path
+        # TikTok sometimes rejects yt-dlp's default request fingerprint.
+        # Retry once with a normal desktop-browser User-Agent.
+        attempts = [
+            {},
+            {
+                "http_headers": {
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/140.0.0.0 Safari/537.36"
+                    ),
+                    "Referer": "https://www.tiktok.com/",
+                }
+            },
+        ]
+        last_error = None
+        for extra_opts in attempts:
+            opts = {**base_opts, **extra_opts}
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(url, download=True)
+                    if info and info.get("entries"):
+                        info = next((item for item in info["entries"] if item), None)
+                    if not info:
+                        raise RuntimeError("TikTok не вернул данные видео.")
+                    candidates = []
+                    for item in info.get("requested_downloads") or []:
+                        candidates.extend([item.get("filepath"), item.get("_filename")])
+                    candidates.extend([info.get("filepath"), info.get("_filename"), ydl.prepare_filename(info)])
+                    path = next((x for x in candidates if x and os.path.isfile(x)), None)
+                    if not path:
+                        raise RuntimeError("yt-dlp не создал видеофайл.")
+                    if os.path.getsize(path) > 100 * 1024 * 1024:
+                        raise RuntimeError("Видео больше 100 МБ — Telegram может не принять его в этом режиме.")
+                    return path
+            except Exception as exc:
+                last_error = exc
+        raise RuntimeError(
+            "TikTok отклонил запрос даже после повторной попытки. "
+            "Обнови yt-dlp на сервере; если ошибка останется, TikTok может временно блокировать IP сервера. "
+            f"Детали: {last_error}"
+        ) from last_error
 
     async def _run_account_command(self, event, client, own_id: int):
         """Личные команды подключённого Telegram-аккаунта. Текстовый ответ редактирует команду."""
