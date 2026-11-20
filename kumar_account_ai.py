@@ -10,6 +10,8 @@ import html
 import os
 import re
 import time
+import tempfile
+from urllib.parse import urlparse
 from types import SimpleNamespace
 from collections import defaultdict
 from typing import Any
@@ -24,7 +26,7 @@ OWNER_ID = 8647510533
 FLOOD_MAX = 50
 KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
                   "вспомнить", "флуд", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
-                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар"}
+                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать"}
 
 
 class AccountAIManager:
@@ -580,6 +582,45 @@ class AccountAIManager:
             prompt[:12000], max_chars=3600)
         await event.edit(out[:3900], parse_mode=None)
 
+    def _download_tiktok(self, url: str, temp_dir: str) -> str:
+        """Скачивает одно публичное TikTok-видео через yt-dlp; возвращает путь к MP4/видео."""
+        import yt_dlp
+
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        allowed = {"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"}
+        if host not in allowed:
+            raise ValueError("Пришли ссылку именно на TikTok-видео.")
+
+        opts = {
+            "format": "best[ext=mp4]/best",
+            "outtmpl": os.path.join(temp_dir, "%(id)s.%(ext)s"),
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "restrictfilenames": True,
+            "socket_timeout": 25,
+            "retries": 2,
+            "fragment_retries": 2,
+            "max_filesize": 100 * 1024 * 1024,
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if info and info.get("entries"):
+                info = next((item for item in info["entries"] if item), None)
+            if not info:
+                raise RuntimeError("TikTok не вернул данные видео.")
+            candidates = []
+            for item in info.get("requested_downloads") or []:
+                candidates.extend([item.get("filepath"), item.get("_filename")])
+            candidates.extend([info.get("filepath"), info.get("_filename"), ydl.prepare_filename(info)])
+            path = next((x for x in candidates if x and os.path.isfile(x)), None)
+            if not path:
+                raise RuntimeError("yt-dlp не создал видеофайл.")
+            if os.path.getsize(path) > 100 * 1024 * 1024:
+                raise RuntimeError("Видео больше 100 МБ — Telegram может не принять его в этом режиме.")
+            return path
+
     async def _run_account_command(self, event, client, own_id: int):
         """Личные команды подключённого Telegram-аккаунта. Текстовый ответ редактирует команду."""
         raw = (event.raw_text or "").strip()
@@ -610,6 +651,7 @@ class AccountAIManager:
                 "🤖 <b>Личный Кумар — команды</b>\n\n"
                 "• <code>.поиск запрос</code> — поиск в интернете\n"
                 "• <code>.трек запрос</code> — найти песню и прислать аудио\n"
+                "• <code>.скачать</code> — ответом на TikTok-ссылку скачать видео вместо команды\n"
                 "• <code>.вспомнить слово</code> — поиск по всем личным перепискам (когда и с кем обсуждал)\n"
                 "• <code>.вспомнить все слово</code> — то же, но ещё и по группам\n"
                 "• <code>.флуд текст 20</code> — отправить текст N раз в этот чат (до 50)\n"
@@ -709,6 +751,33 @@ class AccountAIManager:
             except Exception as exc:
                 print(f"[Account AI search user={own_id}] {type(exc).__name__}: {exc}")
                 await edit("⚠️ Поиск сейчас не сработал: " + html.escape(str(exc)[:200]))
+            return True
+
+        if cmd == "скачать":
+            replied = await event.get_reply_message()
+            source_text = "\n".join(filter(None, [
+                args,
+                getattr(replied, "raw_text", None) if replied else None,
+                getattr(replied, "message", None) if replied else None,
+            ]))
+            match = re.search(r"https?://[^\s<>]+", source_text)
+            if not match:
+                await edit("Пришли ссылку на TikTok или ответь командой на сообщение со ссылкой: <code>.скачать</code>")
+                return True
+            url = match.group(0).rstrip(".,!?)]}")
+            await edit("📥 Скачиваю видео из TikTok…")
+            try:
+                with tempfile.TemporaryDirectory(prefix="kumar_tiktok_") as tmp:
+                    path = await asyncio.wait_for(asyncio.to_thread(self._download_tiktok, url, tmp), timeout=180)
+                    await event.edit(file=path, text="📹 Видео из TikTok", parse_mode=None)
+            except asyncio.TimeoutError:
+                await edit("⌛ Скачивание заняло слишком много времени. Попробуй ещё раз позже.")
+            except Exception as exc:
+                print(f"[Account AI TikTok download user={own_id}] {type(exc).__name__}: {exc}")
+                reason = str(exc).strip()
+                if "Unsupported URL" in reason:
+                    reason = "TikTok не смог обработать эту ссылку. Попробуй открыть видео и скопировать ссылку ещё раз."
+                await edit("⚠️ Не удалось скачать видео: " + html.escape(reason[:250] or type(exc).__name__))
             return True
 
         if cmd == "трек":
