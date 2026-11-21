@@ -57,12 +57,17 @@ def resolve_os_role(user_id: int, econ: dict | None = None, app: Any = None) -> 
     if is_system_owner(user_id):
         return ROLE_OWNER
     if econ is not None:
+        # KUMAR OS role is authoritative once explicitly written. This prevents
+        # a removed admin from being re-promoted by the legacy bot-wide admins list.
+        if "os_role" in econ:
+            role = str(econ.get("os_role") or ROLE_USER).lower()
+            return ROLE_ADMIN if role == ROLE_ADMIN else ROLE_USER
         role = str((econ or {}).get("role") or ROLE_USER).lower()
-        if role == ROLE_OWNER and not is_system_owner(user_id):
-            # Prevent forged owner role in economy for non-owner IDs
-            return ROLE_ADMIN if role else ROLE_USER
-        if role in (ROLE_ADMIN, ROLE_OWNER):
-            return ROLE_ADMIN if role == ROLE_ADMIN else ROLE_OWNER
+        if role == ROLE_ADMIN:
+            return ROLE_ADMIN
+        # A non-owner can never become OWNER through editable economy data.
+        if role == ROLE_OWNER:
+            return ROLE_USER
     if app is not None:
         try:
             if app.is_owner(user_id):

@@ -32,7 +32,7 @@ PLAN_EMOJI = {
 # ---------------------------------------------------------------------------
 LIMITS: dict[str, dict[str, Any]] = {
     PLAN_FREE: {
-        "max_modules_on": 3,
+        "max_modules_on": 4,
         "max_automations": 2,
         "model_select": False,
         "backup_model": False,
@@ -135,7 +135,7 @@ MODULES: dict[str, dict[str, Any]] = {
         "title": "Voice Studio",
         "desc": "Озвучка текста (Edge TTS / ElevenLabs)",
         "min_plan": PLAN_FREE,
-        "default": False,
+        "default": True,
         "status": "ready",
         "backend": "voice",
     },
@@ -150,7 +150,7 @@ MODULES: dict[str, dict[str, Any]] = {
     "chat_analytics": {
         "title": "Chat Analytics",
         "desc": "Статистика переписок на подключённом аккаунте",
-        "min_plan": PLAN_PRO,
+        "min_plan": PLAN_FREE,
         "default": False,
         "status": "ready",
         "backend": "chat_stats",
@@ -165,17 +165,17 @@ MODULES: dict[str, dict[str, Any]] = {
     },
     "autopilot": {
         "title": "AutoPilot",
-        "desc": "Движок пользовательских автоматизаций",
+        "desc": "Сценарии по новым сообщениям и ключевым словам; расписание и системные события в разработке",
         "min_plan": PLAN_PRO,
         "default": True,
-        "status": "ready",
+        "status": "partial",
         "backend": "automation",
     },
     "media_studio": {
         "title": "Media Studio",
         "desc": "Генерация изображений и медиа-команды",
         "min_plan": PLAN_FREE,
-        "default": False,
+        "default": True,
         "status": "ready",
         "backend": "media",
     },
@@ -208,7 +208,7 @@ CONDITIONS = {
 ACTIONS = {
     "notify": "Уведомить владельца",
     "draft_reply": "Подготовить ответ",
-    "run_command": "Выполнить команду",
+    "run_command": "Команда (отключена ради безопасности)",
     "ai_process": "ИИ-обработка",
     "log_event": "Записать в журнал",
 }

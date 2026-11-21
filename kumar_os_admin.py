@@ -217,10 +217,12 @@ async def admin_set_role(app, actor_id: int, target_id: int, role: str) -> str:
     if role not in (ROLE_USER, ROLE_ADMIN):
         raise ValueError("Роль: user или admin")
     target = app.get_user_economy(target_id)
-    old = str(target.get("role") or ROLE_USER)
-    target["role"] = role
+    old = resolve_os_role(target_id, target, app=None)
+    target["os_role"] = role
     if role == ROLE_ADMIN:
         set_admin_permissions(target, DEFAULT_ADMIN_PERMS)
+    else:
+        target["os_admin_perms"] = {}
     audit(
         app,
         actor_id=actor_id,
@@ -515,3 +517,23 @@ def set_admin_note(app, actor_id: int, target_id: int, note: str) -> None:
         old=old[:80],
         new=str(note or "")[:80],
     )
+
+
+def admin_update_permissions(app, actor_id: int, target_id: int, changes: dict[str, bool]) -> dict[str, bool]:
+    """OWNER-only permission editor for an existing KUMAR OS administrator."""
+    if not is_system_owner(actor_id):
+        raise PermissionError("Только OWNER может менять права администраторов")
+    if is_system_owner(target_id):
+        raise PermissionError("Права OWNER неизменяемы")
+    target = app.get_user_economy(target_id)
+    if resolve_os_role(target_id, target, app) != ROLE_ADMIN:
+        raise ValueError("Пользователь не является администратором")
+    current = get_admin_permissions(target)
+    for key, value in (changes or {}).items():
+        if key not in current:
+            raise ValueError("Неизвестное право")
+        current[key] = bool(value)
+    set_admin_permissions(target, current)
+    audit(app, actor_id=actor_id, actor_role=ROLE_OWNER, action="admin_permissions_set",
+          target_id=target_id, old="updated", new=",".join(k for k,v in current.items() if v))
+    return current

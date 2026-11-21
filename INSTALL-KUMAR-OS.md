@@ -1,54 +1,39 @@
-# KUMAR OS 1.0 — установка
+# KUMAR OS 2.1 — установка и обновление
 
-## Файлы
+## Состав релиза
 
-Новые (положить рядом с `bot.py`):
-- `kumar_os_plans.py`
-- `kumar_os_core.py`
-- `kumar_os_modules.py`
-- `kumar_os.py`
+Положить рядом с основным `bot.py` все файлы из архива, сохраняя имена:
 
-Изменённые:
-- `bot.py` — импорт/инициализация, кнопка меню, миграция `os_*`, handler `menu:kumar_os`
-- `kumar_models.py` — поля OS в EconomyRecord
-- `requirements.txt` — комментарии по optional deps (новых обязательных нет)
+- `bot.py`
+- `kumar_os.py`, `kumar_os_core.py`, `kumar_os_plans.py`, `kumar_os_modules.py`
+- `kumar_os_roles.py`, `kumar_os_admin.py`, `kumar_os_audit.py`, `kumar_os_analytics.py`
+- `kumar_account_ai.py`, `kumar_account_tools.py`
+- `kumar_models.py`, `kumar_webapp.py`, `kumar_app.html`
+- `requirements.txt`
+
+Архив сохраняет совместимые имена модулей и Mini App. Если в вашем основном репозитории есть более новые изменения в `bot.py`, `kumar_webapp.py` или `kumar_app.html`, не перезаписывайте их вслепую: сначала сравните версии и перенесите соответствующие изменения.
 
 ## Render
 
-1. Задеплой все файлы в ту же service root, где лежит `bot.py`.
-2. Build: `pip install -r requirements.txt`
-3. Start: как раньше (`python bot.py` или твой Procfile).
-4. Новых env-переменных **нет**. Используются существующие:
-   - `BOT_TOKEN`
-   - `GEMINI_API_KEY` / `OPENAI_API_KEY` / `GROQ_API_KEY` — ИИ
-   - `USER_SESSION_ENCRYPTION_KEY` — Account AI (Fernet)
-   - `ELEVENLABS_*` — голос (опционально)
-   - Upstash / `MEMORY_FILE` — как было
+1. Сделайте резервную копию текущего деплоя/репозитория.
+2. Загрузите обновлённые файлы в корень проекта рядом с `bot.py`.
+3. Установите зависимости: `pip install -r requirements.txt`.
+4. Перезапустите сервис и проверьте Render Logs.
+5. Откройте Telegram: `/kumaros`.
 
-5. После рестарта открой `/menu` → **KUMAR OS** или `/kumaros`.
+Существующие переменные окружения сохраняются. Для личного Telegram-аккаунта должны быть заданы `USER_SESSION_ENCRYPTION_KEY`, а также пользовательские Telegram API ID/API Hash вводятся в приватном мастере подключения. Не публикуйте эти секреты.
 
-## Миграция данных
+## Что изменилось
 
-Поля `os_plan`, `os_modules`, … добавляются через `setdefault` в `get_user_economy`.
-Старые пользователи получают FREE автоматически. Баланс и ledger не трогаются.
+- `chat_analytics` переведён на FREE. `account_manager` остаётся PRO.
+- Chat Analytics работает через уже запущенный личный Telethon-клиент: до 20 диалогов × 300 последних сообщений на диалог. Выводятся агрегаты; текст сообщений не читается и не сохраняется.
+- В главном меню KUMAR OS добавлен прямой раздел Chat Analytics и понятные статусы модулей.
+- Права админов KUMAR OS хранятся отдельно в `os_role`; явное снятие роли больше не должно восстанавливаться из legacy-списка админов бота.
+- Все admin callback-маршруты повторно проверяют permission на сервере. Рассылка повторно проверяет право перед отправкой.
+- OWNER с Telegram ID `8647510533` автоматически получает ULTRA.
 
-## Админ
+## Проверка
 
-```
-/osadmin status <user_id>
-/osadmin pro <user_id>
-/osadmin ultra <user_id>
-/osadmin free <user_id>
-/osadmin log <user_id>
-/grantultra <user_id>   # alias
-```
-Можно ответом на сообщение пользователя вместо id.
+Запустить локально: `python -m unittest discover -s tests -v` и `python -m compileall -q .`.
 
-## KUMAR OS 2.0
-
-Новые файлы:
-- kumar_os_roles.py — OWNER/ADMIN/USER, permissions
-- kumar_os_audit.py — журнал админ-действий
-- kumar_os_admin.py — Admin Control Center backend
-
-OWNER (8647510533) всегда ULTRA + ADMIN CONTROL CENTER.
+Chat Analytics требует подключённый и запущенный личный аккаунт. Ограниченная выборка не является полным экспортом истории Telegram. AutoPilot поддерживает триггеры «новое сообщение» и «ключевое слово», условия always/text_match/keyword/chat и действия notify/draft_reply/ai_process/log_event. Расписание, системные события, AI-условие и безопасный run_command пока не реализованы; модуль честно помечен как частичный.

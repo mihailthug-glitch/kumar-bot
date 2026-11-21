@@ -30,9 +30,11 @@ from kumar_os_roles import is_system_owner, resolve_os_role, ROLE_OWNER, ROLE_AD
 from kumar_os_admin import (
     system_overview, list_users, user_card, admin_change_plan, admin_set_role, list_admins,
     analytics_snapshot, system_health, get_feature_flags, set_feature_flag,
-    queue_broadcast, run_broadcast, set_admin_note,
+    queue_broadcast, run_broadcast, set_admin_note, admin_update_permissions,
 )
 from kumar_os_audit import list_audit
+from kumar_os_analytics import collect_account_analytics
+from kumar_os_roles import has_permission, PERMISSIONS, get_admin_permissions
 from kumar_os_modules import (
     list_module_cards,
     model_snapshot,
@@ -114,6 +116,9 @@ class KumarOSManager:
         self.app = app
         self._pending_auto: dict[int, dict] = {}  # user_id -> wizard state
         self._PENDING_TTL = 600  # seconds
+        self._analytics_cache: dict[tuple[int, int], tuple[float, dict]] = {}
+        self._admin_user_query: dict[int, str] = {}
+        self._admin_user_plan_filter: dict[int, str] = {}
 
         dp.callback_query.register(self.callback_handler, F.data.startswith("kumar_os:"))
         dp.message.register(self.cmd_kumar_os, Command("kumaros", "os", "кумарос"))
@@ -134,7 +139,12 @@ class KumarOSManager:
         await self.app.save_memory_to_storage(reason=reason)
 
     def _is_admin(self, user_id: int) -> bool:
-        return self.app.is_admin(user_id) or self.app.is_owner(user_id)
+        econ = self._econ(user_id)
+        return resolve_os_role(user_id, econ, self.app) in (ROLE_OWNER, ROLE_ADMIN)
+
+    def _has_perm(self, user_id: int, perm: str) -> bool:
+        econ = self._econ(user_id)
+        return has_permission(user_id, econ, perm, self.app)
 
     def _purge_stale_pending(self) -> None:
         now = time.time()
@@ -181,67 +191,33 @@ class KumarOSManager:
         stats = get_stats_summary(econ)
         name = self._name(user)
         role = resolve_os_role(user.id, econ, self.app)
-        modules_on = int(stats.get("modules_on", 0))
+        cards = list_module_cards(econ, user.id)
+        modules_on = sum(1 for c in cards if c.get("enabled"))
         autos = int(stats.get("automations", 0))
-        opens = int(stats.get("opens", 0))
-        ai_hits = int(stats.get("module_toggles", 0)) + opens
-
-        if role == ROLE_OWNER or is_system_owner(user.id):
-            access_block = (
-                f"<b>KUMAR ULTRA</b>\n"
-                f"<code>OWNER ACCESS</code>\n"
-                f"<code>FULL SYSTEM CONTROL</code>"
-            )
-            status = "OWNER"
-        elif plan == PLAN_ULTRA:
-            access_block = f"<b>ULTRA</b>\nЭксклюзивный доступ"
-            status = "PRIORITY"
-        elif plan == PLAN_PRO:
-            access_block = f"<b>PRO</b>\nРасширенный доступ"
-            status = "ENHANCED"
-        else:
-            access_block = f"<b>FREE</b>\nБазовый доступ"
-            status = "OPERATIONAL"
-
+        account = account_summary(self.app, user.id)
+        account_status = "подключён" if account.get("connected") else "не подключён"
+        plan_title = "KUMAR ULTRA · OWNER" if role == ROLE_OWNER else PLAN_LABELS.get(plan, "KUMAR FREE")
         text = (
-            f"<b>KUMAR OS</b>\n"
-            f"<code>PERSONAL CONTROL CENTER</code>\n"
+            f"<b>KUMAR OS 2.1</b> · <code>ТВОЯ ПАНЕЛЬ УПРАВЛЕНИЯ</code>\n"
             f"{HR}\n"
             f"Привет, <b>{name}</b>\n\n"
-            f"{access_block}\n"
+            f"Тариф: <b>{html.escape(plan_title)}</b>\n"
+            f"Модули включены: <b>{modules_on}/{len(cards)}</b>\n"
+            f"Автоматизации: <b>{autos}</b>\n"
+            f"Telegram-аккаунт: <b>{account_status}</b>\n"
             f"{HR_THIN}\n"
-            f"<b>Система</b>\n"
-            f"Модули активны     <code>{modules_on}</code>\n"
-            f"Автоматизации      <code>{autos}</code>\n"
-            f"Активность OS      <code>{opens}</code>\n"
-            f"Статус             <code>{status}</code>\n"
-            f"{HR}"
+            f"Выбери раздел ниже. Внутри каждого раздела есть описание, требования и управление.\n"
         )
-
-        rows: list[list[InlineKeyboardButton]] = [
-            [
-                InlineKeyboardButton(text="ИИ-центр", callback_data="kumar_os:ai"),
-                InlineKeyboardButton(text="Аккаунты", callback_data="kumar_os:accounts"),
-            ],
-            [
-                InlineKeyboardButton(text="Автоматизации", callback_data="kumar_os:autos"),
-                InlineKeyboardButton(text="Модули", callback_data="kumar_os:modules"),
-            ],
-            [
-                InlineKeyboardButton(text="Статистика", callback_data="kumar_os:stats"),
-                InlineKeyboardButton(text="Настройки", callback_data="kumar_os:settings"),
-            ],
-            [
-                InlineKeyboardButton(text="Мой тариф", callback_data="kumar_os:plan"),
-                InlineKeyboardButton(text="История", callback_data="kumar_os:history"),
-            ],
+        rows = [
+            [InlineKeyboardButton(text="🤖 ИИ-центр", callback_data="kumar_os:ai"), InlineKeyboardButton(text="🧩 Модули", callback_data="kumar_os:modules")],
+            [InlineKeyboardButton(text="📊 Chat Analytics", callback_data="kumar_os:chat_analytics:7"), InlineKeyboardButton(text="👤 Аккаунты", callback_data="kumar_os:accounts")],
+            [InlineKeyboardButton(text="⚙️ Автоматизации", callback_data="kumar_os:autos"), InlineKeyboardButton(text="📈 Моя статистика", callback_data="kumar_os:stats")],
+            [InlineKeyboardButton(text="🛠 Настройки", callback_data="kumar_os:settings"), InlineKeyboardButton(text="💎 Мой тариф", callback_data="kumar_os:plan")],
+            [InlineKeyboardButton(text="🕘 История действий", callback_data="kumar_os:history")],
         ]
-        if role in (ROLE_OWNER, ROLE_ADMIN) or is_system_owner(user.id):
-            rows.insert(0, [InlineKeyboardButton(
-                text="ADMIN CONTROL CENTER",
-                callback_data="kumar_os:admin",
-            )])
-        rows.append([InlineKeyboardButton(text="← Kumar", callback_data="menu:main")])
+        if role == ROLE_OWNER or (role == ROLE_ADMIN and any(self._has_perm(user.id, p) for p in ("users_view", "analytics_view", "plans_manage", "audit_view"))):
+            rows.insert(0, [InlineKeyboardButton(text="🛡 Админ-панель", callback_data="kumar_os:admin")])
+        rows.append([InlineKeyboardButton(text="← Главное меню Кумара", callback_data="menu:main")])
         return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -259,6 +235,7 @@ class KumarOSManager:
             f"<b>МОЙ ТАРИФ</b>\n"
             f"{HR}\n"
             f"{_plan_card(plan)}\n\n"
+            f"Chat Analytics: <b>FREE</b> на любом тарифе (при подключённом аккаунте)\n"
             f"Активен с          <code>{since}</code>\n"
             f"Баланс             <code>{bal:,}</code> нап.\n"
             f"{HR_THIN}\n"
@@ -289,10 +266,10 @@ class KumarOSManager:
             f"<b>СРАВНЕНИЕ ТАРИФОВ</b>\n"
             f"{HR}\n"
             f"<b>FREE</b>  ·  базовый доступ\n"
-            f"  настройки · базовый ИИ · простая статистика\n\n"
+            f"  настройки · базовый ИИ · Chat Analytics · память · голос · медиа\n\n"
             f"<b>PRO</b>  ·  {PRO_PRICE:,} напасов (разово)\n"
-            f"  модули · расширенный ИИ · автоматизации\n"
-            f"  расширенная статистика и история\n\n"
+            f"  AI Search · RP Engine · Account Manager · AutoPilot\n"
+            f"  расширенные настройки ИИ и автоматизации\n\n"
             f"<b>ULTRA</b>  ·  только через @mcvixer\n"
             f"  всё из PRO + эксклюзивные модули\n"
             f"  приоритетный режим\n"
@@ -312,42 +289,78 @@ class KumarOSManager:
     def render_modules(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)
         plan = get_plan(econ, user.id)
-        limits = get_limits(plan)
         cards = list_module_cards(econ, user.id)
-        on_n = sum(1 for c in cards if c["state"] == "ON")
-        lines = [
-            f"<b>МОДУЛИ</b>",
-            f"<code>{_plan_tag(plan)}</code>  ·  активно <code>{on_n}/{limits.get('max_modules_on', 3)}</code>",
-            HR,
-        ]
+        on_n = sum(1 for c in cards if c["enabled"])
+        lines = ["<b>🧩 КАТАЛОГ МОДУЛЕЙ</b>", f"Тариф: <b>{_plan_tag(plan)}</b> · включено <b>{on_n}</b>", HR]
         rows: list[list[InlineKeyboardButton]] = []
+        labels = {"ВКЛЮЧЁН":"🟢 ВКЛЮЧЁН", "ВЫКЛЮЧЕН":"⚪ ВЫКЛЮЧЕН", "НЕДОСТУПЕН ПО ТАРИФУ":"🔒 НУЖЕН PRO", "В РАЗРАБОТКЕ":"🧪 В РАЗРАБОТКЕ"}
         for c in cards:
-            st = c["state"]
             title = html.escape(c["title"])
-            desc = html.escape(c["desc"][:60])
-            req = ""
-            if st == "LOCK":
-                req = f"  · {_plan_tag(c['min_plan'])}"
-            elif st == "DEV":
-                req = "  · в разработке"
-            elif c["status"] == "partial":
-                req = "  · partial"
-            lines.append(f"<code>{st:5}</code>  <b>{title}</b>{req}")
-            lines.append(f"         {desc}")
+            lines.append(f"<b>{title}</b> · {labels.get(c['state'], c['state'])}")
+            lines.append(html.escape(c["desc"]))
+            examples = {
+                "ai_memory": "Команды: /memory — память чата, /find слово — поиск по архиву.",
+                "voice_studio": "Отправь Кумару голосовое сообщение — ответ может прийти голосом.",
+                "ai_search": "В личном аккаунте: .поиск запрос. Требуется подключённый личный аккаунт.",
+                "rp_engine": "В личном аккаунте: .обнять @юзер, .набить @юзер и другие RP-действия.",
+                "autopilot": "Создание и ручной запуск сценариев доступны; фоновые триггеры ещё не все подключены.",
+                "media_studio": "Команды: /pic описание — картинка, /gen ситуация — генератор отмазок.",
+                "account_manager": "Подключение и управление личным Telegram-аккаунтом через раздел «Аккаунты».",
+            }
+            if c["id"] in examples:
+                lines.append("<i>" + html.escape(examples[c["id"]]) + "</i>")
+            if c["id"] == "chat_analytics":
+                lines.append("Бесплатно. Нужен подключённый и запущенный Telegram-аккаунт.")
+                rows.append([InlineKeyboardButton(text="📊 Открыть Chat Analytics", callback_data="kumar_os:chat_analytics:7")])
+            elif c["id"] == "account_manager":
+                lines.append("Управление личным Telegram-аккаунтом · PRO.")
             if c["toggleable"]:
-                label = f"{'Выкл' if c['enabled'] else 'Вкл'} · {c['title'][:18]}"
-                rows.append([InlineKeyboardButton(
-                    text=label,
-                    callback_data=f"kumar_os:mod:{c['id']}:{'0' if c['enabled'] else '1'}",
-                )])
-            elif st == "DEV":
-                rows.append([InlineKeyboardButton(
-                    text=f"В разработке · {c['title'][:16]}",
-                    callback_data="kumar_os:modules",
-                )])
-        lines.append(HR)
+                label = "Выключить" if c["enabled"] else "Включить"
+                rows.append([InlineKeyboardButton(text=f"{label} · {c['title'][:20]}", callback_data=f"kumar_os:mod:{c['id']}:{'0' if c['enabled'] else '1'}")])
+            elif c["state"] == "НЕДОСТУПЕН ПО ТАРИФУ":
+                rows.append([InlineKeyboardButton(text=f"Открыть тариф · {c['title'][:18]}", callback_data="kumar_os:plan")])
+            lines.append(HR_THIN)
+        lines.append("Статусы показывают фактическое состояние доступа и переключателя. Если модулю нужен аккаунт, OS отдельно подскажет, как подключить его.")
         rows.extend(self._nav())
         return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+    async def render_chat_analytics(self, user: types.User, days: int = 7) -> tuple[str, InlineKeyboardMarkup]:
+        econ = self._econ(user.id, user.first_name)
+        if not check_module(econ, "chat_analytics"):
+            return ("<b>📊 CHAT ANALYTICS</b>\n\nМодуль выключен. Включи его в каталоге модулей — он бесплатный.", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Включить модуль", callback_data="kumar_os:mod:chat_analytics:1")], [InlineKeyboardButton(text="← OS", callback_data="kumar_os:main")]]))
+        manager = getattr(self.app, "ACCOUNT_AI", None)
+        if manager is None or user.id not in getattr(manager, "clients", {}):
+            info = account_summary(self.app, user.id)
+            status = "Аккаунт подключён, но личный режим не запущен." if info.get("connected") else "Telegram-аккаунт ещё не подключён."
+            body = ("<b>📊 CHAT ANALYTICS · FREE</b>\n" + HR + "\n" + status + "\n\n" +
+                    "1. Открой «Аккаунты».\n2. Подключи свой Telegram-аккаунт.\n3. Запусти личный режим Кумара.\n4. Вернись сюда и нажми «Обновить аналитику».\n\n" +
+                    "Аналитика считает только количество и активность сообщений. Текст переписок не читается и не сохраняется.")
+            kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="👤 Открыть аккаунты", callback_data="kumar_os:accounts")], [InlineKeyboardButton(text="↻ Обновить аналитику", callback_data=f"kumar_os:chat_analytics:{days}")], [InlineKeyboardButton(text="← OS", callback_data="kumar_os:main")]])
+            return body, kb
+        key = (user.id, days)
+        cached = self._analytics_cache.get(key)
+        if cached and time.time() - cached[0] < 60:
+            data = cached[1]
+        else:
+            try:
+                data = await collect_account_analytics(manager, user.id, days)
+                self._analytics_cache[key] = (time.time(), data)
+            except Exception as exc:
+                body = "<b>📊 CHAT ANALYTICS</b>\n\nНе удалось получить статистику: " + html.escape(str(exc)[:220])
+                kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="↻ Повторить", callback_data=f"kumar_os:chat_analytics:{days}")], [InlineKeyboardButton(text="← Аккаунты", callback_data="kumar_os:accounts")]])
+                return body, kb
+        lines = ["<b>📊 CHAT ANALYTICS · FREE</b>", f"Период: <b>{days} дн.</b>", HR,
+                 f"Сообщений в выборке: <b>{data['total']}</b>", f"Входящие: <b>{data['incoming']}</b>",
+                 f"Исходящие: <b>{data['outgoing']}</b>", f"С медиа: <b>{data['media']}</b>",
+                 f"Активных чатов: <b>{data['active_chats']}</b>", HR, "<b>Самые активные чаты</b>"]
+        for i, item in enumerate(data["top_chats"], 1):
+            lines.append(f"{i}. {html.escape(item['title'])} — <b>{item['total']}</b>")
+        if not data["top_chats"]:
+            lines.append("За выбранный период сообщений не найдено.")
+        lines.extend([HR, f"Выборка: {html.escape(data['sample_limit'])}.", "Это оценка по последним сообщениям доступных чатов, не полный архив.", "Текст сообщений не читается и не сохраняется."])
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Сегодня", callback_data="kumar_os:chat_analytics:1"), InlineKeyboardButton(text="7 дней", callback_data="kumar_os:chat_analytics:7"), InlineKeyboardButton(text="30 дней", callback_data="kumar_os:chat_analytics:30")], [InlineKeyboardButton(text="↻ Обновить", callback_data=f"kumar_os:chat_analytics:{days}")], [InlineKeyboardButton(text="← OS", callback_data="kumar_os:main")]])
+        return "\n".join(lines), kb
+
 
     def render_settings(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)
@@ -522,9 +535,9 @@ class KumarOSManager:
             f"Сессия подключена       <code>{conn}</code>\n"
             f"Клиент активен          <code>{en}</code>\n"
             f"{HR_THIN}\n"
-            f"Авторизация и сессии — через\n"
-            f"существующий AI-автоответчик.\n"
-            f"OS не хранит вторую копию ключей.\n"
+            f"Подключение личного аккаунта доступно через AI-автоответчик.\n"
+            f"Это исключение нужно, чтобы Chat Analytics оставался FREE.\n"
+            f"Полный Account Manager с PRO; OS не хранит вторую копию ключей.\n"
         )
         rows = [
             [InlineKeyboardButton(text="Открыть AI-автоответчик", callback_data="menu:account_ai")],
@@ -692,30 +705,33 @@ class KumarOSManager:
             f"Аудит записей      <code>{ov['audit_events']}</code>\n"
             f"{HR}"
         )
-        rows = [
-            [InlineKeyboardButton(text="User Management", callback_data="kumar_os:adm_users:0")],
-            [
-                InlineKeyboardButton(text="Plans", callback_data="kumar_os:adm_plans"),
-                InlineKeyboardButton(text="Staff", callback_data="kumar_os:adm_staff"),
-            ],
-            [
-                InlineKeyboardButton(text="Analytics", callback_data="kumar_os:adm_analytics"),
-                InlineKeyboardButton(text="Health", callback_data="kumar_os:adm_health"),
-            ],
-            [
-                InlineKeyboardButton(text="Broadcast", callback_data="kumar_os:adm_notify"),
-                InlineKeyboardButton(text="Flags", callback_data="kumar_os:adm_flags"),
-            ],
-            [InlineKeyboardButton(text="Audit Log", callback_data="kumar_os:adm_audit:0")],
-            [InlineKeyboardButton(text="← OS", callback_data="kumar_os:main")],
-        ]
+        rows = []
+        if self._has_perm(user.id, "users_view"):
+            rows.append([InlineKeyboardButton(text="👥 Пользователи", callback_data="kumar_os:adm_users:0")])
+            rows.append([InlineKeyboardButton(text="💎 Тарифы", callback_data="kumar_os:adm_plans")])
+        if self._has_perm(user.id, "admin_manage"):
+            rows.append([InlineKeyboardButton(text="🛡 Администраторы", callback_data="kumar_os:adm_staff")])
+        if self._has_perm(user.id, "analytics_view"):
+            rows.append([InlineKeyboardButton(text="📈 Аналитика системы", callback_data="kumar_os:adm_analytics")])
+        if self._has_perm(user.id, "system_manage"):
+            rows.append([InlineKeyboardButton(text="🩺 Состояние системы", callback_data="kumar_os:adm_health")])
+            rows.append([InlineKeyboardButton(text="🚩 Feature flags", callback_data="kumar_os:adm_flags")])
+        if self._has_perm(user.id, "notifications_send"):
+            rows.append([InlineKeyboardButton(text="📣 Рассылки", callback_data="kumar_os:adm_notify")])
+        if self._has_perm(user.id, "audit_view"):
+            rows.append([InlineKeyboardButton(text="📜 Журнал действий", callback_data="kumar_os:adm_audit:0")])
+        rows.append([InlineKeyboardButton(text="← OS", callback_data="kumar_os:main")])
         return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
     def render_admin_users(self, user: types.User, page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
-        data = list_users(self.app, page=page, page_size=10)
+        query = self._admin_user_query.get(user.id, "")
+        plan_filter = self._admin_user_plan_filter.get(user.id, "")
+        data = list_users(self.app, page=page, page_size=10, query=query, plan_filter=plan_filter)
         lines = [
-            f"<b>USER MANAGEMENT</b>",
-            f"стр. {data['page']+1}/{data['pages']} · всего {data['total']}",
+            f"<b>УПРАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯМИ</b>",
+            f"стр. {data['page']+1}/{data['pages']} · найдено {data['total']}",
+            f"Поиск: <code>{html.escape(query or 'не задан')}</code>",
+            f"Тариф: <code>{html.escape(plan_filter.upper() or 'все')}</code>",
             HR,
         ]
         rows: list[list[InlineKeyboardButton]] = []
@@ -735,6 +751,16 @@ class KumarOSManager:
             nav.append(InlineKeyboardButton(text="»", callback_data=f"kumar_os:adm_users:{page+1}"))
         if nav:
             rows.append(nav)
+        search_row = [InlineKeyboardButton(text="🔎 Поиск по ID/имени", callback_data="kumar_os:adm_search")]
+        if query:
+            search_row.append(InlineKeyboardButton(text="Сбросить", callback_data="kumar_os:adm_search_clear"))
+        rows.append(search_row)
+        rows.append([
+            InlineKeyboardButton(text="Все", callback_data="kumar_os:adm_filter:all"),
+            InlineKeyboardButton(text="FREE", callback_data="kumar_os:adm_filter:free"),
+            InlineKeyboardButton(text="PRO", callback_data="kumar_os:adm_filter:pro"),
+            InlineKeyboardButton(text="ULTRA", callback_data="kumar_os:adm_filter:ultra"),
+        ])
         rows.append([InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")])
         return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -752,19 +778,38 @@ class KumarOSManager:
             f"Баланс   <code>{card['balance']:,}</code>\n"
             f"Активность <code>{last_s}</code>\n"
             f"{HR_THIN}\n"
-            f"Модули ON     <code>{sum(1 for m in card['modules'] if m.get('state')=='ON')}</code>\n"
+            f"Модули ON     <code>{sum(1 for m in card['modules'] if m.get('enabled'))}</code>\n"
             f"Автоматизации <code>{card['automations']['total']}</code> "
             f"(on {card['automations']['active']})\n"
             f"Аккаунт TG    <code>{'YES' if card['account'].get('connected') else 'NO'}</code>\n"
             f"{HR}"
         )
         rows = []
+        if self._has_perm(user.id, "users_manage"):
+            note = str(card.get("admin_notes") or "").strip()
+            text += "\n<b>ЗАМЕТКА АДМИНИСТРАЦИИ</b>\n" + (html.escape(note[:400]) if note else "нет заметки") + "\n"
+            rows.append([InlineKeyboardButton(text="✏️ Изменить заметку", callback_data=f"kumar_os:adm_note:{target_id}")])
+        if card.get("role") == ROLE_ADMIN and is_system_owner(user.id):
+            perms = card.get("admin_perms") or {}
+            text += "\n<b>ПРАВА АДМИНИСТРАТОРА</b>\n"
+            perm_labels = {
+                "users_view":"Просмотр пользователей", "users_manage":"Управление пользователями",
+                "plans_manage":"Управление тарифами", "modules_manage":"Управление модулями",
+                "automations_view":"Просмотр автоматизаций", "automations_manage":"Управление автоматизациями",
+                "notifications_send":"Рассылки", "analytics_view":"Аналитика", "audit_view":"Журнал действий",
+                "system_manage":"Настройки системы", "accounts_view":"Просмотр аккаунтов", "admin_manage":"Управление админами",
+            }
+            for perm in PERMISSIONS:
+                enabled = bool(perms.get(perm, False))
+                text += f"{'🟢' if enabled else '⚪'} {html.escape(perm_labels.get(perm, perm))}\n"
+                rows.append([InlineKeyboardButton(text=f"{'Отключить' if enabled else 'Разрешить'} · {perm_labels.get(perm, perm)[:22]}", callback_data=f"kumar_os:adm_perm:{target_id}:{perm}:{0 if enabled else 1}")])
         if not card.get("is_owner"):
-            rows.append([
-                InlineKeyboardButton(text="PRO", callback_data=f"kumar_os:adm_plan:{target_id}:pro"),
-                InlineKeyboardButton(text="ULTRA", callback_data=f"kumar_os:adm_plan:{target_id}:ultra"),
-                InlineKeyboardButton(text="FREE", callback_data=f"kumar_os:adm_plan:{target_id}:free"),
-            ])
+            if self._has_perm(user.id, "plans_manage"):
+                rows.append([
+                    InlineKeyboardButton(text="PRO", callback_data=f"kumar_os:adm_plan:{target_id}:pro"),
+                    InlineKeyboardButton(text="ULTRA", callback_data=f"kumar_os:adm_plan:{target_id}:ultra"),
+                    InlineKeyboardButton(text="FREE", callback_data=f"kumar_os:adm_plan:{target_id}:free"),
+                ])
             if is_system_owner(user.id):
                 rows.append([
                     InlineKeyboardButton(text="Make ADMIN", callback_data=f"kumar_os:adm_role:{target_id}:admin"),
@@ -882,7 +927,7 @@ class KumarOSManager:
             f"<b>NOTIFICATION CENTER</b>\n"
             f"{HR}\n"
             f"Рассылка сегменту пользователей.\n"
-            f"Подтверждение обязательно.\n\n"
+            f"Перед отправкой будет показан предпросмотр и отдельная кнопка подтверждения.\n\n"
             f"Сегменты: all · free · pro · ultra · admin"
         )
         rows = [
@@ -917,8 +962,8 @@ class KumarOSManager:
 
     async def cmd_grant_ultra(self, message: types.Message):
         """Shortcut: /grantultra → osadmin ultra <id>"""
-        if not message.from_user or not self._is_admin(message.from_user.id):
-            await message.reply("Недостаточно прав.")
+        if not message.from_user or not self._has_perm(message.from_user.id, "plans_manage"):
+            await message.reply("Недостаточно прав: требуется plans_manage.")
             return
         target_id = self._resolve_target_id(message)
         if not target_id:
@@ -937,8 +982,8 @@ class KumarOSManager:
         Also accepts reply-to instead of user_id.
         """
         user = message.from_user
-        if not user or not self._is_admin(user.id):
-            await message.reply("Недостаточно прав.")
+        if not user or not self._has_perm(user.id, "plans_manage"):
+            await message.reply("Недостаточно прав: требуется plans_manage.")
             return
 
         parts = (message.text or "").split()
@@ -1042,10 +1087,112 @@ class KumarOSManager:
             except Exception:
                 pass
 
+    async def _run_ai_automation(self, user_id: int, source_text: str, instruction: str = "") -> str:
+        client = getattr(self.app, "ai_client", None)
+        if client is None:
+            raise RuntimeError("ИИ-клиент не подключён")
+        models = list(getattr(self.app, "ACTIVE_MODELS", []) or [])
+        if not models:
+            raise RuntimeError("Нет доступной ИИ-модели")
+        prompt = (
+            "Выполни задачу автоматизации для владельца аккаунта. Отвечай по-русски, кратко и по делу.\n"
+            f"Инструкция: {instruction or 'Проанализируй сообщение и дай полезную сводку.'}\n"
+            f"Исходное сообщение: {source_text[:2500]}"
+        )
+        errors = []
+        for model in models[:4]:
+            try:
+                response = await self.app.ai_client.aio.models.generate_content(
+                    model=model, contents=prompt
+                )
+                result = (getattr(response, "text", None) or "").strip()
+                if result:
+                    await self.app.notify_user(user_id, "<b>AutoPilot · ИИ</b>\n" + html.escape(result[:2500]), parse_mode="HTML")
+                    return result
+                errors.append(f"{model}: empty")
+            except Exception as exc:
+                errors.append(f"{model}: {type(exc).__name__}")
+        raise RuntimeError("Не удалось получить ответ от ИИ: " + ", ".join(errors[:3]))
+
+    async def _process_automation_message(self, message: types.Message) -> None:
+        """Run supported message/keyword automations without consuming the host handler."""
+        user = message.from_user
+        body = (message.text or "").strip()
+        if not user or not body or body.startswith("/"):
+            return
+        econ = self._econ(user.id, user.first_name)
+        if not check_module(econ, "autopilot"):
+            return
+        now = time.time()
+        changed = False
+        executed = 0
+        for auto in list(econ.get("os_automations") or []):
+            if executed >= 5 or not isinstance(auto, dict) or not auto.get("enabled"):
+                continue
+            trigger = auto.get("trigger") if isinstance(auto.get("trigger"), dict) else {}
+            condition = auto.get("condition") if isinstance(auto.get("condition"), dict) else {}
+            action = auto.get("action") if isinstance(auto.get("action"), dict) else {}
+            trigger_type = str(trigger.get("type") or "")
+            trigger_value = str(trigger.get("value") or "").strip().casefold()
+            lowered = body.casefold()
+            if trigger_type == "new_message":
+                triggered = True
+            elif trigger_type == "keyword":
+                triggered = bool(trigger_value and trigger_value in lowered)
+            else:
+                # schedule, system_event and manual triggers are not background listeners yet
+                continue
+            if not triggered:
+                continue
+            condition_type = str(condition.get("type") or "always")
+            condition_value = str(condition.get("value") or "").strip().casefold()
+            if condition_type == "always":
+                passed = True
+            elif condition_type in ("text_match", "keyword"):
+                passed = bool(condition_value and condition_value in lowered)
+            elif condition_type == "chat":
+                passed = condition_value in (str(message.chat.id).casefold(), str(getattr(message.chat, "username", "") or "").casefold())
+            else:
+                # ai_check is intentionally fail-closed until an explicit evaluator is configured
+                passed = False
+            if not passed:
+                continue
+            if now - float(auto.get("last_trigger_ts") or 0) < 20:
+                continue
+            action_type = str(action.get("type") or "log_event")
+            action_value = str(action.get("value") or "").strip()
+            try:
+                if action_type == "notify":
+                    note = action_value or f"Сработал сценарий «{auto.get('name', 'AutoPilot')}»"
+                    await self.app.notify_user(user.id, f"<b>AutoPilot</b>\n{html.escape(note[:500])}", parse_mode="HTML")
+                elif action_type == "draft_reply":
+                    draft = action_value or "Автоматизация сработала. Добавь текст черновика в настройках сценария."
+                    await message.reply("📝 <b>Черновик AutoPilot:</b>\n" + html.escape(draft[:700]), parse_mode="HTML")
+                elif action_type == "ai_process":
+                    await self._run_ai_automation(user.id, body, action_value)
+                elif action_type == "log_event":
+                    log_action(econ, f"autopilot:{auto.get('name', 'scenario')}")
+                elif action_type == "run_command":
+                    # Never execute arbitrary text as a bot command. Keep this explicit.
+                    await self.app.notify_user(user.id, "AutoPilot: запуск произвольных команд отключён из соображений безопасности.", parse_mode=None)
+                auto["last_trigger_ts"] = now
+                record_automation_run(econ, str(auto.get("id") or ""), note=f"trigger:{trigger_type}")
+                changed = True
+                executed += 1
+            except Exception as exc:
+                log_action(econ, f"autopilot_error:{type(exc).__name__}")
+                changed = True
+        if changed:
+            await self._save("os_autopilot_trigger")
+
     async def on_auto_text(self, message: types.Message):
         self._purge_stale_pending()
         user = message.from_user
-        if not user or user.id not in self._pending_auto:
+        if not user:
+            from aiogram.dispatcher.event.bases import SkipHandler
+            raise SkipHandler
+        if user.id not in self._pending_auto:
+            await self._process_automation_message(message)
             from aiogram.dispatcher.event.bases import SkipHandler
             raise SkipHandler
         if message.chat.type != "private":
@@ -1062,28 +1209,57 @@ class KumarOSManager:
             await message.reply("Отменено.")
             return
 
-        if step == "broadcast_text":
-            segment = state.get("segment") or "all"
+        if step == "admin_note":
+            target_id = int(state.get("target_id") or 0)
             self._pending_auto.pop(user.id, None)
+            if not self._has_perm(user.id, "users_manage"):
+                await message.reply("Нет права users_manage.")
+                return
             try:
-                job = queue_broadcast(self.app, user.id, text, segment)
-                await self._save("os_broadcast_queue")
-
-                async def _send(uid, body):
-                    try:
-                        return await self.app.notify_user(uid, body, parse_mode="HTML")
-                    except Exception:
-                        return False
-
-                result = await run_broadcast(self.app, job["id"], _send)
-                await self._save("os_broadcast_done")
-                await message.reply(
-                    f"Рассылка <code>{html.escape(segment)}</code>: "
-                    f"sent <b>{result.get('sent',0)}</b> · fail <b>{result.get('failed',0)}</b>",
-                    parse_mode="HTML",
-                )
+                set_admin_note(self.app, user.id, target_id, text[:500])
+                await self._save("os_admin_note")
+                await message.reply("Заметка сохранена.")
+                profile_text, profile_kb = self.render_admin_user(user, target_id)
+                await message.answer(profile_text, reply_markup=profile_kb, parse_mode="HTML")
             except Exception as exc:
-                await message.reply(f"Ошибка: {html.escape(str(exc)[:200])}", parse_mode="HTML")
+                await message.reply("Не удалось сохранить заметку: " + html.escape(str(exc)[:180]))
+            return
+
+        if step == "admin_user_search":
+            if not self._has_perm(user.id, "users_view"):
+                self._pending_auto.pop(user.id, None)
+                await message.reply("Поиск отменён: нет права users_view.")
+                return
+            self._pending_auto.pop(user.id, None)
+            self._admin_user_query[user.id] = text[:80]
+            body, kb = self.render_admin_users(user, 0)
+            await message.answer(body, reply_markup=kb, parse_mode="HTML")
+            return
+
+        if step == "broadcast_text":
+            if not self._has_perm(user.id, "notifications_send"):
+                self._pending_auto.pop(user.id, None)
+                await message.reply("Рассылка отменена: право notifications_send больше недоступно.")
+                return
+            state["body"] = html.escape(text[:3500])
+            state["step"] = "broadcast_confirm"
+            state["_ts"] = time.time()
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ Подтвердить отправку", callback_data="kumar_os:adm_bc_confirm")],
+                [InlineKeyboardButton(text="Отмена", callback_data="kumar_os:adm_bc_cancel")],
+            ])
+            await message.answer(
+                f"<b>ПРЕДПРОСМОТР РАССЫЛКИ</b>\n{HR}\n"
+                f"Сегмент: <code>{html.escape(str(state.get('segment') or 'all'))}</code>\n"
+                f"Получателей будет определено системой при отправке.\n\n"
+                f"{state['body'][:2500]}\n\n"
+                f"Нажми подтверждение, чтобы отправить. Текст не будет отправлен до подтверждения.",
+                reply_markup=kb, parse_mode="HTML",
+            )
+            return
+
+        if step == "broadcast_confirm":
+            await message.reply("Рассылка ожидает подтверждения кнопкой под предпросмотром. Для отмены нажми «Отмена» или отправь /cancel.")
             return
 
         if step == "name":
@@ -1204,6 +1380,13 @@ class KumarOSManager:
                 await callback.answer()
                 return
 
+            if action == "chat_analytics":
+                days = int(parts[2]) if len(parts) > 2 and str(parts[2]).isdigit() else 7
+                text, kb = await self.render_chat_analytics(user, days)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
             if action == "settings":
                 text, kb = self.render_settings(user)
                 await self._edit(msg, text, kb)
@@ -1303,6 +1486,9 @@ class KumarOSManager:
                 econ = self._econ(user.id)
                 if not check_access(econ, "automation_builder"):
                     await callback.answer("Нужен PRO", show_alert=True)
+                    return
+                if not check_module(econ, "autopilot"):
+                    await callback.answer("Сначала включи модуль AutoPilot в каталоге модулей.", show_alert=True)
                     return
                 # Step 1: pick trigger via buttons
                 rows = []
@@ -1473,6 +1659,9 @@ class KumarOSManager:
                 aid = parts[2]
                 econ = self._econ(user.id)
                 auto = next((a for a in (econ.get("os_automations") or []) if a.get("id") == aid), None)
+                if not check_module(econ, "autopilot"):
+                    await callback.answer("Модуль AutoPilot выключен.", show_alert=True)
+                    return
                 if not auto or not auto.get("enabled"):
                     await callback.answer("Сценарий выключен или не найден", show_alert=True)
                     return
@@ -1487,19 +1676,70 @@ class KumarOSManager:
                         pass
                 elif act.get("type") == "log_event":
                     log_action(econ, f"auto_manual:{auto.get('name')}")
+                elif act.get("type") == "draft_reply":
+                    draft = act.get("value") or "Черновик не задан. Отредактируй сценарий и добавь текст."
+                    await self.app.notify_user(user.id, "<b>AutoPilot · черновик</b>\n" + html.escape(str(draft)[:1500]), parse_mode="HTML")
+                elif act.get("type") == "ai_process":
+                    await self._run_ai_automation(user.id, "Ручной запуск сценария", str(act.get("value") or "Сделай полезную сводку по ручному запуску."))
+                elif act.get("type") == "run_command":
+                    await self.app.notify_user(user.id, "AutoPilot: произвольный запуск команд отключён из соображений безопасности.", parse_mode=None)
                 await self._save("os_auto_run")
                 text, kb = self.render_auto_log(user, aid)
                 await self._edit(msg, text, kb)
                 await callback.answer("Зафиксировано")
                 return
 
+            # Server-side authorization for every admin screen/action. Hiding a button
+            # is not authorization; callback data can be forged by any client.
+            admin_permissions = {
+                "adm_users": "users_view", "adm_user": "users_view",
+                "adm_search": "users_view", "adm_search_clear": "users_view", "adm_filter": "users_view",
+                "adm_plans": "users_view", "adm_staff": "admin_manage",
+                "adm_audit": "audit_view", "adm_plan": "plans_manage",
+                "adm_role": "admin_manage", "adm_perm": "admin_manage", "adm_note": "users_manage", "adm_analytics": "analytics_view",
+                "adm_health": "system_manage", "adm_flags": "system_manage",
+                "adm_flag": "system_manage", "adm_notify": "notifications_send",
+                "adm_bc": "notifications_send", "adm_bc_confirm": "notifications_send",
+            }
+            required_perm = admin_permissions.get(action)
+            if required_perm and not self._has_perm(user.id, required_perm):
+                await callback.answer("Недостаточно прав для этого раздела.", show_alert=True)
+                return
+
             if action == "admin":
+                if not is_system_owner(user.id) and not any(self._has_perm(user.id, p) for p in ("users_view", "analytics_view", "plans_manage", "audit_view")):
+                    await callback.answer("Нет доступа к админ-панели.", show_alert=True)
+                    return
                 text, kb = self.render_admin_home(user)
                 await self._edit(msg, text, kb)
                 await callback.answer()
                 return
 
+            if action == "adm_search":
+                self._pending_auto[user.id] = {"step": "admin_user_search", "_ts": time.time()}
+                kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data="kumar_os:adm_users:0")]])
+                await self._edit(msg, "<b>ПОИСК ПОЛЬЗОВАТЕЛЯ</b>\nОтправь Telegram ID или часть имени.", kb)
+                await callback.answer()
+                return
+
+            if action == "adm_search_clear":
+                self._admin_user_query.pop(user.id, None)
+                text, kb = self.render_admin_users(user, 0)
+                await self._edit(msg, text, kb)
+                await callback.answer("Поиск сброшен")
+                return
+
+            if action == "adm_filter":
+                value = parts[2] if len(parts) > 2 else "all"
+                self._admin_user_plan_filter[user.id] = "" if value == "all" else value
+                text, kb = self.render_admin_users(user, 0)
+                await self._edit(msg, text, kb)
+                await callback.answer("Фильтр обновлён")
+                return
+
             if action == "adm_users":
+                if self._pending_auto.get(user.id, {}).get("step") == "admin_user_search":
+                    self._pending_auto.pop(user.id, None)
                 page = int(parts[2]) if len(parts) > 2 and str(parts[2]).isdigit() else 0
                 text, kb = self.render_admin_users(user, page)
                 await self._edit(msg, text, kb)
@@ -1507,6 +1747,8 @@ class KumarOSManager:
                 return
 
             if action == "adm_user" and len(parts) >= 3:
+                if self._pending_auto.get(user.id, {}).get("step") == "admin_note":
+                    self._pending_auto.pop(user.id, None)
                 tid = int(parts[2])
                 text, kb = self.render_admin_user(user, tid)
                 await self._edit(msg, text, kb)
@@ -1568,6 +1810,31 @@ class KumarOSManager:
                     await callback.answer(str(exc)[:180], show_alert=True)
                 return
 
+            if action == "adm_note" and len(parts) >= 3:
+                tid = int(parts[2])
+                self._pending_auto[user.id] = {"step": "admin_note", "target_id": tid, "_ts": time.time()}
+                kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data=f"kumar_os:adm_user:{tid}")]])
+                await self._edit(msg, f"<b>ЗАМЕТКА ДЛЯ {tid}</b>\nОтправь текст заметки (до 500 символов).", kb)
+                await callback.answer()
+                return
+
+            if action == "adm_perm" and len(parts) >= 5:
+                if not is_system_owner(user.id):
+                    await callback.answer("Только OWNER", show_alert=True)
+                    return
+                tid = int(parts[2])
+                perm = parts[3]
+                enabled = parts[4] == "1"
+                try:
+                    admin_update_permissions(self.app, user.id, tid, {perm: enabled})
+                    await self._save("os_admin_permission")
+                    text, kb = self.render_admin_user(user, tid)
+                    await self._edit(msg, text, kb)
+                    await callback.answer("Право обновлено")
+                except Exception as exc:
+                    await callback.answer(str(exc)[:160], show_alert=True)
+                return
+
             if action == "adm_analytics":
                 text, kb = self.render_admin_analytics(user)
                 await self._edit(msg, text, kb)
@@ -1608,6 +1875,45 @@ class KumarOSManager:
                 text, kb = self.render_admin_notify(user)
                 await self._edit(msg, text, kb)
                 await callback.answer()
+                return
+
+            if action == "adm_bc_cancel":
+                self._pending_auto.pop(user.id, None)
+                await callback.answer("Рассылка отменена")
+                try:
+                    await msg.edit_text("Рассылка отменена.", reply_markup=None)
+                except Exception:
+                    pass
+                return
+
+            if action == "adm_bc_confirm":
+                state = self._pending_auto.get(user.id) or {}
+                if state.get("step") != "broadcast_confirm" or not state.get("body"):
+                    await callback.answer("Предпросмотр устарел. Создай рассылку заново.", show_alert=True)
+                    return
+                if not self._has_perm(user.id, "notifications_send"):
+                    self._pending_auto.pop(user.id, None)
+                    await callback.answer("Недостаточно прав", show_alert=True)
+                    return
+                self._pending_auto.pop(user.id, None)
+                try:
+                    segment = str(state.get("segment") or "all")
+                    job = queue_broadcast(self.app, user.id, state["body"], segment)
+                    await self._save("os_broadcast_queue")
+                    async def _send(uid, body):
+                        try:
+                            return await self.app.notify_user(uid, body, parse_mode="HTML")
+                        except Exception:
+                            return False
+                    result = await run_broadcast(self.app, job["id"], _send)
+                    await self._save("os_broadcast_done")
+                    await msg.edit_text(
+                        f"Рассылка завершена: отправлено <b>{result.get('sent', 0)}</b>, ошибок <b>{result.get('failed', 0)}</b>.",
+                        parse_mode="HTML", reply_markup=None,
+                    )
+                    await callback.answer("Рассылка выполнена")
+                except Exception as exc:
+                    await callback.answer(str(exc)[:160], show_alert=True)
                 return
 
             if action == "adm_bc" and len(parts) >= 3:

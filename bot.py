@@ -572,6 +572,17 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     return e
 
 
+def kumar_os_module_enabled(user_id: int, module_id: str) -> bool:
+    """Use KUMAR OS module switches without making OS a hard startup dependency."""
+    try:
+        from kumar_os_core import check_module, ensure_os_fields
+        econ = get_user_economy(user_id)
+        ensure_os_fields(econ, user_id)
+        return bool(check_module(econ, module_id))
+    except Exception:
+        return True
+
+
 def get_player_name(user: types.User) -> str:
     econ = get_user_economy(user.id, user.first_name)
     nick = str(econ.get("nickname", "")).strip()
@@ -6151,6 +6162,9 @@ async def cmd_gen(message: types.Message, command: CommandObject):
     user = message.from_user
     if not user:
         return
+    if not kumar_os_module_enabled(user.id, "media_studio"):
+        await message.answer("🎨 Media Studio выключен. Открой /kumaros → Модули и включи его.")
+        return
     update_chat_meta(message)
 
     situation = (command.args or "").strip()
@@ -6204,6 +6218,9 @@ async def gen_callback_handler(callback: types.CallbackQuery):
 async def cmd_pic(message: types.Message, command: CommandObject):
     user = message.from_user
     if not user:
+        return
+    if not kumar_os_module_enabled(user.id, "media_studio"):
+        await message.answer("🎨 Media Studio выключен. Открой /kumaros → Модули и включи его.")
         return
     update_chat_meta(message)
 
@@ -7142,6 +7159,9 @@ async def alarm_callback_handler(callback: types.CallbackQuery):
 
 @dp.message(Command("find"))
 async def cmd_find(message: types.Message, command: CommandObject):
+    if message.from_user and not kumar_os_module_enabled(message.from_user.id, "ai_memory"):
+        await message.answer("🧠 AI Memory выключен. Открой /kumaros → Модули и включи его.")
+        return
     query = (command.args or "").strip()
     if not query:
         await message.answer("Напиши слово или имя после команды, например: <code>/find работа</code>", parse_mode="HTML")
@@ -7290,6 +7310,9 @@ async def cmd_debug(message: types.Message):
 
 @dp.message(Command("memory"))
 async def cmd_memory(message: types.Message):
+    if message.from_user and not kumar_os_module_enabled(message.from_user.id, "ai_memory"):
+        await message.answer("🧠 AI Memory выключен. Открой /kumaros → Модули и включи его.")
+        return
     mem = get_chat_mem(message.chat.id)
     g = get_global_data()
     lb = g.get("learned_brain", {})
@@ -8547,7 +8570,8 @@ async def voice_message_handler(message: types.Message):
             await status.edit_text(error or "Не удалось распознать голосовое.")
             return
         await status.edit_text(f"🗣️ <i>Расслышал:</i> {html.escape(transcript[:700])}\n\n💭 Кумар думает...")
-        await _process_kumar_chat(message, transcript, voice_reply=True)
+        voice_reply = kumar_os_module_enabled(message.from_user.id, "voice_studio")
+        await _process_kumar_chat(message, transcript, voice_reply=voice_reply)
         try:
             await status.delete()
         except Exception:

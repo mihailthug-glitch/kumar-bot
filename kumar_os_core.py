@@ -452,7 +452,7 @@ def add_automation(
     ensure_os_fields(econ)
     if not has_os_access(econ, "automation_builder"):
         return False, "Нужен PRO."
-    if not check_module(econ, "autopilot") and not has_os_access(econ, "automation_builder"):
+    if not check_module(econ, "autopilot"):
         return False, "Включите модуль AutoPilot."
 
     limits = get_limits(get_plan(econ))

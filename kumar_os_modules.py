@@ -11,9 +11,9 @@ from kumar_os_core import ensure_os_fields, get_plan, check_module
 
 
 STATUS_LABEL = {
-    "ready": "READY",
-    "partial": "PARTIAL",
-    "dev": "DEV",
+    "ready": "РАБОТАЕТ",
+    "partial": "ЧАСТИЧНО",
+    "dev": "В РАЗРАБОТКЕ",
 }
 
 
@@ -27,15 +27,15 @@ def module_card(econ: dict, module_id: str) -> dict[str, Any]:
     st = meta.get("status", "dev")
 
     if st == "dev":
-        state = "DEV"
+        state = "В РАЗРАБОТКЕ"
     elif not allowed:
-        state = "LOCK"
+        state = "НЕДОСТУПЕН ПО ТАРИФУ"
     elif not toggleable:
-        state = "DEV"
+        state = "В РАЗРАБОТКЕ"
     elif enabled:
-        state = "ON"
+        state = "ВКЛЮЧЁН"
     else:
-        state = "OFF"
+        state = "ВЫКЛЮЧЕН"
 
     return {
         "id": module_id,
@@ -50,6 +50,7 @@ def module_card(econ: dict, module_id: str) -> dict[str, Any]:
         "enabled": enabled,
         "toggleable": toggleable and allowed,
         "backend": meta.get("backend", ""),
+        "requires_account": module_id in ("chat_analytics", "account_manager", "ai_search", "rp_engine"),
     }
 
 
@@ -64,7 +65,7 @@ def list_module_cards(econ: dict, user_id: int | None = None) -> list[dict[str, 
                     c["allowed"] = True
                     if c.get("status") in ("ready", "partial"):
                         c["toggleable"] = True
-                        c["state"] = "ON" if c.get("enabled") else "OFF"
+                        c["state"] = "ВКЛЮЧЁН" if c.get("enabled") else "ВЫКЛЮЧЕН"
         except Exception:
             pass
     return cards
@@ -93,7 +94,7 @@ def backend_hint(module_id: str, app: Any = None) -> str:
         "memory": "Команды /memory, /find, досье в LONG_TERM_MEMORY",
         "voice": "Edge TTS / ElevenLabs в bot.py",
         "search": "kumar_account_tools.web_search",
-        "chat_stats": "Account AI · статистика чата",
+        "chat_stats": "Личный Telegram-аккаунт · анализ количества сообщений, активности и чатов (без чтения текста переписок)",
         "rp": "Частично: стиль общения и ролевые ответы ИИ",
         "automation": "KUMAR OS AutoPilot",
         "media": "Команды /pic, /gen",

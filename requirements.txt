@@ -1,7 +1,7 @@
 aiogram>=3.0.0
 google-genai
 aiohttp
-# Optional / already used by Kumar core features:
-# telethon          # Account AI (MTProto)
-# cryptography      # Fernet encryption for user sessions
-# edge-tts          # Voice Studio / bot TTS
+telethon>=1.36,<2
+cryptography>=42
+edge-tts
+yt-dlp

@@ -647,6 +647,22 @@ class AccountAIManager:
             f"Детали: {last_error}"
         ) from last_error
 
+    def _os_module_access(self, user_id: int, module_id: str) -> tuple[bool, str]:
+        try:
+            from kumar_os_core import check_module, get_plan, ensure_os_fields
+            econ = self.app.get_user_economy(user_id)
+            ensure_os_fields(econ, user_id)
+            if check_module(econ, module_id):
+                return True, ""
+            plan = get_plan(econ, user_id)
+            from kumar_os_plans import PLAN_FREE
+            if module_id in ("ai_search", "rp_engine") and plan == PLAN_FREE:
+                return False, "Этот модуль доступен с KUMAR PRO. Открой /kumaros → Модули или Мой тариф."
+            return False, "Модуль выключен. Открой /kumaros → Модули и включи его."
+        except Exception:
+            # A missing OS bridge must not break existing account commands.
+            return True, ""
+
     async def _run_account_command(self, event, client, own_id: int):
         """Личные команды подключённого Telegram-аккаунта. Текстовый ответ редактирует команду."""
         raw = (event.raw_text or "").strip()
@@ -691,6 +707,10 @@ class AccountAIManager:
             "рассмешить": ("рассмешил", "😂"),
         }
         if cmd in rp_actions:
+            allowed, reason = self._os_module_access(own_id, "rp_engine")
+            if not allowed:
+                await edit("🔒 " + html.escape(reason))
+                return True
             target = None
             target_arg = args.strip()
             if not target_arg:
@@ -819,6 +839,10 @@ class AccountAIManager:
             return True
 
         if cmd == "поиск":
+            allowed, reason = self._os_module_access(own_id, "ai_search")
+            if not allowed:
+                await edit("🔒 " + html.escape(reason))
+                return True
             if not args:
                 await edit("Напиши запрос: <code>.поиск последние новости технологий</code>")
                 return True
@@ -1017,6 +1041,10 @@ class AccountAIManager:
             return True
 
         if cmd == "статистика":
+            allowed, reason = self._os_module_access(own_id, "chat_analytics")
+            if not allowed:
+                await edit("🔒 " + html.escape(reason))
+                return True
             await edit("📊 Считаю статистику чата…")
             try:
                 await edit(await self._chat_statistics(client, event, own_id))
