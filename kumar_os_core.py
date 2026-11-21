@@ -9,6 +9,15 @@ import asyncio
 import time
 from typing import Any
 
+from kumar_os_roles import (
+    OWNER_TELEGRAM_ID,
+    is_system_owner,
+    enforce_owner_plan,
+    resolve_os_role,
+    has_permission,
+    can_modify_target_plan,
+    ROLE_OWNER,
+)
 from kumar_os_plans import (
     PLAN_FREE,
     PLAN_PRO,
@@ -54,8 +63,11 @@ def _now() -> float:
 # Migration
 # ------------------------------------------------------------------
 
-def ensure_os_fields(econ: dict) -> dict:
-    """Idempotent migration. Safe on every access."""
+def ensure_os_fields(econ: dict, user_id: int | None = None) -> dict:
+    """Idempotent migration. Safe on every access.
+
+    If user_id is the system OWNER, os_plan is forced to ULTRA.
+    """
     if not isinstance(econ, dict):
         return econ
 
@@ -67,11 +79,21 @@ def ensure_os_fields(econ: dict) -> dict:
     econ.setdefault("os_automations", [])
     econ.setdefault("os_stats", {})
     econ.setdefault("os_purchase_log", [])  # durable purchase/admin events
+    econ.setdefault("os_admin_perms", {})
+    econ.setdefault("os_favorites", [])
+    econ.setdefault("os_admin_notes", "")  # visible only to staff
+
+    # OWNER always ULTRA — recover after restart / migration / reset
+    if user_id is not None and is_system_owner(user_id):
+        enforce_owner_plan(econ, user_id)
 
     plan = str(econ.get("os_plan") or PLAN_FREE).lower()
     if plan not in (PLAN_FREE, PLAN_PRO, PLAN_ULTRA):
         plan = PLAN_FREE
         econ["os_plan"] = plan
+    # Re-assert owner after normalization
+    if user_id is not None and is_system_owner(user_id):
+        econ["os_plan"] = PLAN_ULTRA
 
     modules = econ.get("os_modules")
     if not isinstance(modules, dict):
@@ -116,8 +138,10 @@ def ensure_os_fields(econ: dict) -> dict:
 # Plan helpers
 # ------------------------------------------------------------------
 
-def get_plan(econ: dict) -> str:
-    ensure_os_fields(econ)
+def get_plan(econ: dict, user_id: int | None = None) -> str:
+    ensure_os_fields(econ, user_id)
+    if user_id is not None and is_system_owner(user_id):
+        return PLAN_ULTRA
     return str(econ.get("os_plan") or PLAN_FREE).lower()
 
 
@@ -166,13 +190,16 @@ def set_plan(econ: dict, plan: str, *, by_admin: bool = False, admin_id: int | N
 # Unified access control
 # ------------------------------------------------------------------
 
-def has_os_access(econ: dict, feature_id: str) -> bool:
+def has_os_access(econ: dict, feature_id: str, user_id: int | None = None) -> bool:
     """Single entry point for feature gates.
 
     feature_id may be a FEATURES key or a MODULES key.
+    System OWNER always has access.
     """
-    ensure_os_fields(econ)
-    plan = get_plan(econ)
+    ensure_os_fields(econ, user_id)
+    if user_id is not None and is_system_owner(user_id):
+        return True
+    plan = get_plan(econ, user_id)
     if feature_id in FEATURES:
         return has_feature(plan, feature_id)
     if feature_id in MODULES:
@@ -180,9 +207,9 @@ def has_os_access(econ: dict, feature_id: str) -> bool:
     return False
 
 
-def check_access(econ: dict, feature_id: str) -> bool:
+def check_access(econ: dict, feature_id: str, user_id: int | None = None) -> bool:
     """Alias kept for existing callers."""
-    return has_os_access(econ, feature_id)
+    return has_os_access(econ, feature_id, user_id)
 
 
 def check_module(econ: dict, module_id: str) -> bool:
@@ -192,16 +219,17 @@ def check_module(econ: dict, module_id: str) -> bool:
     return bool(econ.get("os_modules", {}).get(module_id, False))
 
 
-def set_module(econ: dict, module_id: str, enabled: bool) -> tuple[bool, str]:
-    ensure_os_fields(econ)
+def set_module(econ: dict, module_id: str, enabled: bool, user_id: int | None = None) -> tuple[bool, str]:
+    ensure_os_fields(econ, user_id)
     if module_id not in MODULES:
         return False, "Неизвестный модуль."
     if not module_is_toggleable(module_id):
         return False, "Модуль в разработке."
-    if not can_use_module(get_plan(econ), module_id):
+    owner = user_id is not None and is_system_owner(user_id)
+    if not owner and not can_use_module(get_plan(econ, user_id), module_id):
         return False, "Модуль недоступен на текущем тарифе."
-    if enabled:
-        limits = get_limits(get_plan(econ))
+    if enabled and not owner:
+        limits = get_limits(get_plan(econ, user_id))
         on = sum(1 for k, v in (econ.get("os_modules") or {}).items() if v and k != module_id)
         cap = int(limits.get("max_modules_on", 3))
         if on >= cap:
@@ -234,8 +262,11 @@ async def purchase_pro(user_id: int, econ: dict) -> dict:
 
     lock = await _user_lock(user_id)
     async with lock:
-        ensure_os_fields(econ)
-        plan = get_plan(econ)
+        ensure_os_fields(econ, user_id)
+        if is_system_owner(user_id):
+            enforce_owner_plan(econ, user_id)
+            raise PurchaseError("already_owned", "OWNER уже имеет ULTRA. Оплата не требуется.")
+        plan = get_plan(econ, user_id)
 
         # Already owns PRO or ULTRA — never charge again
         if plan_rank(plan) >= plan_rank(PLAN_PRO):
@@ -300,12 +331,18 @@ async def admin_set_plan(
     target_id: int,
 ) -> tuple[str, str]:
     """Set plan without charging. Returns (old_plan, new_plan)."""
+    ok, msg = can_modify_target_plan(admin_id, target_id, plan)
+    if not ok:
+        raise ValueError(msg)
     lock = await _user_lock(target_id)
     async with lock:
-        ensure_os_fields(target_econ)
-        old = get_plan(target_econ)
+        ensure_os_fields(target_econ, target_id)
+        old = get_plan(target_econ, target_id)
+        if is_system_owner(target_id):
+            set_plan(target_econ, PLAN_ULTRA, by_admin=True, admin_id=admin_id)
+            return old, PLAN_ULTRA
         set_plan(target_econ, plan, by_admin=True, admin_id=admin_id)
-        return old, get_plan(target_econ)
+        return old, get_plan(target_econ, target_id)
 
 
 def get_purchase_log(econ: dict, limit: int = 20) -> list[dict]:

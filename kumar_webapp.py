@@ -245,9 +245,9 @@ class KumarWebApi:
 
         uid = int(tg["id"])
         econ = self._econ(tg)
-        ensure_os_fields(econ)
-        plan = get_plan(econ)
-        cards = list_module_cards(econ)
+        ensure_os_fields(econ, uid)
+        plan = get_plan(econ, uid)
+        cards = list_module_cards(econ, uid)
         stats = get_stats_summary(econ)
         settings = get_settings(econ)
         hist = get_history(econ, limit=12)
@@ -281,9 +281,9 @@ class KumarWebApi:
                 "models": model_snapshot(self.B),
                 "account": account_summary(self.B, uid),
                 "features": {
-                    "advanced_ai": has_os_access(econ, "advanced_ai"),
-                    "automation_builder": has_os_access(econ, "automation_builder"),
-                    "extended_stats": has_os_access(econ, "extended_stats"),
+                    "advanced_ai": has_os_access(econ, "advanced_ai", uid),
+                    "automation_builder": has_os_access(econ, "automation_builder", uid),
+                    "extended_stats": has_os_access(econ, "extended_stats", uid),
                 },
                 "catalog": {
                     "triggers": TRIGGERS,
@@ -306,7 +306,7 @@ class KumarWebApi:
 
         uid = int(tg["id"])
         econ = self._econ(tg)
-        ensure_os_fields(econ)
+        ensure_os_fields(econ, uid)
         action = str(body.get("action") or "")
 
         if action == "toggle_module":
@@ -333,7 +333,7 @@ class KumarWebApi:
             return {"msg": f"PRO активирован. Списано {result['price']:,}", "purchase": result}
 
         if action == "auto_add":
-            if not has_os_access(econ, "automation_builder"):
+            if not has_os_access(econ, "automation_builder", uid):
                 raise ApiError("Нужен PRO")
             ok, msg = add_automation(
                 econ,

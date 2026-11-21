@@ -43,3 +43,12 @@
 /grantultra <user_id>   # alias
 ```
 Можно ответом на сообщение пользователя вместо id.
+
+## KUMAR OS 2.0
+
+Новые файлы:
+- kumar_os_roles.py — OWNER/ADMIN/USER, permissions
+- kumar_os_audit.py — журнал админ-действий
+- kumar_os_admin.py — Admin Control Center backend
+
+OWNER (8647510533) всегда ULTRA + ADMIN CONTROL CENTER.

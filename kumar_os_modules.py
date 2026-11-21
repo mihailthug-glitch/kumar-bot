@@ -53,9 +53,21 @@ def module_card(econ: dict, module_id: str) -> dict[str, Any]:
     }
 
 
-def list_module_cards(econ: dict) -> list[dict[str, Any]]:
-    ensure_os_fields(econ)
-    return [module_card(econ, mid) for mid in MODULES]
+def list_module_cards(econ: dict, user_id: int | None = None) -> list[dict[str, Any]]:
+    ensure_os_fields(econ, user_id)
+    cards = [module_card(econ, mid) for mid in MODULES]
+    if user_id is not None:
+        try:
+            from kumar_os_roles import is_system_owner
+            if is_system_owner(user_id):
+                for c in cards:
+                    c["allowed"] = True
+                    if c.get("status") in ("ready", "partial"):
+                        c["toggleable"] = True
+                        c["state"] = "ON" if c.get("enabled") else "OFF"
+        except Exception:
+            pass
+    return cards
 
 
 def count_enabled_modules(econ: dict) -> int:

@@ -26,6 +26,13 @@ from kumar_os_plans import (
     ACTIONS,
     get_limits,
 )
+from kumar_os_roles import is_system_owner, resolve_os_role, ROLE_OWNER, ROLE_ADMIN
+from kumar_os_admin import (
+    system_overview, list_users, user_card, admin_change_plan, admin_set_role, list_admins,
+    analytics_snapshot, system_health, get_feature_flags, set_feature_flag,
+    queue_broadcast, run_broadcast, set_admin_note,
+)
+from kumar_os_audit import list_audit
 from kumar_os_modules import (
     list_module_cards,
     model_snapshot,
@@ -120,7 +127,7 @@ class KumarOSManager:
 
     def _econ(self, user_id: int, name: str | None = None) -> dict:
         e = self.app.get_user_economy(user_id, name)
-        ensure_os_fields(e)
+        ensure_os_fields(e, user_id)
         return e
 
     async def _save(self, reason: str = "KUMAR OS") -> None:
@@ -170,34 +177,43 @@ class KumarOSManager:
     def render_main(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)
         record_open(econ)
-        plan = get_plan(econ)
+        plan = get_plan(econ, user.id)
         stats = get_stats_summary(econ)
         name = self._name(user)
+        role = resolve_os_role(user.id, econ, self.app)
         modules_on = int(stats.get("modules_on", 0))
         autos = int(stats.get("automations", 0))
         opens = int(stats.get("opens", 0))
-
-        # Soft "AI requests" proxy from existing stats / history length
         ai_hits = int(stats.get("module_toggles", 0)) + opens
 
-        status = "OPERATIONAL"
-        if plan == PLAN_ULTRA:
+        if role == ROLE_OWNER or is_system_owner(user.id):
+            access_block = (
+                f"<b>KUMAR ULTRA</b>\n"
+                f"<code>OWNER ACCESS</code>\n"
+                f"<code>FULL SYSTEM CONTROL</code>"
+            )
+            status = "OWNER"
+        elif plan == PLAN_ULTRA:
+            access_block = f"<b>ULTRA</b>\nЭксклюзивный доступ"
             status = "PRIORITY"
         elif plan == PLAN_PRO:
+            access_block = f"<b>PRO</b>\nРасширенный доступ"
             status = "ENHANCED"
+        else:
+            access_block = f"<b>FREE</b>\nБазовый доступ"
+            status = "OPERATIONAL"
 
         text = (
             f"<b>KUMAR OS</b>\n"
             f"<code>PERSONAL CONTROL CENTER</code>\n"
             f"{HR}\n"
             f"Привет, <b>{name}</b>\n\n"
-            f"<b>ТАРИФ</b>\n"
-            f"{_plan_card(plan)}\n"
+            f"{access_block}\n"
             f"{HR_THIN}\n"
             f"<b>Система</b>\n"
             f"Модули активны     <code>{modules_on}</code>\n"
-            f"Запросы ИИ         <code>{ai_hits}</code>\n"
             f"Автоматизации      <code>{autos}</code>\n"
+            f"Активность OS      <code>{opens}</code>\n"
             f"Статус             <code>{status}</code>\n"
             f"{HR}"
         )
@@ -219,13 +235,19 @@ class KumarOSManager:
                 InlineKeyboardButton(text="Мой тариф", callback_data="kumar_os:plan"),
                 InlineKeyboardButton(text="История", callback_data="kumar_os:history"),
             ],
-            [InlineKeyboardButton(text="← Kumar", callback_data="menu:main")],
         ]
+        if role in (ROLE_OWNER, ROLE_ADMIN) or is_system_owner(user.id):
+            rows.insert(0, [InlineKeyboardButton(
+                text="ADMIN CONTROL CENTER",
+                callback_data="kumar_os:admin",
+            )])
+        rows.append([InlineKeyboardButton(text="← Kumar", callback_data="menu:main")])
         return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
 
     def render_plan(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)
-        plan = get_plan(econ)
+        plan = get_plan(econ, user.id)
         bal = int(econ.get("balance", 0))
         plan_ts = float(econ.get("os_plan_ts") or 0)
         since = "—"
@@ -261,7 +283,7 @@ class KumarOSManager:
 
     def render_compare(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)
-        cur = _plan_tag(get_plan(econ))
+        cur = _plan_tag(get_plan(econ, user.id))
 
         text = (
             f"<b>СРАВНЕНИЕ ТАРИФОВ</b>\n"
@@ -278,7 +300,7 @@ class KumarOSManager:
             f"Текущий уровень: <code>{cur}</code>"
         )
         rows: list[list[InlineKeyboardButton]] = []
-        if get_plan(econ) == PLAN_FREE:
+        if get_plan(econ, user.id) == PLAN_FREE:
             rows.append([InlineKeyboardButton(
                 text=f"Разблокировать PRO · {PRO_PRICE:,}",
                 callback_data="kumar_os:buy_pro",
@@ -289,9 +311,9 @@ class KumarOSManager:
 
     def render_modules(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)
-        plan = get_plan(econ)
+        plan = get_plan(econ, user.id)
         limits = get_limits(plan)
-        cards = list_module_cards(econ)
+        cards = list_module_cards(econ, user.id)
         on_n = sum(1 for c in cards if c["state"] == "ON")
         lines = [
             f"<b>МОДУЛИ</b>",
@@ -416,7 +438,7 @@ class KumarOSManager:
     def render_ai_center(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)
         s = get_settings(econ)
-        plan = get_plan(econ)
+        plan = get_plan(econ, user.id)
         limits = get_limits(plan)
         snap = model_snapshot(self.app)
         style = html.escape(str(s.get("ai_style", "default")))
@@ -644,6 +666,233 @@ class KumarOSManager:
         ]
         return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
+
+    # ------------------------------------------------------------------
+    # Admin Control Center
+    # ------------------------------------------------------------------
+
+    def render_admin_home(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+        econ = self._econ(user.id)
+        role = resolve_os_role(user.id, econ, self.app)
+        if role not in (ROLE_OWNER, ROLE_ADMIN) and not is_system_owner(user.id):
+            return self.render_main(user)
+        ov = system_overview(self.app)
+        text = (
+            f"<b>KUMAR OS</b>\n"
+            f"<code>ADMIN CONTROL CENTER</code>\n"
+            f"{HR}\n"
+            f"<b>SYSTEM OVERVIEW</b>\n"
+            f"Пользователи       <code>{ov['users_total']}</code>\n"
+            f"Активны 24ч        <code>{ov['users_active_24h']}</code>\n"
+            f"FREE / PRO / ULTRA <code>{ov['plan_free']}</code> / <code>{ov['plan_pro']}</code> / <code>{ov['plan_ultra']}</code>\n"
+            f"ADMIN / OWNER      <code>{ov['admins']}</code> / <code>{ov['owners']}</code>\n"
+            f"Аккаунты TG        <code>{ov['accounts_connected']}</code>\n"
+            f"Модули ON (сумма)  <code>{ov['modules_on_total']}</code>\n"
+            f"Автоматизации      <code>{ov['automations_total']}</code>\n"
+            f"Аудит записей      <code>{ov['audit_events']}</code>\n"
+            f"{HR}"
+        )
+        rows = [
+            [InlineKeyboardButton(text="User Management", callback_data="kumar_os:adm_users:0")],
+            [
+                InlineKeyboardButton(text="Plans", callback_data="kumar_os:adm_plans"),
+                InlineKeyboardButton(text="Staff", callback_data="kumar_os:adm_staff"),
+            ],
+            [
+                InlineKeyboardButton(text="Analytics", callback_data="kumar_os:adm_analytics"),
+                InlineKeyboardButton(text="Health", callback_data="kumar_os:adm_health"),
+            ],
+            [
+                InlineKeyboardButton(text="Broadcast", callback_data="kumar_os:adm_notify"),
+                InlineKeyboardButton(text="Flags", callback_data="kumar_os:adm_flags"),
+            ],
+            [InlineKeyboardButton(text="Audit Log", callback_data="kumar_os:adm_audit:0")],
+            [InlineKeyboardButton(text="← OS", callback_data="kumar_os:main")],
+        ]
+        return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_users(self, user: types.User, page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
+        data = list_users(self.app, page=page, page_size=10)
+        lines = [
+            f"<b>USER MANAGEMENT</b>",
+            f"стр. {data['page']+1}/{data['pages']} · всего {data['total']}",
+            HR,
+        ]
+        rows: list[list[InlineKeyboardButton]] = []
+        for u in data["users"]:
+            lines.append(
+                f"<code>{u['id']}</code> {html.escape(u['name'][:18])}\n"
+                f"  {_plan_tag(u['plan'])} · {u['role']} · 🚬{u['balance']:,}"
+            )
+            rows.append([InlineKeyboardButton(
+                text=f"→ {u['id']} {u['name'][:14]}",
+                callback_data=f"kumar_os:adm_user:{u['id']}",
+            )])
+        nav = []
+        if page > 0:
+            nav.append(InlineKeyboardButton(text="«", callback_data=f"kumar_os:adm_users:{page-1}"))
+        if page + 1 < data["pages"]:
+            nav.append(InlineKeyboardButton(text="»", callback_data=f"kumar_os:adm_users:{page+1}"))
+        if nav:
+            rows.append(nav)
+        rows.append([InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")])
+        return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_user(self, user: types.User, target_id: int) -> tuple[str, InlineKeyboardMarkup]:
+        card = user_card(self.app, target_id)
+        last = card["last_active_ts"]
+        last_s = time.strftime("%d.%m.%Y %H:%M", time.localtime(last)) if last else "нет данных"
+        text = (
+            f"<b>USER PROFILE</b>\n"
+            f"{HR}\n"
+            f"ID       <code>{card['id']}</code>\n"
+            f"Имя      <b>{html.escape(card['name'] or '—')}</b>\n"
+            f"Роль     <code>{card['role']}</code>\n"
+            f"Тариф    {_plan_tag(card['plan'])}\n"
+            f"Баланс   <code>{card['balance']:,}</code>\n"
+            f"Активность <code>{last_s}</code>\n"
+            f"{HR_THIN}\n"
+            f"Модули ON     <code>{sum(1 for m in card['modules'] if m.get('state')=='ON')}</code>\n"
+            f"Автоматизации <code>{card['automations']['total']}</code> "
+            f"(on {card['automations']['active']})\n"
+            f"Аккаунт TG    <code>{'YES' if card['account'].get('connected') else 'NO'}</code>\n"
+            f"{HR}"
+        )
+        rows = []
+        if not card.get("is_owner"):
+            rows.append([
+                InlineKeyboardButton(text="PRO", callback_data=f"kumar_os:adm_plan:{target_id}:pro"),
+                InlineKeyboardButton(text="ULTRA", callback_data=f"kumar_os:adm_plan:{target_id}:ultra"),
+                InlineKeyboardButton(text="FREE", callback_data=f"kumar_os:adm_plan:{target_id}:free"),
+            ])
+            if is_system_owner(user.id):
+                rows.append([
+                    InlineKeyboardButton(text="Make ADMIN", callback_data=f"kumar_os:adm_role:{target_id}:admin"),
+                    InlineKeyboardButton(text="Make USER", callback_data=f"kumar_os:adm_role:{target_id}:user"),
+                ])
+        else:
+            rows.append([InlineKeyboardButton(text="OWNER — защита", callback_data="kumar_os:admin")])
+        rows.append([InlineKeyboardButton(text="← Users", callback_data="kumar_os:adm_users:0")])
+        rows.append([InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")])
+        return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_plans(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+        ov = system_overview(self.app)
+        text = (
+            f"<b>PLAN MANAGEMENT</b>\n"
+            f"{HR}\n"
+            f"FREE   <code>{ov['plan_free']}</code>\n"
+            f"PRO    <code>{ov['plan_pro']}</code>\n"
+            f"ULTRA  <code>{ov['plan_ultra']}</code>\n"
+            f"{HR_THIN}\n"
+            f"Выдача через карточку пользователя.\n"
+            f"Покупка PRO за напасы — без изменений."
+        )
+        rows = [
+            [InlineKeyboardButton(text="User Management", callback_data="kumar_os:adm_users:0")],
+            [InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")],
+        ]
+        return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_staff(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+        staff = list_admins(self.app)
+        lines = [f"<b>ADMIN MANAGEMENT</b>", HR]
+        for s in staff:
+            lines.append(f"<code>{s['id']}</code> {html.escape(s['name'][:16])} · <b>{s['role']}</b>")
+        rows = [[InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")]]
+        return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_audit(self, user: types.User, page: int = 0) -> tuple[str, InlineKeyboardMarkup]:
+        entries = list_audit(self.app, limit=10, offset=page * 10)
+        lines = [f"<b>AUDIT LOG</b>  p.{page+1}", HR]
+        if not entries:
+            lines.append("<code>пусто</code>")
+        for e in entries:
+            ts = float(e.get("ts") or 0)
+            tstr = time.strftime("%d.%m %H:%M", time.localtime(ts)) if ts else "—"
+            lines.append(
+                f"<code>{tstr}</code> {e.get('actor_id')} → {e.get('target_id') or '—'}\n"
+                f"  {html.escape(str(e.get('action')))} {e.get('old')}→{e.get('new')}"
+            )
+        rows = []
+        nav = []
+        if page > 0:
+            nav.append(InlineKeyboardButton(text="«", callback_data=f"kumar_os:adm_audit:{page-1}"))
+        nav.append(InlineKeyboardButton(text="»", callback_data=f"kumar_os:adm_audit:{page+1}"))
+        rows.append(nav)
+        rows.append([InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")])
+        return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+    def render_admin_analytics(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+        a = analytics_snapshot(self.app)
+        mods = a.get("modules_enabled_counts") or {}
+        top = sorted(mods.items(), key=lambda x: -x[1])[:5]
+        top_s = ", ".join(f"{k}:{v}" for k, v in top) or "—"
+        text = (
+            f"<b>ANALYTICS</b>\n"
+            f"{HR}\n"
+            f"Новые 1д / 7д / 30д\n"
+            f"<code>{a['new_users_1d']}</code> / <code>{a['new_users_7d']}</code> / <code>{a['new_users_30d']}</code>\n"
+            f"Актив 1д / 7д\n"
+            f"<code>{a['active_1d']}</code> / <code>{a['active_7d']}</code>\n"
+            f"PRO покупки 30д   <code>{a['pro_purchases_30d']}</code>\n"
+            f"ULTRA выдачи 30д  <code>{a['ultra_grants_30d']}</code>\n"
+            f"{HR_THIN}\n"
+            f"Модули ON (топ): {html.escape(top_s)}"
+        )
+        rows = [[InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")]]
+        return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_health(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+        h = system_health(self.app)
+        models = ", ".join(html.escape(m) for m in (h.get("ai_text_models") or [])[:4]) or "—"
+        text = (
+            f"<b>SYSTEM HEALTH</b>\n"
+            f"{HR}\n"
+            f"OS version     <code>{html.escape(str(h.get('os_version')))}</code>\n"
+            f"Users memory   <code>{h.get('users_in_memory')}</code>\n"
+            f"AI last        <code>{html.escape(str(h.get('ai_last_working') or '—'))}</code>\n"
+            f"AI models      <code>{models}</code>\n"
+            f"Telethon sess  <code>{h.get('telethon_sessions')}</code>\n"
+            f"Audit size     <code>{h.get('audit_size')}</code>\n"
+            f"{HR_THIN}\n"
+            f"Flags: {html.escape(str(h.get('feature_flags')))}"
+        )
+        rows = [[InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")]]
+        return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_flags(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+        if not is_system_owner(user.id):
+            return self.render_admin_home(user)
+        flags = get_feature_flags(self.app)
+        lines = [f"<b>FEATURE FLAGS</b>", HR]
+        rows: list[list[InlineKeyboardButton]] = []
+        for k, v in flags.items():
+            lines.append(f"<code>{'ON' if v else 'OFF'}</code>  {html.escape(k)}")
+            rows.append([InlineKeyboardButton(
+                text=f"{'OFF' if v else 'ON'} · {k}",
+                callback_data=f"kumar_os:adm_flag:{k}:{0 if v else 1}",
+            )])
+        rows.append([InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")])
+        return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+    def render_admin_notify(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
+        text = (
+            f"<b>NOTIFICATION CENTER</b>\n"
+            f"{HR}\n"
+            f"Рассылка сегменту пользователей.\n"
+            f"Подтверждение обязательно.\n\n"
+            f"Сегменты: all · free · pro · ultra · admin"
+        )
+        rows = [
+            [InlineKeyboardButton(text="Broadcast ALL", callback_data="kumar_os:adm_bc:all")],
+            [InlineKeyboardButton(text="Broadcast PRO", callback_data="kumar_os:adm_bc:pro")],
+            [InlineKeyboardButton(text="Broadcast ULTRA", callback_data="kumar_os:adm_bc:ultra")],
+            [InlineKeyboardButton(text="← Admin", callback_data="kumar_os:admin")],
+        ]
+        return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
@@ -813,6 +1062,30 @@ class KumarOSManager:
             await message.reply("Отменено.")
             return
 
+        if step == "broadcast_text":
+            segment = state.get("segment") or "all"
+            self._pending_auto.pop(user.id, None)
+            try:
+                job = queue_broadcast(self.app, user.id, text, segment)
+                await self._save("os_broadcast_queue")
+
+                async def _send(uid, body):
+                    try:
+                        return await self.app.notify_user(uid, body, parse_mode="HTML")
+                    except Exception:
+                        return False
+
+                result = await run_broadcast(self.app, job["id"], _send)
+                await self._save("os_broadcast_done")
+                await message.reply(
+                    f"Рассылка <code>{html.escape(segment)}</code>: "
+                    f"sent <b>{result.get('sent',0)}</b> · fail <b>{result.get('failed',0)}</b>",
+                    parse_mode="HTML",
+                )
+            except Exception as exc:
+                await message.reply(f"Ошибка: {html.escape(str(exc)[:200])}", parse_mode="HTML")
+            return
+
         if step == "name":
             state["name"] = text[:40]
             state["step"] = "trigger_value"
@@ -975,7 +1248,7 @@ class KumarOSManager:
 
             if action == "buy_pro":
                 econ = self._econ(user.id)
-                if get_plan(econ) != PLAN_FREE:
+                if get_plan(econ, user.id) != PLAN_FREE:
                     await callback.answer("Уже активен PRO или выше.", show_alert=True)
                     return
                 text, kb = self.render_buy_pro_confirm(user)
@@ -991,7 +1264,7 @@ class KumarOSManager:
                 mid = parts[2]
                 enable = parts[3] == "1"
                 econ = self._econ(user.id, user.first_name)
-                ok, msg_txt = set_module(econ, mid, enable)
+                ok, msg_txt = set_module(econ, mid, enable, user_id=user.id)
                 if ok:
                     await self._save("os_module_toggle")
                     text, kb = self.render_modules(user)
@@ -1218,6 +1491,143 @@ class KumarOSManager:
                 text, kb = self.render_auto_log(user, aid)
                 await self._edit(msg, text, kb)
                 await callback.answer("Зафиксировано")
+                return
+
+            if action == "admin":
+                text, kb = self.render_admin_home(user)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_users":
+                page = int(parts[2]) if len(parts) > 2 and str(parts[2]).isdigit() else 0
+                text, kb = self.render_admin_users(user, page)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_user" and len(parts) >= 3:
+                tid = int(parts[2])
+                text, kb = self.render_admin_user(user, tid)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_plans":
+                text, kb = self.render_admin_plans(user)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_staff":
+                text, kb = self.render_admin_staff(user)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_audit":
+                page = int(parts[2]) if len(parts) > 2 and str(parts[2]).isdigit() else 0
+                text, kb = self.render_admin_audit(user, page)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_plan" and len(parts) >= 4:
+                if not self._is_admin(user.id):
+                    await callback.answer("Нет прав", show_alert=True)
+                    return
+                tid = int(parts[2])
+                plan = parts[3]
+                try:
+                    msg_txt = await admin_change_plan(self.app, user.id, tid, plan)
+                    await self._save("os_admin_plan")
+                    text, kb = self.render_admin_user(user, tid)
+                    await self._edit(msg, text, kb)
+                    await callback.answer(msg_txt)
+                    try:
+                        await self.app.notify_user(tid, f"<b>KUMAR OS</b>\nТариф: <b>{plan.upper()}</b>", parse_mode="HTML")
+                    except Exception:
+                        pass
+                except Exception as exc:
+                    await callback.answer(str(exc)[:180], show_alert=True)
+                return
+
+            if action == "adm_role" and len(parts) >= 4:
+                if not is_system_owner(user.id):
+                    await callback.answer("Только OWNER", show_alert=True)
+                    return
+                tid = int(parts[2])
+                role = parts[3]
+                try:
+                    msg_txt = await admin_set_role(self.app, user.id, tid, role)
+                    await self._save("os_admin_role")
+                    text, kb = self.render_admin_user(user, tid)
+                    await self._edit(msg, text, kb)
+                    await callback.answer(msg_txt)
+                except Exception as exc:
+                    await callback.answer(str(exc)[:180], show_alert=True)
+                return
+
+            if action == "adm_analytics":
+                text, kb = self.render_admin_analytics(user)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_health":
+                text, kb = self.render_admin_health(user)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_flags":
+                if not is_system_owner(user.id):
+                    await callback.answer("Только OWNER", show_alert=True)
+                    return
+                text, kb = self.render_admin_flags(user)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_flag" and len(parts) >= 4:
+                if not is_system_owner(user.id):
+                    await callback.answer("Только OWNER", show_alert=True)
+                    return
+                key, val = parts[2], parts[3] == "1"
+                try:
+                    set_feature_flag(self.app, user.id, key, val)
+                    await self._save("os_flag")
+                    text, kb = self.render_admin_flags(user)
+                    await self._edit(msg, text, kb)
+                    await callback.answer("OK")
+                except Exception as exc:
+                    await callback.answer(str(exc)[:160], show_alert=True)
+                return
+
+            if action == "adm_notify":
+                text, kb = self.render_admin_notify(user)
+                await self._edit(msg, text, kb)
+                await callback.answer()
+                return
+
+            if action == "adm_bc" and len(parts) >= 3:
+                segment = parts[2]
+                self._pending_auto[user.id] = {
+                    "step": "broadcast_text",
+                    "segment": segment,
+                    "_ts": time.time(),
+                }
+                body = (
+                    f"<b>BROADCAST · {html.escape(segment)}</b>\n"
+                    f"{HR}\n"
+                    f"Отправь текст объявления следующим сообщением.\n"
+                    f"/cancel — отмена"
+                )
+                kb = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="Отмена", callback_data="kumar_os:adm_notify")],
+                ])
+                await self._edit(msg, body, kb)
+                await callback.answer()
                 return
 
             # Stale / unknown action
