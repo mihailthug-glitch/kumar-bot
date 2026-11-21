@@ -8,12 +8,12 @@ DEFAULTS = {
     'os_battery': {'level':100.0,'updated_at':0.0},
     'os_cpu': {'base':5.0,'updated_at':0.0},
     'os_viruses': [],
-    'os_installed_apps': ['settings','app_store','defender','terminal','vault'],
-    'os_app_order': ['settings','app_store','defender','terminal','vault'],
+    'os_installed_apps': ['settings','app_store','defender','terminal','vault','mission_hub','cyber_arena'],
+    'os_app_order': ['settings','app_store','defender','terminal','vault','mission_hub','cyber_arena'],
     'os_terminal': {'cooldowns':{},'history':[]},
     'os_modes': {'stealth':False,'defense':False,'power_save':False},
     'os_vault': {'pin_hash':'','decoy_pin_hash':'','failed_attempts':0,'locked_until':0.0,'balance':0,'notes':[],'exploits':[]},
-    'os_automations_v4': [], 'os_notifications': [], 'os_theme':'kumar_dark', 'os_ui_sounds':True,
+    'os_automations_v4': [], 'os_missions': {'day':'','claimed':[]}, 'os_arena': {'day':'','played':False,'active':False,'code':'','attempts_left':0,'status':'idle','reward':0}, 'os_notifications': [], 'os_theme':'kumar_dark', 'os_ui_sounds':True,
     'os_frozen':False, 'os_custom_shortcuts':[], 'os_security':{'api_hits':[],'last_alert':0.0},
     'os_v4_metrics': {'events':{},'recent':[]},
 }
@@ -29,6 +29,17 @@ def ensure_v4_fields(econ:dict, now:float|None=None)->dict:
             for sk,sv in default.items(): econ[k].setdefault(sk,copy.deepcopy(sv))
     for k in ('os_viruses','os_installed_apps','os_app_order','os_automations_v4','os_notifications','os_custom_shortcuts'):
         if not isinstance(econ.get(k),list): econ[k]=copy.deepcopy(DEFAULTS[k])
+    if not isinstance(econ.get('os_arena'),dict): econ['os_arena']=copy.deepcopy(DEFAULTS['os_arena'])
+    else:
+        for sk,sv in DEFAULTS['os_arena'].items(): econ['os_arena'].setdefault(sk,copy.deepcopy(sv))
+    if not isinstance(econ.get('os_missions'),dict): econ['os_missions']=copy.deepcopy(DEFAULTS['os_missions'])
+    else:
+        econ['os_missions'].setdefault('day',''); econ['os_missions'].setdefault('claimed',[])
+        if not isinstance(econ['os_missions']['claimed'],list): econ['os_missions']['claimed']=[]
+    # Ensure the built-in system apps are available to existing and new profiles.
+    for app_id in ('settings','app_store','defender','mission_hub','cyber_arena'):
+        if app_id not in econ['os_installed_apps']: econ['os_installed_apps'].append(app_id)
+        if app_id not in econ['os_app_order']: econ['os_app_order'].append(app_id)
     b=econ['os_battery']; b['level']=max(0.0,min(100.0,float(b.get('level',100))))
     if not b.get('updated_at'): b['updated_at']=now
     if not isinstance(econ['os_terminal'].get('history'),list): econ['os_terminal']['history']=[]

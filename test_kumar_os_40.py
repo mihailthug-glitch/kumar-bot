@@ -41,7 +41,7 @@ class KumarOS40Tests(unittest.TestCase):
  def test_terminal_is_allowlisted(self):
   app=DummyApp(self.e)
   result=execute(app,1,'sysinfo')
-  self.assertIn('KUMAR OS 4.0',result['output'])
+  self.assertIn('KUMAR OS 4.1',result['output'])
   with self.assertRaises(ValueError):execute(app,1,'rm -rf /')
  def test_legacy_migration_defaults(self):
   legacy={'balance':10};ensure_v4_fields(legacy,now=1)

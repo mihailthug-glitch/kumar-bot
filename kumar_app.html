@@ -130,7 +130,9 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 .os-v4-monitor{border:1px solid rgba(90,180,255,.22);background:linear-gradient(135deg,rgba(30,80,130,.20),rgba(10,20,40,.55))}
 .os-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
 .os-actions button{min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--s2);color:var(--text);font-weight:650;padding:9px;touch-action:manipulation}
-.v4-terminal{white-space:pre-wrap;overflow-wrap:anywhere;background:#050b12;color:#8ef7b0;padding:14px;border-radius:12px;min-height:130px;font:13px/1.5 ui-monospace,monospace;max-height:260px;overflow:auto}
+.v4-terminal{white-space:pre-wrap;overflow-wrap:anywhere;background:#050b12;color:#8ef7b0;padding:14px;border-radius:12px;min-height:180px;font:13px/1.55 ui-monospace,monospace;max-height:42vh;overflow:auto;border:1px solid rgba(142,247,176,.18)}
+.v4-terminal-form{display:flex;gap:8px;margin-top:10px;align-items:stretch}.v4-terminal-form input{min-width:0;flex:1}.v4-terminal-form button{flex:0 0 auto}.v4-terminal-hint{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.v4-terminal-hint button{font-size:12px;padding:7px 10px;border-radius:9px;border:1px solid var(--bd);background:var(--s2);color:var(--tx)}.v4-mission{padding:12px;border:1px solid var(--bd);border-radius:13px;margin:9px 0;background:var(--s1)}.v4-progress{height:7px;background:var(--s2);border-radius:9px;overflow:hidden;margin:8px 0}.v4-progress>i{display:block;height:100%;background:var(--lime);border-radius:9px}
+.os-welcome{padding:10px 2px 2px}.os-home-balance{background:linear-gradient(145deg,var(--s1),var(--s2))}.os-app-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}.os-app-tile{min-width:0;display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 5px;border:1px solid var(--bd);border-radius:15px;background:var(--s2);color:var(--tx);font-size:12px;overflow-wrap:anywhere}.os-app-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:var(--s1);font-size:25px}.os-app-tile:active{transform:scale(.97)}@media(max-width:380px){.os-app-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.v4-terminal-form{flex-direction:column}.v4-terminal-form button{width:100%}}
 .os-card input,.os-card select{min-width:0;max-width:100%;box-sizing:border-box;border:1px solid var(--bd);border-radius:10px;background:var(--s2);color:var(--tx);padding:11px}
 @media(max-width:420px){.os-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.os-actions button{font-size:12px}}
 .os-hot{animation:osHeat 1.8s infinite alternate}@keyframes osHeat{from{filter:none}to{filter:drop-shadow(0 0 5px rgba(255,70,70,.28))}}
@@ -774,8 +776,53 @@ async function warehouseAction(action){
  if(r.ok){S.warehouse={warehouse:r.warehouse};window.__KUMAR_WAREHOUSE_STATE=r.warehouse;if(r.me)setMe(r.me,false);render();window.KumarWarehouse?.sync?.(S.warehouse.warehouse)}
 }
 window.__KUMAR_WAREHOUSE_ACTION=warehouseAction;window.__KUMAR_WAREHOUSE_TOAST=(m)=>toast(m,'err');window.__KUMAR_WAREHOUSE_MOVE=async(x,z)=>{const r=await api('warehouse',{action:'move',x,z});if(r.ok&&r.warehouse){S.warehouse={warehouse:r.warehouse};window.__KUMAR_WAREHOUSE_STATE=r.warehouse}};
+async function runOsTerminalCommand(command){
+  const input=document.getElementById('v4-terminal-cmd');
+  const output=document.getElementById('v4-terminal-out');
+  const run=document.getElementById('v4-terminal-run');
+  const cmd=String(command??input?.value??'').trim();
+  if(!cmd||!output)return;
+  const previous=output.textContent||'';
+  if(cmd.toLowerCase()==='clear'){
+    const clearResult=await act('os',{action:'v4_terminal',command:cmd});
+    output.textContent=clearResult.ok?'':(clearResult.msg||'Команда не выполнена.');
+    if(input)input.value='';
+    return;
+  }
+  output.textContent=(previous+'\n\n$ '+cmd+'\nВыполняется…').trim();
+  output.scrollTop=output.scrollHeight;
+  if(run){run.disabled=true;run.textContent='…'}
+  const result=await act('os',{action:'v4_terminal',command:cmd});
+  if(result.ok){
+    const text=result.terminal?.output||'Команда выполнена без вывода.';
+    output.textContent=(previous+'\n\n$ '+cmd+'\n'+text).trim();
+    if(input)input.value='';
+  }else{
+    output.textContent=(previous+'\n\n$ '+cmd+'\nОШИБКА: '+(result.msg||'Не удалось выполнить команду.')).trim();
+  }
+  output.scrollTop=output.scrollHeight;
+  if(run){run.disabled=false;run.textContent='Enter ↵'}
+}
+document.addEventListener('submit',async e=>{
+  if(e.target?.id!=='v4-terminal-form')return;
+  e.preventDefault();
+  await runOsTerminalCommand();
+});
+document.addEventListener('click',e=>{
+  const quick=e.target.closest('[data-terminal-cmd]');
+  if(!quick)return;
+  const input=document.getElementById('v4-terminal-cmd');
+  if(input)input.value=quick.dataset.terminalCmd||'';
+  runOsTerminalCommand(quick.dataset.terminalCmd||'');
+});
+
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('button,[data-v4],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new]');if(!b)return;const d=b.dataset;
+  const b=e.target.closest('button,[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new]');if(!b)return;const d=b.dataset;
+  if(d.osAdminPick){
+    const selected=(S.osAdminUsers||[]).find(u=>String(u.id)===String(d.osAdminPick));
+    if(selected){S.osAdminTarget=selected;const target=document.getElementById('v4-admin-target');if(target)target.value=selected.id;render();toast(`Выбран: ${selected.name} · ${selected.id}`)}
+    return;
+  }
   if(d.v4){
     const val=id=>document.getElementById(id)?.value||'';
     let payload={action:'v4_'+d.v4};
@@ -789,12 +836,20 @@ document.addEventListener('click',async e=>{
     }
     if(d.v4==='charge'&&!confirm('Купить павербанк за 1 500 напасов?'))return;
     if(d.v4==='theme')payload.theme=d.id;
-    if(d.v4==='rule_toggle'||d.v4==='rule_delete')payload.id=d.id;
+    if(d.v4==='rule_toggle'||d.v4==='rule_delete'||d.v4==='mission_claim')payload.id=d.id;
+    if(d.v4==='arena_guess')payload.code=val('v4-arena-code');
     if(d.v4==='terminal')payload.command=val('v4-terminal-cmd');
     if(d.v4==='vault_pin'||d.v4==='vault_unlock')payload.pin=val('v4-pin');
     if(d.v4==='decoy_pin'){payload.action='v4_set_pin';payload.pin=val('v4-decoy-pin');payload.decoy=true;}
     if(d.v4==='vault_deposit'||d.v4==='vault_withdraw')payload.amount=Number(val('v4-amount'));
     if(d.v4==='vault_note')payload.text=val('v4-note');
+    if(d.v4==='admin_users'||d.v4==='admin_users_all'||d.v4==='admin_users_more'){
+      S.osAdminQuery=d.v4==='admin_users_all'?'':val('v4-admin-user-search');
+      payload.query=S.osAdminQuery;
+      payload.page=d.v4==='admin_users_more'?((S.osAdminUsersPage||0)+1):0;
+      payload.limit=15;
+      payload.action='v4_admin_users';
+    }
     if(d.v4==='admin_freeze'||d.v4==='admin_unfreeze'||d.v4==='admin_clean'||d.v4==='admin_plan'||d.v4==='admin_logs')payload.target_id=Number(val('v4-admin-target'));
     if(d.v4==='admin_freeze')payload.value=true;if(d.v4==='admin_unfreeze') {payload.action='v4_admin_freeze';payload.value=false}
     if(d.v4==='admin_plan')payload.plan=val('v4-admin-plan');
@@ -805,7 +860,13 @@ document.addEventListener('click',async e=>{
       payload={action:'v4_rule_save',rule:{trigger,action,value,enabled:true}};
     }
     const r=await act('os',payload);
-    if(r.ok){if(d.v4==='terminal'){const out=document.getElementById('v4-terminal-out');if(out)out.textContent=r.terminal?.output==='__CLEAR__'?'':(r.terminal?.output||'Готово');}else if(d.v4==='admin_dashboard'){const out=document.getElementById('v4-admin-out');if(out)out.textContent=JSON.stringify(r.dashboard,null,2);}else if(d.v4==='admin_logs'){const out=document.getElementById('v4-admin-out');if(out)out.textContent=JSON.stringify(r.logs,null,2);}else if(d.v4==='vault_unlock'){await loadOs(true);render();toast(r.vault_mode==='decoy'?'Гостевое пространство открыто.':'Реальное пространство разблокировано.')}else{toast(r.msg||'Готово');await loadOs(true);render()}}
+    if(r.ok){if(d.v4==='terminal'){const out=document.getElementById('v4-terminal-out');if(out)out.textContent=r.terminal?.output==='__CLEAR__'?'':(r.terminal?.output||'Готово');}else if(d.v4==='admin_dashboard'){const out=document.getElementById('v4-admin-out');if(out)out.textContent=JSON.stringify(r.dashboard,null,2);}else if(d.v4==='admin_logs'){const out=document.getElementById('v4-admin-out');if(out)out.textContent=JSON.stringify(r.logs,null,2);}else if(d.v4==='admin_users'||d.v4==='admin_users_all'||d.v4==='admin_users_more'){
+      S.osAdminUsersPage=r.page||0;
+      S.osAdminUsersHasNext=!!r.has_next;
+      S.osAdminUsers=d.v4==='admin_users_more'?(S.osAdminUsers||[]).concat(r.users||[]):(r.users||[]);
+      const seen=new Set();S.osAdminUsers=S.osAdminUsers.filter(u=>{if(seen.has(u.id))return false;seen.add(u.id);return true});
+      toast(`Найдено пользователей: ${fmt(r.total||0)}`);render();
+    }else if(d.v4==='vault_unlock'){await loadOs(true);render();toast(r.vault_mode==='decoy'?'Гостевое пространство открыто.':'Реальное пространство разблокировано.')}else{toast(r.msg||'Готово');await loadOs(true);render()}}
     else toast(r.msg||'Ошибка','err');return;
   }
   /* Gate / Kumar OS shell */
@@ -815,7 +876,7 @@ document.addEventListener('click',async e=>{
     if(d.shell==='os'){S.shell='os';S.osView='home';await loadOs(true);render();return}
   }
   if(d.osView){
-    const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack'};
+    const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack',missions:'mission_hub',arena:'cyber_arena'};
     const appId=launchMap[d.osView];
     if(appId && S.os?.role!=='guest'){
       const launch=await act('os',{action:'v4_app_launch',app_id:appId});
@@ -987,7 +1048,7 @@ function viewGate(){
     </div>
     <div class="gate-card os" data-shell="os">
       <span class="arrow">→</span>
-      <h2>KUMAR OS 4.0</h2>
+      <h2>KUMAR OS 4.1</h2>
       <p>Personal Control Center · модули, ИИ, автоматизации, тарифы.</p>
     </div>
   </div>`;
@@ -1029,6 +1090,8 @@ function viewOs(){
   else if(v==='accounts') body=osAccounts(o);
   else if(v==='store') body=osV4Store(o);
   else if(v==='terminal') body=osV4Terminal(o);
+  else if(v==='missions') body=osV4Missions(o);
+  else if(v==='arena') body=osV4Arena(o);
   else if(v==='vault') body=osV4Vault(o);
   else if(v==='defender') body=osV4Defender(o);
   else if(v==='themes') body=osV4Themes(o);
@@ -1041,65 +1104,55 @@ function viewOs(){
   else body=osHome(o);
   return `<div class="os-head ${o.v4?.cpu>90?'os-hot':''}">
     <button class="os-back" data-shell="gate">← Лаунчер</button>
-    <div class="brand">KUMAR OS 4.0</div>${o.v4?.cpu>90?'<div class="os-badge lock">⚠ CPU перегружен · интерфейс ограничен</div>':''}
-    <h1>Центр управления</h1>
+    <div class="brand">KUMAR OS 4.1</div>${o.v4?.cpu>90?'<div class="os-badge lock">⚠ CPU перегружен · интерфейс ограничен</div>':''}
+    <h1>${v==='home'?'Твой рабочий стол':'Приложения и настройки'}</h1>
   </div>${(o.v4?.viruses||[]).some(v=>v.type==='adware')?'<div class="os-card" style="border-color:#ff7a3d">📢 Adware: в системе обнаружена рекламная угроза. Запусти Kumar Defender.</div>':''}${body}`;
 }
 function osHome(o){
-  const st=o.stats||{};
-  const on=st.modules_on||0;
-  const compact=!!o.settings?.compact_mode;
-  const status=esc((o.role||'user').toUpperCase());
+  const apps=o.v4?.apps||[];
+  const installed=(o.v4?.installed_apps||[]).map(id=>apps.find(a=>a.id===id)).filter(Boolean);
+  const route={settings:'settings',app_store:'store',defender:'defender',terminal:'terminal',vault:'vault',automations:'v4autos',theme_pack:'themes',mission_hub:'missions',cyber_arena:'arena'};
+  const battery=Math.round(o.v4?.battery??100);
+  const batteryColor=battery<=15?'#fb7185':battery<=35?'#fbbf24':'var(--lime)';
   return `
-  <div class="os-card">
-    <div class="os-row"><span class="k">Пользователь</span><span class="v">${esc(o.name||'')}</span></div>
-    <div class="os-row"><span class="k">Тариф</span><span class="v">${planBadge(o.plan)}</span></div>
-    <div class="os-row"><span class="k">Баланс</span><span class="v">${fmt(o.balance)} нап.</span></div>
-    ${compact?'':`<div class="os-row"><span class="k">Модули включены</span><span class="v">${on}</span></div>`}
-    <div class="os-row"><span class="k">Автоматизации</span><span class="v">${(o.automations||[]).length}</span></div>
-    <div class="os-row"><span class="k">Роль</span><span class="v"><code>${status}</code></span></div>
-  </div>
-  <div class="os-card os-v4-monitor">
-    <div class="os-row"><b>📱 Kumar OS 4.0</b><span>${o.v4?.frozen?'🔒 ЗАМОРОЖЕНА':'🟢 ONLINE'}</span></div>
-    <div class="os-row"><span>🔋 Батарея</span><b>${Math.round(o.v4?.battery??100)}%</b></div><button class="btn alt sm" data-v4="charge">⚡ Павербанк · 1 500 нап.</button>
-    <div class="os-row"><span>🧠 CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div>
-    <div class="os-row"><span>🦠 Угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div>
-    <div class="os-row"><span>🎨 Тема</span><b>${esc(o.v4?.theme||'kumar_dark')}</b></div>
-    <div class="os-actions">
-      ${o.role!=='guest'?`<button data-v4="theme" data-id="${o.v4?.theme==='kumar_light'?'kumar_dark':'kumar_light'}">☀️ Тема: ${o.v4?.theme==='kumar_light'?'Light':'Dark'}</button><button data-v4="sound" data-value="${o.v4?.sound===false?1:0}">🔊 Звуки: ${o.v4?.sound===false?'OFF':'ON'}</button><button data-v4="mode" data-mode="stealth" data-value="${o.v4?.modes?.stealth?0:1}">👻 Призрак: ${o.v4?.modes?.stealth?'ON':'OFF'}</button><button data-v4="mode" data-mode="defense" data-value="${o.v4?.modes?.defense?0:1}">🛡 Оборона: ${o.v4?.modes?.defense?'ON':'OFF'}</button><button data-v4="mode" data-mode="power_save" data-value="${o.v4?.modes?.power_save?0:1}">🔋 Энергосбережение: ${o.v4?.modes?.power_save?'ON':'OFF'}</button>`:''}
-      ${o.role==='guest'?'<button data-os-view="vault">🔑 Сменить пространство</button>':'<button data-os-view="store">🛍 App Store</button>'}
-      ${(o.v4?.installed_apps||[]).includes('terminal')?'<button data-os-view="terminal">⌨ Терминал</button>':''}
-      ${(o.v4?.installed_apps||[]).includes('vault')&&o.role!=='guest'?'<button data-os-view="vault">🔐 Сейф</button>':''}
-      ${(o.v4?.installed_apps||[]).includes('defender')?'<button data-os-view="defender">🛡 Defender</button>':''}
-      ${(o.v4?.installed_apps||[]).includes('automations')?'<button data-os-view="v4autos">⚡ IF → THEN</button>':''}
-      ${(o.v4?.installed_apps||[]).includes('theme_pack')?'<button data-os-view="themes">🎨 Темы</button>':''}
-      ${(o.role==='owner'||o.role==='admin')?'<button data-os-view="admin">🛠 Админка</button>':''}
-      ${o.role==='guest'?'<small>Гостевое пространство · данные скрыты</small>':''}
-    </div>
-  </div>
-  ${(o.v4?.shortcuts||[]).length?`<div class="os-card"><h3>🌐 МОИ ЯРЛЫКИ</h3>${o.v4.shortcuts.map(x=>`<div class="os-row"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--lime)">${esc(x.icon)} ${esc(x.name)}</a></div>`).join('')}</div>`:''}
-  ${(o.plan==='pro'||o.plan==='ultra'||o.role==='admin'||o.role==='owner')?'<button class="os-btn alt" data-v4="shortcut_add">＋ Добавить веб-ярлык</button>':''}
-  <div class="os-nav">
-    <button data-os-view="ai">ИИ-центр<small>модели и стиль</small></button>
-    <button data-os-view="accounts">Аккаунты<small>Telethon / сессии</small></button>
-    <button data-os-view="autos">Автоматизации<small>сценарии AutoPilot</small></button>
-    <button data-os-view="modules">Модули<small>вкл / выкл</small></button>
-    <button data-os-view="inbox">Уведомления<small>${(o.notifications||[]).filter(n=>!n.read).length} новых</small></button>
-    <button data-os-view="stats">Статистика<small>метрики OS</small></button>
-    <button data-os-view="settings">Настройки<small>уведомления</small></button>
-    <button data-os-view="plan">Мой тариф<small>FREE / PRO / ULTRA</small></button>
-    <button data-os-view="history">История<small>журнал действий</small></button>
-  </div>`;
+  <section class="os-welcome">
+    <div class="os-row"><div class="grow"><small class="os-muted">ТВОЁ ПРОСТРАНСТВО</small><h1 style="margin:4px 0 2px;font-size:25px">Привет, ${esc(o.name||'пользователь')} 👋</h1><p class="os-muted" style="margin:0">Всё важное — под рукой.</p></div>${planBadge(o.plan)}</div>
+  </section>
+  <section class="os-card os-home-balance">
+    <small class="os-muted">ТВОЙ БАЛАНС</small><div class="os-row" style="align-items:end"><strong style="font-size:30px;letter-spacing:-1px">${fmt(o.balance)} <small style="font-size:13px">🚬</small></strong><span class="os-muted">${esc(o.plan_label||o.plan||'FREE')}</span></div>
+    <div class="os-row" style="margin-top:12px"><span class="os-muted">Заряд устройства</span><b style="color:${batteryColor}">🔋 ${battery}%</b></div><div class="v4-progress"><i style="width:${battery}%;background:${batteryColor}"></i></div>
+    ${o.v4?.frozen?'<p class="os-muted">🔒 Доступ к системе временно ограничен.</p>':''}
+  </section>
+  <section class="os-card"><div class="os-row"><h3 style="margin:0">Мои приложения</h3><button class="os-btn alt" data-os-view="store">Открыть магазин</button></div>
+    <div class="os-app-grid">${installed.map(a=>`<button class="os-app-tile" data-os-view="${route[a.id]||'store'}"><span class="os-app-icon">${esc(a.icon||'📦')}</span><b>${esc(a.name)}</b></button>`).join('')}</div>
+  </section>
+  <section class="os-card"><div class="os-row"><div class="grow"><h3 style="margin:0">🎯 Твои задания</h3><small class="os-muted">Выполняй контракты и получай напасы</small></div><button class="os-btn" data-os-view="missions">К заданиям</button></div>
+    <div class="os-row"><span class="os-muted">Выполнено сегодня</span><b>${o.v4?.missions?.completed||0}/${o.v4?.missions?.total||3}</b></div>
+  </section>
+  <section class="os-card"><div class="os-row"><div class="grow"><h3 style="margin:0">Быстрый доступ</h3><small class="os-muted">Часто используемые разделы</small></div></div><div class="os-actions">
+    <button data-os-view="terminal">⌨ Терминал</button><button data-os-view="defender">🛡 Защита</button><button data-os-view="accounts">👤 Аккаунты</button><button data-os-view="plan">💎 Мой тариф</button>
+    ${o.role==='owner'||o.role==='admin'?'<button data-os-view="admin">🛠 Админ-панель</button>':''}
+  </div></section>
+  <section class="os-card"><details><summary>Техническая информация</summary><div class="os-row"><span class="os-muted">CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div><div class="os-row"><span class="os-muted">Активные угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div><div class="os-row"><span class="os-muted">Режим защиты</span><b>${o.v4?.modes?.defense?'Включён':'Выключен'}</b></div><div class="os-row"><span class="os-muted">Версия</span><b>Kumar OS 4.1</b></div></details></section>`;
 }
 function osV4Back(){return '<button class="os-back" data-os-view="home">← OS</button>'}
 function osV4Store(o){const apps=o.v4?.apps||[];return `${osV4Back()}<div class="os-card"><h3>🛍 APP STORE</h3>${apps.map(a=>`<div class="os-mod"><div class="grow"><b>${a.icon} ${esc(a.name)}</b><small>${esc(a.category)} · ${fmt(a.price)} нап. · ${esc(a.required_plan).toUpperCase()}</small></div>${a.installed?'<span class="os-badge on">УСТАНОВЛЕНО</span>':a.available?`<button class="btn alt sm" data-v4="app_install" data-id="${esc(a.id)}">Установить</button>`:'<span class="os-badge lock">ТАРИФ</span>'}${a.installed&&!a.system?`<button class="btn alt sm" data-v4="app_remove" data-id="${esc(a.id)}">Удалить</button>`:''}</div>`).join('')}</div>`}
-function osV4Terminal(o){return `${osV4Back()}<div class="os-card"><h3>⌨ KUMAR TERMINAL</h3><p class="os-muted">Безопасный игровой эмулятор командной строки. Команды ОС устройства не выполняются.</p><pre id="v4-terminal-out" class="v4-terminal">KUMAR OS 4.0 terminal
-Введи help для списка команд.</pre><div class="os-row"><input id="v4-terminal-cmd" maxlength="300" placeholder="help / sysinfo / scan"><button class="os-btn" data-v4="terminal">Выполнить</button></div></div>`}
+function osV4Terminal(o){return `${osV4Back()}<div class="os-card"><div class="os-row"><div class="grow"><h3 style="margin:0">⌨ KUMAR TERMINAL</h3><small class="os-muted">Игровая консоль · безопасный режим</small></div><span class="os-badge on">READY</span></div><p class="os-muted">Команды выполняются внутри игровой OS. Никакие команды телефона или сервера не запускаются.</p><pre id="v4-terminal-out" class="v4-terminal" aria-live="polite">KUMAR TERMINAL 4.1 · session started
+Подключение установлено.
+Введи <b>help</b>, чтобы увидеть команды.</pre><form id="v4-terminal-form" class="v4-terminal-form"><input id="v4-terminal-cmd" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Команда терминала" placeholder="Введи команду, например help"><button class="os-btn" id="v4-terminal-run" type="submit">Enter ↵</button></form><div class="v4-terminal-hint"><button type="button" data-terminal-cmd="help">help</button><button type="button" data-terminal-cmd="sysinfo">sysinfo</button><button type="button" data-terminal-cmd="missions">missions</button><button type="button" data-terminal-cmd="scan">scan</button><button type="button" data-terminal-cmd="clear">clear</button></div><small class="os-muted">Совет: <b>scan</b> найдёт сигнал, а <b>decrypt 1234</b> позволит расшифровать его код.</small></div>`}
+function osV4Missions(o){const m=o.v4?.missions||{items:[]};return `${osV4Back()}<div class="os-card"><div class="os-row"><div class="grow"><h3 style="margin:0">🎯 ЦЕНТР ЗАДАНИЙ</h3><small class="os-muted">Ежедневные контракты Kumar OS</small></div><span class="os-badge on">${m.completed||0}/${m.total||3}</span></div><p class="os-muted">Выполняй задания в приложениях и терминале, забирай награды. Прогресс обновляется на сервере.</p>${(m.items||[]).map(x=>`<div class="v4-mission"><div class="os-row"><b>${esc(x.title)}</b><b>+${fmt(x.reward)} 🚬</b></div><p class="os-muted">${esc(x.description)}</p><div class="v4-progress"><i style="width:${Math.round(100*x.progress/x.target)}%"></i></div><div class="os-row"><small>${x.progress}/${x.target}</small>${x.claimed?'<span class="os-badge on">ПОЛУЧЕНО</span>':x.completed?`<button class="os-btn" data-v4="mission_claim" data-id="${esc(x.id)}">Забрать награду</button>`:'<span class="os-badge lock">В ПРОЦЕССЕ</span>'}</div></div>`).join('')}</div>`}
+
+function osV4Arena(o){const a=o.v4?.arena||{};return `${osV4Back()}<div class="os-card"><div class="os-row"><div class="grow"><h3 style="margin:0">🧩 КИБЕР-АРЕНА</h3><small class="os-muted">Ежедневное испытание шифровальщика</small></div><span class="os-badge on">${a.status==='won'?'ПОБЕДА':a.status==='failed'?'ЗАВЕРШЕНО':a.active?'АКТИВНО':'ГОТОВО'}</span></div><p>Взломай 4-значный код за 6 попыток. После каждой попытки получишь подсказку: сколько цифр стоят на своих местах и сколько цифр есть в коде, но стоят не там.</p>${a.active?`<div class="os-row"><b>Осталось попыток</b><b>${a.attempts_left}/6</b></div><div class="os-row"><input id="v4-arena-code" inputmode="numeric" maxlength="4" placeholder="4-значный код"><button class="os-btn" data-v4="arena_guess">Проверить</button></div>`:a.played?`<p class="os-muted">${a.status==='won'?'Ты уже победил сегодня. Награда: +'+fmt(a.reward)+' напасов.':'Испытание завершено. Новая попытка будет доступна завтра.'}</p>`:`<p class="os-muted">Награда за победу: 100 000 напасов. Стоимость запуска: 3% батареи.</p><button class="os-btn" data-v4="arena_start">Начать испытание</button>`}</div>`}
 function osV4Vault(o){const v=o.v4?.vault||{};return `${osV4Back()}<div class="os-card"><h3>🔐 СЕЙФ</h3><p>Баланс: ${fmt(v.balance||0)} нап. · заметок: ${v.notes_count||0}</p>${v.configured?'<p class="os-muted">PIN настроен. Сначала разблокируй сейф.</p>':'<p class="os-muted">Создай основной PIN-код. Не используй PIN от банковских или личных аккаунтов.</p>'}<div class="os-row"><input id="v4-pin" type="password" inputmode="numeric" maxlength="4" placeholder="Основной PIN"><button class="os-btn" data-v4="${v.configured?'vault_unlock':'vault_pin'}">${v.configured?'Открыть':'Создать PIN'}</button></div><div class="os-row"><input id="v4-decoy-pin" type="password" inputmode="numeric" maxlength="4" placeholder="Ложный PIN (необязательно)"><button data-v4="decoy_pin">Задать ложный PIN</button></div><div class="os-row"><input id="v4-amount" type="number" min="1" placeholder="Сумма"><button data-v4="vault_deposit">Положить</button><button data-v4="vault_withdraw">Снять</button></div><div class="os-row"><input id="v4-note" maxlength="1000" placeholder="Секретная заметка"><button data-v4="vault_note">Сохранить заметку</button></div><div id="v4-vault-result"></div><p class="os-muted">Ложный PIN можно настроить отдельно в расширенных настройках. При трёх ошибках блокировка на 15 минут.</p></div>`}
 function osV4Defender(o){return `${osV4Back()}<div class="os-card"><h3>🛡 KUMAR DEFENDER</h3><p>Активные угрозы: ${(o.v4?.viruses||[]).length}</p>${(o.v4?.viruses||[]).map(v=>`<div class="os-mod"><b>${esc(v.type)}</b><small>${new Date(v.created_at*1000).toLocaleString('ru-RU')}</small></div>`).join('')||'<p>Угроз не обнаружено.</p>'}<button class="os-btn" data-v4="scan">Запустить сканирование · 10% батареи${['pro','ultra'].includes(o.plan)?' · бесплатно':''}</button></div>`}
 function osV4Themes(o){return `${osV4Back()}<div class="os-card"><h3>🎨 ТЕМЫ</h3>${Object.entries(o.v4?.themes||{}).map(([id,t])=>`<div class="os-mod"><div class="grow"><b>${esc(t.title)}</b><small>Доступ: ${esc(t.min_plan).toUpperCase()}</small></div><button data-v4="theme" data-id="${id}">${o.v4?.theme===id?'Выбрана':'Применить'}</button></div>`).join('')}</div>`}
 function osV4Autos(o){return `${osV4Back()}<div class="os-card"><h3>⚡ АВТОМАТИЗАЦИИ IF → THEN</h3><p class="os-muted">Лимит: FREE 1 · PRO 3 · ULTRA безлимит</p>${(o.v4?.rules||[]).map(r=>`<div class="os-mod"><div class="grow"><b>${esc(r.trigger)} → ${esc(r.action)}</b><small>${r.enabled?'Включено':'Выключено'} · ${esc(String(r.value))}</small></div><button data-v4="rule_toggle" data-id="${r.id}">Вкл/выкл</button><button data-v4="rule_delete" data-id="${r.id}">×</button></div>`).join('')}<button class="os-btn" data-v4="rule_new">+ Создать правило</button></div>`}
-function osV4Admin(o){return `${osV4Back()}<div class="os-card"><h3>🛠 АДМИН-ПАНЕЛЬ KUMAR OS</h3><button class="os-btn" data-v4="admin_dashboard">Обновить аналитику</button><div id="v4-admin-out"></div><hr><p>Админ-действия выполняются только с серверной проверкой прав.</p><input id="v4-admin-target" type="number" placeholder="Telegram ID пользователя"><div class="os-row"><button data-v4="admin_freeze">Заморозить OS</button><button data-v4="admin_unfreeze">Разморозить OS</button><button data-v4="admin_clean">Сбросить вирусы</button></div><div class="os-row"><select id="v4-admin-plan"><option value="free">FREE</option><option value="pro">PRO</option><option value="ultra">ULTRA</option></select><button data-v4="admin_plan">Выдать тариф</button></div></div>`}
+function osV4Admin(o){
+  const users=S.osAdminUsers||[];
+  const selected=S.osAdminTarget;
+  const userRows=users.map(u=>`<button type="button" class="os-mod" data-os-admin-pick="${u.id}" style="width:100%;text-align:left;${selected&&selected.id===u.id?'border-color:var(--lime);':''}"><span class="grow"><b>${esc(u.name)}</b><small>${u.username?'@'+esc(u.username)+' · ':''}ID ${u.id} · ${esc(String(u.role||'user').toUpperCase())} · ${esc(String(u.plan||'free').toUpperCase())}</small><small>Баланс: ${fmt(u.balance)} напасов</small></span><span class="os-badge ${selected&&selected.id===u.id?'on':''}">${selected&&selected.id===u.id?'ВЫБРАН':'ВЫБРАТЬ'}</span></button>`).join('');
+  return `${osV4Back()}<div class="os-card"><h3>🛠 АДМИН-ПАНЕЛЬ KUMAR OS</h3><button class="os-btn" data-v4="admin_dashboard">Обновить аналитику</button><div id="v4-admin-out"></div><hr><section class="os-card"><h4 style="margin:0 0 8px">👥 Пользователи</h4><p class="os-muted">Открой список всех зарегистрированных пользователей или найди человека по имени, @username или Telegram ID.</p><div class="os-row"><input id="v4-admin-user-search" type="search" placeholder="Имя / @username / ID" value="${esc(S.osAdminQuery||'')}" style="min-width:0;flex:1"><button class="os-btn" data-v4="admin_users">Найти</button></div><button class="os-btn alt" data-v4="admin_users_all">Показать всех пользователей</button><div class="os-admin-user-list">${userRows||'<p class="os-muted">Нажми «Показать всех пользователей», чтобы открыть список.</p>'}</div>${S.osAdminUsersHasNext?'<button class="os-btn alt" data-v4="admin_users_more">Загрузить ещё</button>':''}</section><hr><p class="os-muted">Админ-действия выполняются на сервере с проверкой прав.</p><div class="os-row"><input id="v4-admin-target" type="number" placeholder="Telegram ID пользователя" value="${selected?selected.id:''}" style="min-width:0;flex:1"></div>${selected?`<p class="os-muted">Выбран пользователь: <b>${esc(selected.name)}</b> · ${selected.id}</p>`:''}<div class="os-row"><button data-v4="admin_freeze">Заморозить OS</button><button data-v4="admin_unfreeze">Разморозить OS</button><button data-v4="admin_clean">Сбросить вирусы</button></div><div class="os-row"><select id="v4-admin-plan"><option value="free">FREE</option><option value="pro">PRO</option><option value="ultra">ULTRA</option></select><button data-v4="admin_plan">Выдать тариф</button></div></div>`
+}
 function osModules(o){
   const lim=o.limits||{};
   const cards=o.modules||[];

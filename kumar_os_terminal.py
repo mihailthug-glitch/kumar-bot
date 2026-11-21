@@ -17,11 +17,34 @@ def execute(app,uid,raw):
  except ValueError:raise ValueError('Проверь кавычки в команде.')
  if not args:return {'output':''}
  cmd=args[0].lower();out='';spend=0;event_target=None
- if cmd=='help':out='help · sysinfo · ping @username · audit --me · clear · scan · decrypt <hash> · sudo status'
+ if cmd=='help':out=('KUMAR TERMINAL · ДОСТУПНЫЕ КОМАНДЫ\n\n'
+  'help                 — эта справка\n'
+  'about                — что такое Kumar OS\n'
+  'whoami               — твой профиль и тариф\n'
+  'sysinfo              — состояние устройства\n'
+  'ping @username       — проверить доступность игрока в OS\n'
+  'audit --me           — последние 10 событий безопасности\n'
+  'history              — последние команды\n'
+  'missions             — ежедневные задания и награды\n'
+  'scan                 — найти сигнал и получить код\n'
+  'decrypt <код>        — расшифровать сигнал и забрать награду\n'
+  'clear                — очистить экран\n'
+  'sudo status          — сводка администратора (если есть права)\n'
+  + ('inject @username adware|miner|skimmer — игровая атака (ULTRA)\n' if econ.get('os_plan')=='ultra' else '')
+  + 'Подсказка: начни с scan. В decrypt используй обратную связь по совпавшим цифрам.')
  elif cmd=='clear':out='__CLEAR__'
+ elif cmd=='about':out='Kumar OS — игровая операционная система внутри бота. Исследуй модули, выполняй задания, защищай систему и собирай награды.'
+ elif cmd=='whoami':out=f"User ID: {uid}\nPlan: {econ.get('os_plan','free').upper()}\nInstalled apps: {len(econ['os_installed_apps'])}\nRole: {econ.get('os_role','user')}"
+ elif cmd=='history':
+  rows=econ['os_terminal'].get('history',[])[-10:]
+  out='\n'.join(f"{i+1}. {x.get('cmd','')}" for i,x in enumerate(rows)) or 'История пока пуста.'
+ elif cmd in ('missions','daily'):
+  from kumar_os_missions import snapshot
+  data=snapshot(econ)
+  out='ЕЖЕДНЕВНЫЕ ЗАДАНИЯ\n'+'\n'.join(f"{'✓' if x['completed'] else '·'} {x['title']}: {x['progress']}/{x['target']} · +{x['reward']} нап." for x in data['items'])+'\nОткрой Центр заданий, чтобы забрать награды.'
  elif cmd=='sysinfo':
-  from kumar_os_v4_state import battery_level,set_cpu_load
-  out=f"KUMAR OS 4.0\nBattery: {battery_level(econ):.0f}%\nCPU: {set_cpu_load(econ):.0f}%\nApps: {len(econ['os_installed_apps'])}\nViruses: {len(econ['os_viruses'])}\nPlan: {econ.get('os_plan','free').upper()}" 
+  from kumar_os_v4_state import battery_level
+  out=f"KUMAR OS 4.1\nBattery: {battery_level(econ):.0f}%\nCPU: {set_cpu_load(econ):.0f}%\nApps: {len(econ['os_installed_apps'])}\nViruses: {len(econ['os_viruses'])}\nPlan: {econ.get('os_plan','free').upper()}" 
  elif cmd=='ping' and len(args)==2:
   target=_resolve_username(app,args[1])
   if not target:out='Request timed out'
@@ -39,19 +62,23 @@ def execute(app,uid,raw):
   reward=random.randint(50,200)
   from kumar_tx import credit
   credit(econ,reward,reason='Terminal scan reward')
-  out=f'Сканирование завершено. Найден тайник: +{reward} напасов. Активирован 4-значный шифр — попробуй decrypt <код>.';record_event(econ,'terminal_scan')
+  out=f'Сканирование завершено. Найден тайник: +{reward} напасов. Перехвачен 4-значный сигнал. У тебя 5 попыток: decrypt <код>. После каждой попытки терминал подскажет, сколько цифр на своих местах и сколько есть в коде.';record_event(econ,'terminal_scan')
  elif cmd=='decrypt' and len(args)==2:
   cooldowns=econ['os_terminal'].setdefault('cooldowns',{});now=time.time()
   if now-float(cooldowns.get('decrypt',0))<3:raise ValueError('Подожди несколько секунд перед следующей попыткой.')
   cooldowns['decrypt']=now;spend=3
   if not args[1].isdigit() or len(args[1])!=4:raise ValueError('Нужен четырёхзначный код из 0000–9999.')
+  if not econ['os_terminal'].get('decrypt_code'):raise ValueError('Активного сигнала нет. Сначала выполни scan.')
   if args[1]==str(econ['os_terminal'].get('decrypt_code','')):
    from kumar_tx import credit
-   credit(econ,500,reason='Terminal decrypt reward');econ['os_terminal'].pop('decrypt_code',None);econ['os_terminal']['decrypt_attempts']=0;out='Шифр взломан. Награда: +500 напасов.'
+   credit(econ,500,reason='Terminal decrypt reward');econ['os_terminal'].pop('decrypt_code',None);econ['os_terminal']['decrypt_attempts']=0;out='Шифр взломан. Награда: +500 напасов.';record_event(econ,'terminal_decrypt')
   else:
+   from collections import Counter
+   secret=str(econ['os_terminal'].get('decrypt_code','0000')).zfill(4);guess=args[1]
+   exact=sum(a==b for a,b in zip(secret,guess));common=sum((Counter(secret)&Counter(guess)).values());misplaced=max(0,common-exact)
    econ['os_terminal']['decrypt_attempts']=int(econ['os_terminal'].get('decrypt_attempts',0))+1
-   if econ['os_terminal']['decrypt_attempts']>=5:econ['os_terminal'].pop('decrypt_code',None);out='Лимит попыток исчерпан. Запусти scan для нового шифра.'
-   else:out=f'Неверный код. Осталось попыток: {5-int(econ["os_terminal"]["decrypt_attempts"])}.'
+   if econ['os_terminal']['decrypt_attempts']>=5:econ['os_terminal'].pop('decrypt_code',None);out='Лимит попыток исчерпан. Запусти scan для нового сигнала.'
+   else:out=f'Код неверный. На своих местах: {exact}; верных цифр не на своих местах: {misplaced}. Осталось попыток: {5-int(econ["os_terminal"]["decrypt_attempts"])}.'
  elif cmd=='sudo' and args[1:]==['status']:
   from kumar_os_roles import has_permission,is_system_owner
   if not(is_system_owner(uid) or has_permission(uid,econ,'analytics_view',app)):raise PermissionError('Недостаточно прав.')

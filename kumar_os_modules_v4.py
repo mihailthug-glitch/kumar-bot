@@ -1,6 +1,8 @@
 """Curated app store and theme policy."""
 from kumar_os_plans import PLAN_FREE,PLAN_PRO,PLAN_ULTRA,plan_rank
 APP_CATALOG={
+ 'cyber_arena':{'name':'Кибер-арена','icon':'🧩','category':'games','price':0,'required_plan':PLAN_FREE,'battery_cost':0,'system':True},
+ 'mission_hub':{'name':'Центр заданий','icon':'🎯','category':'games','price':0,'required_plan':PLAN_FREE,'battery_cost':0,'system':True},
  'settings':{'name':'Настройки','icon':'⚙️','category':'system','price':0,'required_plan':PLAN_FREE,'battery_cost':0,'system':True},
  'app_store':{'name':'App Store','icon':'🛍️','category':'system','price':0,'required_plan':PLAN_FREE,'battery_cost':0,'system':True},
  'defender':{'name':'Kumar Defender','icon':'🛡️','category':'security','price':0,'required_plan':PLAN_FREE,'battery_cost':10,'system':True},

@@ -252,7 +252,7 @@ class KumarWebApi:
         if tg.get("username"):
             econ["os_username"] = str(tg.get("username"))[:64]
         if econ.get("os_decoy_active"):
-            return {"os": {"version":"4.0","role":"guest","plan":"free","plan_label":"KUMAR GUEST","balance":0,"pro_price":PRO_PRICE if 'PRO_PRICE' in locals() else 0,"limits":{},"modules":[],"stats":{},"settings":{"notify_os":False,"compact_mode":True},"history":[],"automations":[],"notifications":[],"metrics":{},"features":{},"catalog":{"triggers":{},"conditions":{},"actions":{}},"purchase_log":[],"models":{},"account":{"connected":False,"enabled":False},"name":"Guest","v4":{"battery":100,"cpu":1,"viruses":[],"apps":[],"installed_apps":["settings","app_store"],"modes":{"stealth":False,"defense":False,"power_save":False},"theme":"kumar_dark","frozen":False,"notifications":[],"vault":{"configured":True,"balance":0,"notes_count":0},"rules":[],"themes":{}}}}
+            return {"os": {"version":"4.1","role":"guest","plan":"free","plan_label":"KUMAR GUEST","balance":0,"pro_price":PRO_PRICE if 'PRO_PRICE' in locals() else 0,"limits":{},"modules":[],"stats":{},"settings":{"notify_os":False,"compact_mode":True},"history":[],"automations":[],"notifications":[],"metrics":{},"features":{},"catalog":{"triggers":{},"conditions":{},"actions":{}},"purchase_log":[],"models":{},"account":{"connected":False,"enabled":False},"name":"Guest","v4":{"battery":100,"cpu":1,"viruses":[],"apps":[],"installed_apps":["settings","app_store"],"modes":{"stealth":False,"defense":False,"power_save":False},"theme":"kumar_dark","frozen":False,"notifications":[],"vault":{"configured":True,"balance":0,"notes_count":0},"rules":[],"themes":{}}}}
         from kumar_os_v4_state import battery_level, set_cpu_load
         from kumar_os_modules_v4 import catalog_for, THEMES
         current_battery = battery_level(econ)
@@ -274,6 +274,10 @@ class KumarWebApi:
                         "notes_count": len((econ.get("os_vault") or {}).get("notes", []))},
               "rules": list(econ.get("os_automations_v4", [])), "themes": THEMES,
               "shortcuts": list(econ.get("os_custom_shortcuts", [])), "sound": bool(econ.get("os_ui_sounds", True))}
+        from kumar_os_missions import snapshot as mission_snapshot
+        from kumar_os_arena import snapshot as arena_snapshot
+        v4["missions"] = mission_snapshot(econ)
+        v4["arena"] = arena_snapshot(econ)
         blocked = unavailable(self.B,uid,"web_snapshot")
         if blocked:
             raise ApiError(blocked,503)
@@ -295,10 +299,10 @@ class KumarWebApi:
                 "condition": a.get("condition") if isinstance(a.get("condition"), dict) else {"type": "always", "value": ""},
                 "action": a.get("action") if isinstance(a.get("action"), dict) else {"type": "notify", "value": str(a.get("action") or "")},
             })
-        await self.B.save_memory_to_storage(reason="Kumar OS 4.0 snapshot")
+        await self.B.save_memory_to_storage(reason="Kumar OS 4.1 snapshot")
         return {
             "os": {
-                "version": "4.0", "role": resolve_os_role(uid,econ,self.B),
+                "version": "4.1", "role": resolve_os_role(uid,econ,self.B),
                 "notifications": econ["os_inbox"][-50:][::-1], "metrics": econ["os_metrics"],
                 "plan": plan,
                 "plan_label": PLAN_LABELS.get(plan, plan),
@@ -499,6 +503,37 @@ class KumarWebApi:
                 ok,msg=reorder(econ,body.get("order"))
                 if not ok: raise ApiError(msg)
                 return {"msg":msg}
+            if action == "v4_arena_start":
+                if "cyber_arena" not in econ.get("os_installed_apps", []): raise ApiError("Кибер-арена не установлена.")
+                from kumar_os_arena import start, snapshot
+                if snapshot(econ).get("played"):
+                    raise ValueError("Сегодня ты уже проходил испытание. Новое появится после ежедневного обновления.")
+                require_operational(econ,battery=3)
+                spend_battery(econ,3)
+                arena = start(econ)
+                record_event(econ,"arena_start")
+                return {"msg":"Испытание началось. Подбери 4-значный код за 6 попыток.","arena":arena}
+            if action == "v4_arena_guess":
+                if "cyber_arena" not in econ.get("os_installed_apps", []): raise ApiError("Кибер-арена не установлена.")
+                from kumar_os_arena import guess, snapshot
+                code = str(body.get("code") or "")
+                if len(code) != 4 or not code.isdigit():
+                    raise ValueError("Введи ровно 4 цифры.")
+                if not snapshot(econ).get("active"):
+                    raise ValueError("Сначала начни новое испытание в Кибер-арене.")
+                require_operational(econ,battery=1)
+                spend_battery(econ,1)
+                result = guess(econ,code)
+                return {"msg":result["message"],"arena":result["arena"],"won":result["won"]}
+            if action == "v4_mission_claim":
+                if "mission_hub" not in econ.get("os_installed_apps", []): raise ApiError("Центр заданий не установлен.")
+                require_operational(econ,allow_power_save=True)
+                from kumar_os_missions import claim, snapshot
+                mission_id = str(body.get("id") or "")
+                reward = claim(econ, mission_id)
+                record_event(econ, "mission_claim", mission_id)
+                push_notification(econ, "reward", f"Задание выполнено: +{reward} напасов.")
+                return {"msg": f"Награда получена: +{reward} напасов.", "reward": reward, "missions": snapshot(econ)}
             if action == "v4_terminal":
                 from kumar_os_terminal import execute
                 command = str(body.get("command") or "")
@@ -598,6 +633,38 @@ class KumarWebApi:
                 sid=str(body.get("id") or "");items=econ.get("os_custom_shortcuts",[]);before=len(items);econ["os_custom_shortcuts"]=[x for x in items if x.get("id")!=sid]
                 if len(econ["os_custom_shortcuts"])==before: raise ApiError("Ярлык не найден.")
                 return {"msg":"Ярлык удалён."}
+            if action == "v4_admin_users":
+                # Directory access is read-only and separately permission-gated.
+                if not (is_system_owner(uid) or has_permission(uid, econ, "users_view", self.B) or has_permission(uid, econ, "users_manage", self.B)):
+                    raise ApiError("Недостаточно прав для просмотра пользователей.", 403)
+                query = str(body.get("query") or "").strip().lower()[:80]
+                page = max(0, min(10000, _int(body.get("page", 0))))
+                limit = max(5, min(30, _int(body.get("limit", 15))))
+                rows = []
+                economy = self.B.get_global_data().get("economy", {})
+                for raw_id, user_econ in economy.items():
+                    if not isinstance(user_econ, dict) or not str(raw_id).isdigit():
+                        continue
+                    target_id = int(raw_id)
+                    nickname = str(user_econ.get("nickname") or user_econ.get("name") or "").strip()
+                    username = str(user_econ.get("os_username") or user_econ.get("username") or "").strip()
+                    if query and query not in str(target_id) and query.lstrip("@").casefold() not in nickname.casefold() and query.lstrip("@").casefold() not in username.casefold():
+                        continue
+                    from kumar_os_roles import resolve_os_role
+                    from kumar_os_plans import PLAN_FREE
+                    rows.append({
+                        "id": target_id,
+                        "name": nickname[:64] or f"Пользователь {target_id}",
+                        "username": username[:64],
+                        "role": resolve_os_role(target_id, user_econ, self.B),
+                        "plan": str(user_econ.get("os_plan") or PLAN_FREE).lower(),
+                        "balance": max(0, _int(user_econ.get("balance"), 0)),
+                    })
+                rows.sort(key=lambda item: (item["name"].casefold(), item["id"]))
+                total = len(rows)
+                start = page * limit
+                return {"users": rows[start:start + limit], "page": page, "limit": limit,
+                        "total": total, "has_next": start + limit < total}
             if action == "v4_admin_logs":
                 if not(is_system_owner(uid) or has_permission(uid,econ,"audit_view",self.B)): raise ApiError("Недостаточно прав.",403)
                 target=_int(body.get("target_id"),1,9_999_999_999)
@@ -629,7 +696,7 @@ class KumarWebApi:
                 if plan not in ("free","pro","ultra"):raise ApiError("Неизвестный тариф.")
                 from kumar_os_core import set_plan
                 set_plan(target_econ,plan,by_admin=True,admin_id=uid);audit(self.B,actor_id=uid,actor_role=resolve_os_role(uid,econ,self.B),action="os_plan_grant",target_id=target,new=plan);return {"msg":"Тариф выдан."}
-            raise ApiError("Неизвестное действие KUMAR OS 4.0.")
+            raise ApiError("Неизвестное действие KUMAR OS 4.1.")
         except ApiError: raise
         except (ValueError,PermissionError) as exc: raise ApiError(str(exc),403 if isinstance(exc,PermissionError) else 400) from exc
 
