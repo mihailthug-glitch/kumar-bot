@@ -18,7 +18,6 @@ from kumar_fun import DistrictFun, lucky_find, news, COLLECTIBLES
 from kumar_progression import sync, THEMES, BADGES, upgrade_business
 from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
 from kumar_warehouse import Warehouse, WarehouseError
-import kumar_panther
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
@@ -96,7 +95,7 @@ class KumarWebApi:
 
     async def _save(self):
         caller=inspect.currentframe().f_back.f_code.co_name
-        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара','act_lg':'LG подметание','act_panther':'Розовая пантера'}.get(caller,'Игровая операция')
+        reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара','act_lg':'LG подметание'}.get(caller,'Игровая операция')
         await self.B.save_memory_to_storage(reason=reason)
 
     def _badges(self, econ):
@@ -234,6 +233,150 @@ class KumarWebApi:
         me = self.snapshot(tg)
         await self._save()
         return {"me": me}
+
+    async def get_os(self, tg, _):
+        """KUMAR OS snapshot for mini-app."""
+        from kumar_os_core import (
+            ensure_os_fields, get_plan, get_stats_summary, get_settings,
+            get_history, get_purchase_log, has_os_access,
+        )
+        from kumar_os_modules import list_module_cards, model_snapshot, account_summary
+        from kumar_os_plans import PLAN_LABELS, PRO_PRICE, get_limits, TRIGGERS, CONDITIONS, ACTIONS
+
+        uid = int(tg["id"])
+        econ = self._econ(tg)
+        ensure_os_fields(econ)
+        plan = get_plan(econ)
+        cards = list_module_cards(econ)
+        stats = get_stats_summary(econ)
+        settings = get_settings(econ)
+        hist = get_history(econ, limit=12)
+        autos = econ.get("os_automations") or []
+        # sanitize autos for JSON
+        safe_autos = []
+        for a in autos:
+            safe_autos.append({
+                "id": a.get("id"),
+                "name": a.get("name"),
+                "enabled": bool(a.get("enabled")),
+                "runs": int(a.get("runs") or 0),
+                "trigger": a.get("trigger") if isinstance(a.get("trigger"), dict) else {"type": str(a.get("trigger") or ""), "value": ""},
+                "condition": a.get("condition") if isinstance(a.get("condition"), dict) else {"type": "always", "value": ""},
+                "action": a.get("action") if isinstance(a.get("action"), dict) else {"type": "notify", "value": str(a.get("action") or "")},
+            })
+        return {
+            "os": {
+                "plan": plan,
+                "plan_label": PLAN_LABELS.get(plan, plan),
+                "plan_ts": float(econ.get("os_plan_ts") or 0),
+                "balance": int(econ.get("balance") or 0),
+                "pro_price": PRO_PRICE,
+                "limits": get_limits(plan),
+                "modules": cards,
+                "stats": stats,
+                "settings": settings,
+                "history": hist,
+                "automations": safe_autos,
+                "purchase_log": get_purchase_log(econ, limit=8),
+                "models": model_snapshot(self.B),
+                "account": account_summary(self.B, uid),
+                "features": {
+                    "advanced_ai": has_os_access(econ, "advanced_ai"),
+                    "automation_builder": has_os_access(econ, "automation_builder"),
+                    "extended_stats": has_os_access(econ, "extended_stats"),
+                },
+                "catalog": {
+                    "triggers": TRIGGERS,
+                    "conditions": CONDITIONS,
+                    "actions": ACTIONS,
+                },
+                "name": (econ.get("nickname") or tg.get("first_name") or "User"),
+            }
+        }
+
+    async def act_os(self, tg, body):
+        """Mutations for KUMAR OS from mini-app."""
+        from kumar_os_core import (
+            ensure_os_fields, get_plan, set_module, update_setting,
+            purchase_pro, PurchaseError, has_os_access,
+            add_automation, toggle_automation, delete_automation,
+            record_automation_run, log_action,
+        )
+        from kumar_os_plans import PLAN_PRO, PLAN_FREE, PRO_PRICE
+
+        uid = int(tg["id"])
+        econ = self._econ(tg)
+        ensure_os_fields(econ)
+        action = str(body.get("action") or "")
+
+        if action == "toggle_module":
+            mid = str(body.get("module") or "")
+            enable = bool(body.get("enable"))
+            ok, msg = set_module(econ, mid, enable)
+            if not ok:
+                raise ApiError(msg)
+            return {"msg": "Модуль обновлён"}
+
+        if action == "set":
+            key = str(body.get("key") or "")
+            value = body.get("value")
+            ok, msg = update_setting(econ, key, value)
+            if not ok:
+                raise ApiError(msg)
+            return {"msg": "Сохранено"}
+
+        if action == "buy_pro":
+            try:
+                result = await purchase_pro(uid, econ)
+            except PurchaseError as e:
+                raise ApiError(str(e)) from e
+            return {"msg": f"PRO активирован. Списано {result['price']:,}", "purchase": result}
+
+        if action == "auto_add":
+            if not has_os_access(econ, "automation_builder"):
+                raise ApiError("Нужен PRO")
+            ok, msg = add_automation(
+                econ,
+                str(body.get("name") or "Сценарий"),
+                trigger_type=str(body.get("trigger_type") or "manual"),
+                trigger_value=str(body.get("trigger_value") or ""),
+                condition_type=str(body.get("condition_type") or "always"),
+                condition_value=str(body.get("condition_value") or ""),
+                action_type=str(body.get("action_type") or "notify"),
+                action_value=str(body.get("action_value") or ""),
+            )
+            if not ok:
+                raise ApiError(msg)
+            return {"msg": "Сценарий создан"}
+
+        if action == "auto_toggle":
+            aid = str(body.get("id") or "")
+            autos = econ.get("os_automations") or []
+            cur = next((a for a in autos if a.get("id") == aid), None)
+            if not cur:
+                raise ApiError("Не найдено")
+            ok, msg = toggle_automation(econ, aid, not bool(cur.get("enabled")))
+            if not ok:
+                raise ApiError(msg)
+            return {"msg": "OK"}
+
+        if action == "auto_del":
+            ok, msg = delete_automation(econ, str(body.get("id") or ""))
+            if not ok:
+                raise ApiError(msg)
+            return {"msg": "Удалено"}
+
+        if action == "auto_run":
+            aid = str(body.get("id") or "")
+            autos = econ.get("os_automations") or []
+            cur = next((a for a in autos if a.get("id") == aid), None)
+            if not cur or not cur.get("enabled"):
+                raise ApiError("Сценарий выключен или не найден")
+            record_automation_run(econ, aid, note="webapp_manual")
+            log_action(econ, f"auto_manual:{cur.get('name')}")
+            return {"msg": "Запуск зафиксирован"}
+
+        raise ApiError("Неизвестное действие OS")
 
     async def get_rating(self, tg, _):
         B = self.B
@@ -517,21 +660,6 @@ class KumarWebApi:
         econ["lg_daily"] = int(econ.get("lg_daily", 0)) + 1
         await self._save()
         return {"msg": f"🧹 +{reward} напасов за подметание", "kind": "win"}
-
-    async def get_panther(self, tg, _):
-        return {"panther": kumar_panther.view(self._econ(tg), self.B.now_local().timestamp())}
-
-    async def act_panther(self, tg, body):
-        """Розовая пантера: раскопки (7 сек, шансы на сервере) и ломбард."""
-        econ = self._econ(tg)
-        now = self.B.now_local().timestamp()
-        try:
-            res = kumar_panther.act(econ, now, body)
-        except kumar_panther.PantherError as exc:
-            raise ApiError(str(exc)) from exc
-        await self._save()
-        res["panther"] = kumar_panther.view(econ, now)
-        return res
 
     async def act_buy(self, tg, b):
         B, econ, item = self.B, self._econ(tg), str(b.get("item", ""))

@@ -43,3 +43,10 @@
 /grantultra <user_id>   # alias
 ```
 Можно ответом на сообщение пользователя вместо id.
+## Мини-апп
+
+В архиве также:
+- `kumar_app.html` — лаунчер (Кумар / Kumar OS 1.0) + UI OS
+- `kumar_webapp.py` — API `GET/POST /api/os`
+
+При открытии мини-аппа сначала экран выбора, затем либо старый Кумар, либо Control Center.
