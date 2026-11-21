@@ -1225,6 +1225,8 @@ def get_user_salary(user_id: int) -> dict:
     s.setdefault("hours", 0.0)
     s.setdefault("rate", 0.0)
     s.setdefault("payday", None)
+    s.setdefault("monthly_shifts", 0)
+    s.setdefault("shift_hours", 8.0)
     if not isinstance(s.get("urlops"), list):
         s["urlops"] = []
     return s
@@ -3814,6 +3816,10 @@ def render_salary_view(user: types.User, banner: str = "") -> tuple[str, InlineK
     hours = float(sal["hours"])
     rate = float(sal["rate"])
     total = round(hours * rate, 2)
+    monthly_shifts = max(0, int(sal.get("monthly_shifts", 0) or 0))
+    shift_hours = max(0.0, float(sal.get("shift_hours", 8.0) or 0))
+    planned_hours = round(monthly_shifts * shift_hours, 2)
+    planned_total = round(planned_hours * rate, 2)
     payday_str = calc_days_to_payday(sal["payday"])
 
     urlops = sal.get("urlops", [])
@@ -3846,6 +3852,10 @@ def render_salary_view(user: types.User, banner: str = "") -> tuple[str, InlineK
         ],
         [
             InlineKeyboardButton(text="💵 Установить ставку в час", callback_data="sal:set_rate"),
+        ],
+        [
+            InlineKeyboardButton(text="📆 Количество смен в месяц", callback_data="sal:set_month_shifts"),
+            InlineKeyboardButton(text="⏱ Часов в смене", callback_data="sal:set_shift_hours"),
         ],
         [
             InlineKeyboardButton(text="📅 Установить день зарплаты", callback_data="sal:set_payday"),
@@ -7014,6 +7024,28 @@ async def salary_callback_handler(callback: types.CallbackQuery):
         await callback.answer()
         return
 
+    if action == "set_month_shifts":
+        USER_INPUT_STATE[user.id] = {"action": "sal_set_month_shifts", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")]])
+        await callback.message.edit_text(
+            "📆 <b>Сколько смен планируешь отработать за месяц?</b>\\n"
+            "Введи количество смен, например: <code>18</code> или <code>22</code>.",
+            reply_markup=kb, parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
+    if action == "set_shift_hours":
+        USER_INPUT_STATE[user.id] = {"action": "sal_set_shift_hours", "chat_id": callback.message.chat.id}
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")]])
+        await callback.message.edit_text(
+            "⏱ <b>Сколько часов длится одна смена?</b>\\n"
+            "Введи длительность, например: <code>8</code>, <code>10</code> или <code>12</code>.",
+            reply_markup=kb, parse_mode="HTML",
+        )
+        await callback.answer()
+        return
+
     if action == "set_rate":
         USER_INPUT_STATE[user.id] = {"action": "sal_set_rate", "chat_id": callback.message.chat.id}
         kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -8400,11 +8432,15 @@ async def handle_pending_user_input(message: types.Message) -> bool:
         await message.answer(text, reply_markup=kb, parse_mode="HTML")
         return True
 
-    if action in ("sal_add_hours", "sal_sub_hours", "sal_set_rate"):
+    if action in ("sal_add_hours", "sal_sub_hours", "sal_set_rate", "sal_set_month_shifts", "sal_set_shift_hours"):
         cleaned = raw.replace(",", ".")
         try:
             val = float(cleaned)
             if val < 0 or val > 100000:
+                raise ValueError
+            if action == "sal_set_month_shifts" and (not val.is_integer() or val > 31):
+                raise ValueError
+            if action == "sal_set_shift_hours" and (val <= 0 or val > 24):
                 raise ValueError
         except ValueError:
             await message.answer("⚠️ Введи нормальное положительное число (например: <code>8</code> или <code>34.5</code>):", parse_mode="HTML")
@@ -8418,6 +8454,10 @@ async def handle_pending_user_input(message: types.Message) -> bool:
             sal["hours"] = max(0.0, round(float(sal["hours"]) - val, 2))
         elif action == "sal_set_rate":
             sal["rate"] = round(val, 2)
+        elif action == "sal_set_month_shifts":
+            sal["monthly_shifts"] = int(val)
+        elif action == "sal_set_shift_hours":
+            sal["shift_hours"] = round(val, 2)
 
         await save_memory_to_storage()
         text, kb = render_salary_view(user)
