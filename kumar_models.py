@@ -23,6 +23,14 @@ class EconomyRecord(TypedDict, total=False):
     custom_title: str    # up to 20 chars, available for premium+
     temp_debuff: str     # temporary fun title set by admins/owner
     god_mode: bool       # admin/owner x10 farm toggle
+    # KUMAR OS (independent of status/role)
+    os_plan: str         # 'free' | 'pro' | 'ultra'
+    os_plan_ts: float    # when current plan was set
+    os_modules: dict     # module_id -> bool
+    os_settings: dict    # notify_os, compact_mode, ai_style, ...
+    os_history: list     # recent OS actions
+    os_automations: list # user-defined rules
+    os_stats: dict       # opens, toggles, ...
 
 
 class MissionRecord(TypedDict, total=False):

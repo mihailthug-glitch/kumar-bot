@@ -257,6 +257,8 @@ SAFETY_RELAXED = [
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 ACCOUNT_AI = kumar_account_ai.AccountAIManager(dp, sys.modules[__name__])
+import kumar_os
+KUMAR_OS = kumar_os.KumarOSManager(dp, sys.modules[__name__])
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
 chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))
@@ -540,6 +542,15 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     e.setdefault("temp_debuff", "")
     e.setdefault("god_mode", False)
     e.setdefault("wanted", 0)
+    # KUMAR OS fields (safe migration)
+    e.setdefault("os_plan", "free")
+    e.setdefault("os_plan_ts", 0.0)
+    e.setdefault("os_modules", {})
+    e.setdefault("os_settings", {})
+    e.setdefault("os_history", [])
+    e.setdefault("os_automations", [])
+    e.setdefault("os_stats", {})
+    e.setdefault("os_purchase_log", [])
     if int(user_id) == OWNER_TELEGRAM_ID:
         e["role"] = "owner"
         # Keep in admins list for legacy
@@ -2966,7 +2977,11 @@ def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKey
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=label,callback_data='menu:section_'+key)]
         for key,label in [('game','🎲 Игра'),('business','💼 Бизнес'),('clan','🏴 Бригада'),('profile','👤 Профиль')]
-    ] + [[InlineKeyboardButton(text='📲 Мини-апп',callback_data='menu:webapp')], [InlineKeyboardButton(text='🤖 AI-автоответчик',callback_data='menu:account_ai')]])
+    ] + [
+        [InlineKeyboardButton(text='💻 KUMAR OS', callback_data='menu:kumar_os')],
+        [InlineKeyboardButton(text='📲 Мини-апп',callback_data='menu:webapp')],
+        [InlineKeyboardButton(text='🤖 AI-автоответчик',callback_data='menu:account_ai')],
+    ])
     return text, kb
 
 
@@ -4204,6 +4219,11 @@ async def menu_callback_handler(callback: types.CallbackQuery):
             await callback.answer("AI-автоответчик настраивается только в личке с Кумаром.", show_alert=True)
             return
         await ACCOUNT_AI.show_menu(callback.message, user.id, edit=True)
+        await callback.answer()
+        return
+
+    if action == "kumar_os":
+        await KUMAR_OS.show_from_menu(callback.message, user.id, edit=True)
         await callback.answer()
         return
 
