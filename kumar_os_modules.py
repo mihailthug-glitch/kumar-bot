@@ -5,6 +5,7 @@ Does not re-implement AI/voice/search — points at existing bot capabilities.
 from __future__ import annotations
 
 from typing import Any
+from kumar_os_local_account import linked
 
 from kumar_os_plans import MODULES, PLAN_LABELS, can_use_module, module_is_toggleable, get_limits
 from kumar_os_core import ensure_os_fields, get_plan, check_module
@@ -110,11 +111,11 @@ def account_summary(app: Any, user_id: int) -> dict[str, Any]:
         rec = (g.get("account_ai_accounts") or {}).get(str(user_id)) or {}
     except Exception:
         rec = {}
-    connected = bool(rec.get("session_enc"))
+    connected = linked(rec)
     enabled = bool(rec.get("enabled"))
     return {
         "connected": connected,
-        "enabled": enabled,
+        "enabled": user_id in getattr(getattr(app,"ACCOUNT_AI",None),"clients",{}),
         "has_phone": bool(rec.get("phone_enc")),
     }
 
@@ -132,5 +133,5 @@ def model_snapshot(app: Any) -> dict[str, Any]:
         "text_models": active[:8],
         "image_models": images[:6],
         "last_working": last,
-        "status": status,
+        "status": {m: ("Последний вызов успешен" if str(status[m]).startswith("OK") else "Последний вызов с ошибкой") for m in active if m in status},
     }

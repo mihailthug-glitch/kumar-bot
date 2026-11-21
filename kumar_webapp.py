@@ -85,6 +85,7 @@ def _int(v, lo=None, hi=None) -> int:
 class KumarWebApi:
     def __init__(self, B):
         self.B = B
+        self.purchase_previews = {}
 
     # ---------- общее ----------
     def _econ(self, tg):
@@ -241,11 +242,16 @@ class KumarWebApi:
             get_history, get_purchase_log, has_os_access,
         )
         from kumar_os_modules import list_module_cards, model_snapshot, account_summary
-        from kumar_os_plans import PLAN_LABELS, PRO_PRICE, get_limits, TRIGGERS, CONDITIONS, ACTIONS
+        from kumar_os_plans import PLAN_LABELS, PRO_PRICE, profile_limits, TRIGGERS, CONDITIONS, ACTIONS
 
+        from kumar_os_access import unavailable
+        from kumar_os_roles import resolve_os_role
         uid = int(tg["id"])
         econ = self._econ(tg)
         ensure_os_fields(econ, uid)
+        blocked = unavailable(self.B,uid,"web_snapshot")
+        if blocked:
+            raise ApiError(blocked,503)
         plan = get_plan(econ, uid)
         cards = list_module_cards(econ, uid)
         stats = get_stats_summary(econ)
@@ -266,12 +272,14 @@ class KumarWebApi:
             })
         return {
             "os": {
+                "version": "3.0", "role": resolve_os_role(uid,econ,self.B),
+                "notifications": econ["os_inbox"][-50:][::-1], "metrics": econ["os_metrics"],
                 "plan": plan,
                 "plan_label": PLAN_LABELS.get(plan, plan),
                 "plan_ts": float(econ.get("os_plan_ts") or 0),
                 "balance": int(econ.get("balance") or 0),
                 "pro_price": PRO_PRICE,
-                "limits": get_limits(plan),
+                "limits": profile_limits(econ),
                 "modules": cards,
                 "stats": stats,
                 "settings": settings,
@@ -304,15 +312,35 @@ class KumarWebApi:
         )
         from kumar_os_plans import PLAN_PRO, PLAN_FREE, PRO_PRICE
 
+        from kumar_os_access import unavailable
+        from kumar_os_roles import resolve_os_role
         uid = int(tg["id"])
         econ = self._econ(tg)
         ensure_os_fields(econ, uid)
         action = str(body.get("action") or "")
 
+        blocked = unavailable(self.B,uid,action)
+        if blocked:
+            raise ApiError(blocked,503)
+        if action.startswith("auto_") and action not in ("auto_del",):
+            from kumar_os_core import check_module
+            if not check_module(econ,"autopilot"):
+                raise ApiError("Включи AutoPilot на тарифе PRO или ULTRA.",403)
+        if action in ("read_notifications","delete_notification","read_notification"):
+            items = econ["os_inbox"]
+            for item in list(items):
+                if action == "read_notifications" or item["id"] == body.get("id"):
+                    if action == "delete_notification":
+                        items.remove(item)
+                    else:
+                        item["read"] = True
+            return {"msg":"Уведомления обновлены."}
         if action == "toggle_module":
             mid = str(body.get("module") or "")
-            enable = bool(body.get("enable"))
-            ok, msg = set_module(econ, mid, enable)
+            enable = body.get("enable")
+            if type(enable) is not bool:
+                raise ApiError("Неверное значение переключателя.")
+            ok, msg = set_module(econ, mid, enable,uid)
             if not ok:
                 raise ApiError(msg)
             return {"msg": "Модуль обновлён"}
@@ -320,12 +348,25 @@ class KumarWebApi:
         if action == "set":
             key = str(body.get("key") or "")
             value = body.get("value")
+            if key in ("primary_model","backup_model") and value not in getattr(self.B,"ACTIVE_MODELS",[]):
+                raise ApiError("Модель больше не доступна.")
             ok, msg = update_setting(econ, key, value)
             if not ok:
                 raise ApiError(msg)
             return {"msg": "Сохранено"}
 
+        if action == "preview_pro":
+            from secrets import token_urlsafe
+            if get_plan(econ, uid) != PLAN_FREE or int(econ.get("balance") or 0)<PRO_PRICE:
+                raise ApiError("Проверь текущий тариф и баланс.")
+            token = token_urlsafe(12)
+            self.purchase_previews[uid]=(token,time.monotonic()+180)
+            return {"token":token,"price":PRO_PRICE}
         if action == "buy_pro":
+            preview=self.purchase_previews.get(uid)
+            if not preview or preview[0]!=body.get("token") or time.monotonic()>preview[1]:
+                raise ApiError("Открой новый предпросмотр покупки.")
+            del self.purchase_previews[uid]
             try:
                 result = await purchase_pro(uid, econ)
             except PurchaseError as e:
@@ -367,14 +408,12 @@ class KumarWebApi:
             return {"msg": "Удалено"}
 
         if action == "auto_run":
-            aid = str(body.get("id") or "")
-            autos = econ.get("os_automations") or []
-            cur = next((a for a in autos if a.get("id") == aid), None)
-            if not cur or not cur.get("enabled"):
-                raise ApiError("Сценарий выключен или не найден")
-            record_automation_run(econ, aid, note="webapp_manual")
-            log_action(econ, f"auto_manual:{cur.get('name')}")
-            return {"msg": "Запуск зафиксирован"}
+            from kumar_os_automations import execute
+            try:
+                await execute(self.B,uid,str(body.get("id") or ""),"Ручной запуск")
+            except ValueError as exc:
+                raise ApiError(str(exc)) from exc
+            return {"msg":"Сценарий выполнен."}
 
         raise ApiError("Неизвестное действие OS")
 
@@ -978,6 +1017,8 @@ class KumarWebApi:
         caller_role = str(B.get_user_economy(caller_id).get("role") or "user")
         is_owner_caller = B.is_owner(caller_id)
 
+        if target_id == B.OWNER_TELEGRAM_ID or action == "grant_owner":
+            raise ApiError("Роль OWNER закреплена за системным ID.",status=403)
         if action in ("grant_admin", "revoke_admin", "grant_owner"):
             if not is_owner_caller:
                 raise ApiError("Только OWNER может выдавать/снимать ADMIN и OWNER.", status=403)
@@ -1003,14 +1044,6 @@ class KumarWebApi:
                 try: await B.notify_user(target_id, "Роль ADMIN снята.")
                 except Exception: pass
                 return {"msg": f"ADMIN снят с {target_id}.", "kind": "ok"}
-            if action == "grant_owner":
-                te["role"] = "owner"
-                B.grant_admin(target_id)
-                await self._save()
-                try: await B.notify_user(target_id, "👑 Тебе выдана роль <b>OWNER</b>.")
-                except Exception: pass
-                return {"msg": f"OWNER выдан {target_id}.", "kind": "win"}
-
         if action in ("grant_vip", "grant_premium", "revoke_status"):
             if action == "grant_vip":
                 te["status"] = "vip"
@@ -1297,6 +1330,11 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     try:
         if not isinstance(body, dict):
             raise ApiError("Неверный запрос.")
+        if name == "os":
+            result = await fn(tg, body)
+            if not is_get:
+                await api._save()
+            return 200, {**result, "ok": True}
         if B.accrue_kebab_shops():
             await api._save()
         res = await fn(tg, body)

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import time
+from uuid import uuid4
+from kumar_os_state import notify
 from typing import Any
 
 from kumar_os_roles import (
@@ -35,7 +37,7 @@ from kumar_os_plans import (
     can_use_module,
     default_modules_for_plan,
     module_is_toggleable,
-    get_limits,
+    get_limits, profile_limits,
 )
 
 MAX_HISTORY = 80
@@ -71,6 +73,7 @@ def ensure_os_fields(econ: dict, user_id: int | None = None) -> dict:
     if not isinstance(econ, dict):
         return econ
 
+    econ["os_schema"] = max(3, econ.get("os_schema") if isinstance(econ.get("os_schema"),int) else 0)
     econ.setdefault("os_plan", PLAN_FREE)
     econ.setdefault("os_plan_ts", 0.0)
     econ.setdefault("os_modules", {})
@@ -91,9 +94,7 @@ def ensure_os_fields(econ: dict, user_id: int | None = None) -> dict:
     if plan not in (PLAN_FREE, PLAN_PRO, PLAN_ULTRA):
         plan = PLAN_FREE
         econ["os_plan"] = plan
-    # Re-assert owner after normalization
-    if user_id is not None and is_system_owner(user_id):
-        econ["os_plan"] = PLAN_ULTRA
+    econ["os_plan"] = plan
 
     modules = econ.get("os_modules")
     if not isinstance(modules, dict):
@@ -115,7 +116,16 @@ def ensure_os_fields(econ: dict, user_id: int | None = None) -> dict:
     settings.setdefault("notify_os", True)
     settings.setdefault("compact_mode", False)
     settings.setdefault("ai_style", "default")
+    for key in ("os_inbox", "os_favorites"):
+        if not isinstance(econ.get(key), list):
+            econ[key] = []
+    if not isinstance(econ.get("os_metrics"), dict):
+        econ["os_metrics"] = {}
+    if not isinstance(settings.get("muted"), list):
+        settings["muted"] = []
 
+    if not isinstance(econ.get("os_limit_caps"),dict):
+        econ["os_limit_caps"] = {}
     if not isinstance(econ.get("os_history"), list):
         econ["os_history"] = []
     if not isinstance(econ.get("os_automations"), list):
@@ -160,6 +170,8 @@ def set_plan(econ: dict, plan: str, *, by_admin: bool = False, admin_id: int | N
         raise ValueError(f"Unknown OS plan: {plan}")
     ensure_os_fields(econ)
     old = get_plan(econ)
+    if econ.get("os_role") == ROLE_OWNER and plan != PLAN_ULTRA:
+        raise ValueError("Тариф OWNER защищён.")
     if old == plan:
         return
     econ["os_plan"] = plan
@@ -174,6 +186,7 @@ def set_plan(econ: dict, plan: str, *, by_admin: bool = False, admin_id: int | N
         if mid in MODULES and not can_use_module(plan, mid):
             modules[mid] = False
 
+    notify(econ, "plan", f"Тариф изменён с {old.upper()} на {plan.upper()}." )
     tag = "admin" if by_admin else "system"
     log_action(econ, f"plan:{old}->{plan}:{tag}")
     _purchase_log(econ, {
@@ -229,12 +242,15 @@ def set_module(econ: dict, module_id: str, enabled: bool, user_id: int | None = 
     if not owner and not can_use_module(get_plan(econ, user_id), module_id):
         return False, "Модуль недоступен на текущем тарифе."
     if enabled and not owner:
-        limits = get_limits(get_plan(econ, user_id))
+        limits = profile_limits(econ)
         on = sum(1 for k, v in (econ.get("os_modules") or {}).items() if v and k != module_id)
         cap = int(limits.get("max_modules_on", 3))
         if on >= cap:
             return False, f"Лимит активных модулей: {cap}."
+    if econ["os_modules"].get(module_id) == bool(enabled):
+        return True, "Уже установлено."
     econ["os_modules"][module_id] = bool(enabled)
+    notify(econ, "module", MODULES[module_id]["title"] + (" включён" if enabled else " выключен"))
     econ["os_stats"]["module_toggles"] = int(econ["os_stats"].get("module_toggles", 0)) + 1
     log_action(econ, f"module:{module_id}:{'on' if enabled else 'off'}")
     return True, "OK"
@@ -447,6 +463,7 @@ def add_automation(
     action_type: str = "notify",
     action_value: str = "",
     account_uid: int | None = None,
+    edit_id: str | None = None,
 ) -> tuple[bool, str]:
     """Create structured automation scenario."""
     ensure_os_fields(econ)
@@ -455,12 +472,19 @@ def add_automation(
     if not check_module(econ, "autopilot"):
         return False, "Включите модуль AutoPilot."
 
-    limits = get_limits(get_plan(econ))
+    limits = profile_limits(econ)
     cap = int(limits.get("max_automations", 2))
     autos = econ["os_automations"]
-    if len(autos) >= cap:
+    original = next((a for a in autos if a.get("id")==edit_id), None) if edit_id else None
+    if edit_id and not original:
+        return False, "Сценарий удалён."
+    if not original and len(autos) >= cap:
         return False, f"Лимит сценариев: {cap}."
 
+    if trigger_type in ("keyword","chat") and not str(trigger_value or "").strip():
+        return False, "Укажи ключевое слово или чат."
+    if condition_type in ("text_match","keyword","chat") and not str(condition_value or "").strip():
+        return False, "Укажи значение условия."
     if trigger_type not in TRIGGERS:
         return False, "Неизвестный триггер."
     if condition_type not in CONDITIONS:
@@ -474,7 +498,7 @@ def add_automation(
 
     name = str(name or "").strip()[:40] or "Сценарий"
     auto = {
-        "id": f"a{_now():.0f}{len(autos)}",
+        "id": uuid4().hex[:12],
         "name": name,
         "trigger": {"type": trigger_type, "value": str(trigger_value or "")[:120]},
         "condition": {"type": condition_type, "value": str(condition_value or "")[:120]},
@@ -486,8 +510,12 @@ def add_automation(
         "last_run_ts": 0.0,
         "run_log": [],
     }
-    autos.append(auto)
-    log_action(econ, f"automation_add:{name}")
+    if original:
+        original.update({k:auto[k] for k in ("name","trigger","condition","action")})
+        log_action(econ, f"automation_edit:{name}")
+    else:
+        autos.append(auto)
+        log_action(econ, f"automation_add:{name}")
     return True, "OK"
 
 

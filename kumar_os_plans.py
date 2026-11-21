@@ -33,7 +33,7 @@ PLAN_EMOJI = {
 LIMITS: dict[str, dict[str, Any]] = {
     PLAN_FREE: {
         "max_modules_on": 4,
-        "max_automations": 2,
+        "max_automations": 0,
         "model_select": False,
         "backup_model": False,
         "auto_failover": False,
@@ -48,7 +48,7 @@ LIMITS: dict[str, dict[str, Any]] = {
         "backup_model": True,
         "auto_failover": True,
         "memory_depth": "full",
-        "automation_ai_condition": True,
+        "automation_ai_condition": False,
         "account_binding": True,
     },
     PLAN_ULTRA: {
@@ -58,7 +58,7 @@ LIMITS: dict[str, dict[str, Any]] = {
         "backup_model": True,
         "auto_failover": True,
         "memory_depth": "full",
-        "automation_ai_condition": True,
+        "automation_ai_condition": False,
         "account_binding": True,
     },
 }
@@ -192,9 +192,8 @@ MODULES: dict[str, dict[str, Any]] = {
 TRIGGERS = {
     "new_message": "Новое сообщение",
     "keyword": "Сообщение с ключевым словом",
-    "schedule": "По времени",
-    "system_event": "Системное событие",
     "manual": "Вручную",
+    "chat": "Сообщение в выбранном чате",
 }
 
 CONDITIONS = {
@@ -202,13 +201,11 @@ CONDITIONS = {
     "text_match": "Совпадение текста",
     "keyword": "Ключевое слово",
     "chat": "Выбранный чат",
-    "ai_check": "Проверка через ИИ",
 }
 
 ACTIONS = {
     "notify": "Уведомить владельца",
     "draft_reply": "Подготовить ответ",
-    "run_command": "Команда (отключена ради безопасности)",
     "ai_process": "ИИ-обработка",
     "log_event": "Записать в журнал",
 }
@@ -247,3 +244,31 @@ def default_modules_for_plan(plan: str) -> dict[str, bool]:
 def module_is_toggleable(module_id: str) -> bool:
     meta = MODULES.get(module_id) or {}
     return meta.get("status") in ("ready", "partial")
+
+
+def profile_limits(econ):
+    """Per-user caps may only lower the numerical allowance of the current tier."""
+    limits = get_limits(econ.get("os_plan"))
+    overrides = econ.get("os_limit_caps")
+    if isinstance(overrides, dict):
+        for k in ("max_modules_on", "max_automations"):
+            value = overrides.get(k)
+            if type(value) is int and value >= 0:
+                limits[k] = min(limits[k], value)
+    return limits
+
+ACTIONS["reminder"] = "Напомнить через 10 минут"
+
+
+# Built-in tools share the access switch of their actual implementation.
+# They do not consume a second module slot for the same backend.
+TOOLS = {
+    "assistant": ("AI Assistant", "Ответы в личном чате с ботом. Напиши сообщение Кумару.", "ai", None, PLAN_FREE),
+    "model_manager": ("AI Model Manager", "Выбор основной и резервной текстовой модели.", "ai", None, PLAN_PRO),
+    "image_tools": ("Image Tools", "Команда /pic создаёт изображение по описанию.", "card:media_studio", "media_studio", PLAN_FREE),
+    "smart_triggers": ("Smart Triggers", "Запуск по сообщению, ключевому слову или выбранному чату.", "autos", "autopilot", PLAN_PRO),
+    "smart_notifications": ("Smart Notifications", "Уведомления о работе OS с настройкой категорий.", "categories", None, PLAN_FREE),
+    "dashboard": ("Personal Dashboard", "Сводка профиля с закреплёнными разделами.", "main", None, PLAN_FREE),
+    "activity_history": ("Activity History", "Последние операции с тарифом, модулями и настройками.", "history", None, PLAN_FREE),
+    "backup_center": ("Backup Center", "Проверенная копия персональных настроек и переключателей.", "backup", None, PLAN_FREE),
+}

@@ -18,7 +18,11 @@ async def collect_account_analytics(account_manager: Any, user_id: int, days: in
         days = 7
     me = await client.get_me()
     own_id = int(getattr(me, "id", 0) or 0)
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+    now = datetime.now(timezone.utc)
+    since = now.replace(hour=0,minute=0,second=0,microsecond=0) - timedelta(days=days-1)
+    prior = since - timedelta(days=days)
+    daily = {}
+    previous = 0
     total = incoming = outgoing = media = 0
     per_chat: list[dict[str, Any]] = []
     # Hard limits: at most 20 dialogs x 300 recent messages. No message bodies.
@@ -33,9 +37,16 @@ async def collect_account_analytics(account_manager: Any, user_id: int, days: in
             if dt is not None:
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=timezone.utc)
-                if dt < since:
+                if dt < prior:
                     # Telethon yields newest first; remaining messages are older.
                     break
+                if dt < since:
+                    previous += 1
+                    continue
+                day = dt.astimezone(timezone.utc).date().isoformat()
+                daily[day] = daily.get(day,0) + 1
+            else:
+                continue
             count += 1
             if bool(getattr(msg, "out", False)) or int(getattr(msg, "sender_id", 0) or 0) == own_id:
                 out += 1
@@ -50,7 +61,7 @@ async def collect_account_analytics(account_manager: Any, user_id: int, days: in
             per_chat.append({"title": str(title)[:50], "total": count, "incoming": inc, "outgoing": out, "media": med})
             total += count; incoming += inc; outgoing += out; media += med
     per_chat.sort(key=lambda x: x["total"], reverse=True)
-    return {"days": days, "total": total, "incoming": incoming, "outgoing": outgoing,
+    return {"daily": daily, "previous": previous, "days": days, "total": total, "incoming": incoming, "outgoing": outgoing,
             "media": media, "chats_scanned": len(dialogs), "active_chats": len(per_chat),
             "top_chats": per_chat[:7], "sample_limit": "до 20 чатов × 300 последних сообщений",
             "generated_at": time.time()}

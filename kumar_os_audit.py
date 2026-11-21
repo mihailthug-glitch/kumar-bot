@@ -67,6 +67,7 @@ def list_audit(
     actor_id: int | None = None,
     target_id: int | None = None,
     action_prefix: str = "",
+    on_date: str = "",
 ) -> list[dict]:
     log = list(_bucket(app))
     if actor_id is not None:
@@ -75,6 +76,9 @@ def list_audit(
         log = [e for e in log if e.get("target_id") == int(target_id)]
     if action_prefix:
         log = [e for e in log if str(e.get("action", "")).startswith(action_prefix)]
+    if on_date:
+        from datetime import datetime, timezone
+        log=[e for e in log if datetime.fromtimestamp(e["ts"],timezone.utc).date().isoformat()==on_date]
     log.reverse()  # newest first
     return log[offset : offset + limit]
 

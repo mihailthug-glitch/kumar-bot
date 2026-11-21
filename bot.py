@@ -335,7 +335,9 @@ def get_global_data() -> dict:
     return g
 
 
-OWNER_TELEGRAM_ID = 8647510533
+from kumar_os_roles import OWNER_TELEGRAM_ID
+from kumar_os_core import ensure_os_fields
+from kumar_os_state import model_order, observe, STYLES
 STATUS_RANK = {"none": 0, "vip": 1, "premium": 2}
 ROLE_RANK = {"user": 0, "admin": 1, "owner": 2}
 
@@ -350,10 +352,7 @@ def is_admin(user_id: int) -> bool:
 
 
 def is_owner(user_id: int) -> bool:
-    if int(user_id) == OWNER_TELEGRAM_ID:
-        return True
-    e = get_user_economy(user_id)
-    return str(e.get("role") or "user") == "owner"
+    return int(user_id) == OWNER_TELEGRAM_ID
 
 
 def grant_admin(user_id: int):
@@ -504,11 +503,13 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
         _ECONOMY_READY.clear()
         _ECONOMY_READY_ROOT_ID = root_id
 
-    uid = str(user_id)
+    uid = str(int(user_id))
     economy_map = g["economy"]
+    if int(uid) in economy_map and uid not in economy_map:
+        economy_map[uid] = economy_map.pop(int(uid))
     if uid not in economy_map or not isinstance(economy_map[uid], dict):
         economy_map[uid] = {
-            "name": user_name or "", "nickname": "", "balance": 5500, "authority": 10,
+            "created_ts": time.time(), "name": user_name or "", "nickname": "", "balance": 5500, "authority": 10,
             "kebabs": 0, "last_free_ts": 0.0, "last_active_ts": 0.0, "last_nudge_ts": 0.0,
             "items": [], "kebab_shop": None, "clan_id": None, "quest": None,
             "quest_progress": 0, "last_quest_ts": 0.0, "pet": None, "duels_won": 0,
@@ -542,17 +543,8 @@ def get_user_economy(user_id: int, user_name: str | None = None) -> dict:
     e.setdefault("temp_debuff", "")
     e.setdefault("god_mode", False)
     e.setdefault("wanted", 0)
-    # KUMAR OS fields (safe migration)
-    e.setdefault("os_plan", "free")
-    e.setdefault("os_plan_ts", 0.0)
-    e.setdefault("os_modules", {})
-    e.setdefault("os_settings", {})
-    e.setdefault("os_history", [])
-    e.setdefault("os_automations", [])
-    e.setdefault("os_stats", {})
-    e.setdefault("os_purchase_log", [])
+    ensure_os_fields(e, user_id)
     if int(user_id) == OWNER_TELEGRAM_ID:
-        e["role"] = "owner"
         # Keep in admins list for legacy
         if OWNER_TELEGRAM_ID not in g.get("admins", []):
             g.setdefault("admins", []).append(OWNER_TELEGRAM_ID)
@@ -576,11 +568,15 @@ def kumar_os_module_enabled(user_id: int, module_id: str) -> bool:
     """Use KUMAR OS module switches without making OS a hard startup dependency."""
     try:
         from kumar_os_core import check_module, ensure_os_fields
+        from kumar_os_admin import get_feature_flags
+        flags = get_feature_flags(sys.modules[__name__])
+        if not flags["modules_enabled"] or not flags["os_enabled"] or flags["maintenance"]:
+            return False
         econ = get_user_economy(user_id)
         ensure_os_fields(econ, user_id)
         return bool(check_module(econ, module_id))
     except Exception:
-        return True
+        return False
 
 
 def get_player_name(user: types.User) -> str:
@@ -1591,8 +1587,14 @@ async def load_memory_from_storage():
         except Exception as e:
             print(f"[Ошибка чтения файла памяти]: {e}")
 
-    for e in get_global_data()['economy'].values():
-        if isinstance(e,dict):prepare(e)
+    g = get_global_data()
+    if g.get("os_schema_version", 0) < 3:
+        from kumar_os_migration import migrate
+        await asyncio.to_thread(migrate, g, MEMORY_FILE)
+    for uid, e in g["economy"].items():
+        if isinstance(e,dict) and str(uid).isdigit():
+            prepare(e)
+            ensure_os_fields(e, int(uid))
     accrue_kebab_shops()
 
     for cid, mem in LONG_TERM_MEMORY.items():
@@ -1663,6 +1665,11 @@ async def save_memory_to_storage(force: bool = False, reason: str | None = None)
                 print(f"[Ошибка сохранения памяти в Upstash]: {exc}")
         if saved_anywhere:
             _LAST_SAVED_HASH = digest
+            globals()["LAST_SAVE_TS"] = time.time()
+        else:
+            globals()["LAST_SAVE_ERROR_TS"] = time.time()
+            if reason.startswith("os_"):
+                raise RuntimeError("Хранилище недоступно")
 
 
 def search_archive_memories(chat_id: int, query_text: str) -> str:
@@ -1714,7 +1721,9 @@ def format_memory_for_prompt(chat_id: int, current_user_id: int | None = None) -
     if curr_uid_str and curr_uid_str in mem["users"] and isinstance(mem["users"][curr_uid_str], dict):
         u = mem["users"][curr_uid_str]
         uname = u.get("name", "Собеседник")
-        facts = ", ".join(u.get("facts", [])) or "пока только узнаём друг друга"
+        from kumar_os_plans import profile_limits
+        depth = profile_limits(get_user_economy(int(current_user_id)))["memory_depth"]
+        facts = ", ".join(u.get("facts", [])[-(4 if depth=="basic" else 24):]) or "пока только узнаём друг друга"
         rel = u.get("relation", "свой тип")
         style_prof = str(u.get("style_profile", "")).strip() or "живое пацанское общение, присматриваемся к вайбу"
         jokes = u.get("inside_jokes", [])
@@ -2202,6 +2211,7 @@ async def generate_kumar_reply(
     prompt: str,
     fallback_text: str | None = None,
     system_override: str | None = None,
+    user_id: int | None = None,
 ) -> str:
     global LAST_WORKING_MODEL
     if not ACTIVE_MODELS:
@@ -2215,9 +2225,18 @@ async def generate_kumar_reply(
     # старые инструкции в профиле/вайбах и одинаково действовать для всех провайдеров.
     if not system_override:
         sys_prompt += "\n\nОБЯЗАТЕЛЬНЫЙ ФОРМАТ КАЖДОГО ОТВЕТА: обычно 1–2 коротких предложения, максимум 35–45 слов. На простой вопрос — одна короткая фраза. Не добавляй вступление, повтор вопроса, несколько вариантов, длинные рассуждения или вывод. Раскрывай тему подробно ТОЛЬКО по прямой просьбе пользователя (например: «подробно», «объясни», «распиши», «составь инструкцию»). Даже если текущий вайб просит сочную телегу или философию — сохраняй краткость.\n"
+    profile = get_user_economy(user_id) if user_id else None
+    if profile is not None:
+        ordered_models = model_order(profile, ordered_models, LAST_WORKING_MODEL)
+        sys_prompt += "\n" + STYLES.get(profile["os_settings"].get("ai_style"), "")
     gemini_safety_blocked = False
 
-    for model_name in ordered_models:
+    for model_index, model_name in enumerate(ordered_models):
+        if profile is not None and model_index:
+            from kumar_os_core import log_action
+            from kumar_os_state import notify
+            log_action(profile,"Переключение ИИ на "+model_name)
+            notify(profile,"error","Основная модель не ответила. Запрос передан резервной модели.")
         for use_no_thinking in (True, False):
             metric_key = None
             metric_started = None
@@ -2238,6 +2257,8 @@ async def generate_kumar_reply(
                 )
                 answer_text = (response.text or "").strip()
                 if answer_text and not answer_text.startswith("Ideas:"):
+                    if profile is not None:
+                        observe(profile, "ai_chat")
                     LAST_WORKING_MODEL = model_name
                     MODEL_STATUS[model_name] = "OK ✅"
                     _ai_metric_finish(metric_key, metric_started, True, "OK")
@@ -2262,13 +2283,19 @@ async def generate_kumar_reply(
                 else:
                     MODEL_STATUS[model_name] = err_str[:120]
 
-    if not gemini_safety_blocked:
+    if not gemini_safety_blocked and (profile is None or profile["os_plan"] == "free" or profile["os_settings"].get("auto_failover", True)):
         answer_text = await openai_chat_fallback(prompt, sys_prompt)
         if answer_text:
+            if profile is not None:
+                observe(profile, "ai_chat")
             return answer_text
         answer_text = await groq_chat_fallback(prompt, sys_prompt)
         if answer_text:
+            if profile is not None:
+                observe(profile, "ai_chat")
             return answer_text
+    if profile is not None:
+        observe(profile, "ai_chat", False)
     if fallback_text:
         return fallback_text
     if gemini_safety_blocked:
@@ -2414,7 +2441,11 @@ async def generate_kumar_image(prompt: str) -> tuple[bytes | None, str | None, s
     )
 
 
-async def send_generated_pic_reply(target_msg: types.Message, raw_prompt: str):
+async def send_generated_pic_reply(target_msg: types.Message, raw_prompt: str, actor_id=None):
+    uid = actor_id or target_msg.from_user.id
+    if not kumar_os_module_enabled(uid,"media_studio"):
+        await target_msg.answer("Media Studio выключен.")
+        return
     clean_prompt = raw_prompt.strip()[:600]
     req_id = uuid.uuid4().hex[:8]
     PIC_CACHE[req_id] = clean_prompt
@@ -2430,6 +2461,7 @@ async def send_generated_pic_reply(target_msg: types.Message, raw_prompt: str):
 
     await bot.send_chat_action(chat_id=target_msg.chat.id, action="upload_photo")
     img_bytes, filename, err_text = await generate_kumar_image(clean_prompt)
+    observe(get_user_economy(uid),"media_studio",bool(img_bytes))
 
     if status_msg:
         try:
@@ -6201,6 +6233,9 @@ async def gen_callback_handler(callback: types.CallbackQuery):
         await callback.answer("Отменено")
         return
 
+    if action == "retry" and not kumar_os_module_enabled(user.id,"media_studio"):
+        await callback.answer("Media Studio отключён.",show_alert=True)
+        return
     if action == "retry" and len(parts) >= 3:
         req_id = parts[2]
         situation = GEN_CACHE.get(req_id)
@@ -6256,6 +6291,9 @@ async def pic_callback_handler(callback: types.CallbackQuery):
         await callback.answer("Отменено")
         return
 
+    if action == "retry" and not kumar_os_module_enabled(user.id,"media_studio"):
+        await callback.answer("Media Studio отключён.",show_alert=True)
+        return
     if action == "retry" and len(parts) >= 3:
         req_id = parts[2]
         prompt_text = PIC_CACHE.get(req_id)
@@ -6264,7 +6302,7 @@ async def pic_callback_handler(callback: types.CallbackQuery):
             return
 
         await callback.answer("Рисую новый вариант...")
-        await send_generated_pic_reply(callback.message, prompt_text)
+        await send_generated_pic_reply(callback.message, prompt_text, user.id)
         return
 
 
@@ -6605,16 +6643,12 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         return
 
     if action == "broadcast":
-        USER_INPUT_STATE[user.id] = {"action": "adm_broadcast", "chat_id": callback.message.chat.id}
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="adm:main")]])
-        await callback.message.edit_text(
-            "📢 <b>Оповещение всем участникам бота</b>\n\n"
-            "Напиши следующим сообщением текст, который уйдёт <b>всем</b> в личку "
-            "(у кого бот может писать).\n\n"
-            "<i>Можно с эмодзи и переносами строк. HTML не обязателен — уйдёт как есть.</i>",
-            reply_markup=kb,
-            parse_mode="HTML",
-        )
+        from kumar_os_roles import has_permission
+        if callback.message.chat.type != "private" or not has_permission(user.id,get_user_economy(user.id),"notifications_send",sys.modules[__name__]):
+            await callback.answer("Рассылка доступна с правом notifications_send в личном чате.",show_alert=True)
+            return
+        text,kb=KUMAR_OS.render_admin_notify(user)
+        await callback.message.edit_text(text,reply_markup=kb,parse_mode="HTML")
         await callback.answer()
         return
 
@@ -6658,6 +6692,9 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         return
 
     if action == "bkp_do" and len(parts) >= 3:
+        if not is_owner(user.id):
+            await callback.answer("Только OWNER может восстановить всю базу.",show_alert=True)
+            return
         b_id = parts[2]
         await create_memory_backup(reason="Страховка перед откатом")
         ok, info = await restore_memory_backup(b_id)
@@ -7265,9 +7302,6 @@ async def cmd_wipe_memory_blocked(message: types.Message):
 
 @dp.message(Command("debug"))
 async def cmd_debug(message: types.Message):
-    key_preview = f"{GEMINI_API_KEY[:6]}...{GEMINI_API_KEY[-4:]}" if len(GEMINI_API_KEY) > 10 else "ПУСТОЙ"
-    openai_key_preview = f"{OPENAI_API_KEY[:6]}...{OPENAI_API_KEY[-4:]}" if len(OPENAI_API_KEY) > 10 else "ПУСТОЙ"
-    groq_key_preview = f"{GROQ_API_KEY[:6]}...{GROQ_API_KEY[-4:]}" if len(GROQ_API_KEY) > 10 else "ПУСТОЙ"
     upstash_status = "Подключён ✅" if (UPSTASH_URL and UPSTASH_TOKEN) else "Локальный файл"
 
     provider_lines = [
@@ -7278,7 +7312,6 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"🟢 <b>OpenAI</b> — ключ: {'есть ✅' if OPENAI_API_KEY else 'нет ❌'}; модель <code>{html.escape(OPENAI_TEXT_MODEL)}</code>")
     provider_lines.append(f"  • {_ai_metrics_block('OpenAI', OPENAI_TEXT_MODEL)}")
     provider_lines.append(f"  • Генерация изображений: <code>{html.escape(OPENAI_IMAGE_MODEL)}</code> (резерв 1; Gemini → OpenAI → Pollinations)")
-    pollinations_key_preview = f"{POLLINATIONS_API_KEY[:6]}...{POLLINATIONS_API_KEY[-4:]}" if len(POLLINATIONS_API_KEY) > 10 else "ПУСТОЙ"
     provider_lines.append(f"🟡 <b>Pollinations</b> — ключ: {'есть ✅' if POLLINATIONS_API_KEY else 'нет ❌'}; модель <code>{html.escape(POLLINATIONS_IMAGE_MODEL)}</code>")
     provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
     provider_lines.append(f"🟠 <b>Groq</b> — ключ: {'есть ✅' if GROQ_API_KEY else 'нет ❌'}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
@@ -7288,17 +7321,13 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"  • Озвучка: {html.escape(str(MODEL_STATUS.get('edge_tts', 'ещё не вызывался')))}")
     provider_lines.append(f"  • {_ai_metrics_block('Groq', GROQ_TEXT_MODEL)}")
 
-    status_lines = [f"• <code>{html.escape(str(m))}</code>: {html.escape(str(st))}" for m, st in MODEL_STATUS.items()]
+    status_lines = [f"• <code>{html.escape(str(m))}</code>: {'успех' if str(st).startswith('OK') else 'ошибка или нет данных'}" for m, st in MODEL_STATUS.items()]
     statuses_text = "\n".join(status_lines) if status_lines else "Ещё не было запросов"
     providers_text = "\n".join(provider_lines)
 
     await message.answer(
         f"🔧 <b>Диагностика Кумара:</b>\n\n"
         f"🔑 <b>Ключи:</b>\n"
-        f"• Gemini: <code>{key_preview}</code>\n"
-        f"• OpenAI: <code>{openai_key_preview}</code>\n"
-        f"• Groq: <code>{groq_key_preview}</code>\n"
-        f"• Pollinations: <code>{pollinations_key_preview}</code>\n"
         f"• Upstash память: {upstash_status}\n"
         f"• Рабочая Gemini-модель: <code>{html.escape(LAST_WORKING_MODEL or 'поиск...')}</code>\n\n"
         f"📊 <b>Квоты и нагрузка:</b>\n{providers_text}\n\n"
@@ -8586,8 +8615,6 @@ async def voice_message_handler(message: types.Message):
 
 @dp.message(F.text, ~F.text.startswith("/"))
 async def chat_handler(message: types.Message):
-    if await ACCOUNT_AI.handle_setup_message(message):
-        return
     await _process_kumar_chat(message, (message.text or "").strip(), voice_reply=False)
 
 
@@ -8617,7 +8644,8 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
     force_learn = any(w in text_lower for w in ("запомни", "не забудь", "запиши", "учись"))
 
     unsaved_msg_counter[message.chat.id] += 1
-    if force_learn or unsaved_msg_counter[message.chat.id] >= 3:
+    learn_allowed = message.chat.type != "private" or (kumar_os_module_enabled(sender_id,"ai_memory") and get_user_economy(sender_id)["os_settings"].get("memory_enabled",True))
+    if learn_allowed and (force_learn or unsaved_msg_counter[message.chat.id] >= 3):
         unsaved_msg_counter[message.chat.id] = 0
         asyncio.create_task(background_learn_and_memorize(message.chat.id))
 
@@ -8638,11 +8666,12 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
             return
 
     vibe = random.choice(CURRENT_VIBES)
-    memory_context = format_memory_for_prompt(message.chat.id, current_user_id=sender_id)
+    personalize = kumar_os_module_enabled(sender_id, "ai_memory") and get_user_economy(sender_id)["os_settings"].get("memory_enabled", True)
+    memory_context = format_memory_for_prompt(message.chat.id, current_user_id=sender_id) if personalize else ""
     sender_stats = format_sender_personal_stats(sender_id, sender_name)
 
     search_context = " ".join(list(history)[-2:])
-    archive_hits = search_archive_memories(message.chat.id, search_context)
+    archive_hits = search_archive_memories(message.chat.id, search_context) if personalize else ""
     archive_block = f"\n\n{archive_hits}" if archive_hits else ""
 
     last_replies = list(recent_bot_replies[message.chat.id])
@@ -8687,7 +8716,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
 
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
-    reply_text = await generate_kumar_reply(prompt, fallback_text=fallback_reply)
+    reply_text = await generate_kumar_reply(prompt, fallback_text=fallback_reply, user_id=sender_id)
     history.append(f"Кумар Напасович: {reply_text}")
     recent_bot_replies[message.chat.id].append(reply_text)
 
@@ -8696,6 +8725,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
 
     if voice_reply:
         audio_bytes = await edge_text_to_speech(reply_text)
+        observe(get_user_economy(sender_id),"voice_studio",bool(audio_bytes))
         if audio_bytes:
             await message.answer_voice(BufferedInputFile(audio_bytes, filename="kumar_voice.mp3"))
         else:

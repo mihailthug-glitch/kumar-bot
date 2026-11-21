@@ -22,10 +22,10 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from kumar_account_tools import web_search, send_track, recall, ask_llm
 
-OWNER_ID = 8647510533
-FLOOD_MAX = 50
+from kumar_os_roles import OWNER_TELEGRAM_ID as OWNER_ID
+from kumar_os_local_account import linked, configured, local_client
 KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
-                  "вспомнить", "флуд", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
+                  "вспомнить", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
                   "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить"}
 
 
@@ -33,7 +33,7 @@ class AccountAIManager:
     def __init__(self, dp, app):
         self.dp = dp
         self.app = app
-        self.pending: dict[int, dict[str, Any]] = {}
+        self.delete_tokens = {}
         self.started_at: dict[int, float] = {}
         self.cmd_count: dict[int, int] = defaultdict(int)
         self.clients: dict[int, Any] = {}
@@ -69,11 +69,11 @@ class AccountAIManager:
         return ("+" + "•" * max(0, len(digits) - 4) + digits[-4:]) if digits else "не указан"
 
     @staticmethod
-    def _kb(connected: bool, running: bool) -> InlineKeyboardMarkup:
+    def _kb(connected: bool, running: bool, local_available: bool = False) -> InlineKeyboardMarkup:
         rows = []
-        if not connected:
-            rows.append([InlineKeyboardButton(text="🔗 Подключить аккаунт", callback_data="aai:connect")])
-        else:
+        if local_available and not connected:
+            rows.append([InlineKeyboardButton(text="Проверить локальное подключение", callback_data="aai:connect")])
+        if connected:
             rows.append([InlineKeyboardButton(text="⏹ Остановить" if running else "▶️ Запустить", callback_data="aai:stop" if running else "aai:start")])
             rows.append([InlineKeyboardButton(text="🔄 Переподключить", callback_data="aai:reconnect")])
             rows.append([InlineKeyboardButton(text="🗑 Удалить подключение", callback_data="aai:delete")])
@@ -82,7 +82,7 @@ class AccountAIManager:
 
     async def show_menu(self, message, user_id: int, edit: bool = False):
         rec = self._records().get(str(user_id))
-        connected = bool(rec and rec.get("session_enc"))
+        connected = linked(rec)
         running = user_id in self.clients and bool(rec and rec.get("enabled"))
         if connected:
             status = "🟢 Работает" if running else "🟡 Подключён, но остановлен"
@@ -96,14 +96,12 @@ class AccountAIManager:
         else:
             body = (
                 "🤖 <b>Личный Кумар</b>\n\n"
-                "Подключи свой Telegram-аккаунт, чтобы использовать личные команды Кумара прямо из своего аккаунта. Автоответы собеседникам отключены.\n\n"
-                "Понадобятся API ID и API Hash с <a href=\"https://my.telegram.org\">my.telegram.org</a>, номер телефона и код входа.\n\n"
-                "🔐 Данные авторизации хранятся в зашифрованном виде. Не пересылай коды никому, кроме этого бота, и убедись, что общаешься с настоящим Кумаром."
+                "Подключения пока нет. На собственном сервере можно привязать свою локальную сессию. Ранее подключённые аккаунты доступны как обычно. Коды входа и пароли в чат не отправляй."
             )
         if edit:
-            await message.edit_text(body, reply_markup=self._kb(connected, running), parse_mode="HTML", disable_web_page_preview=True)
+            await message.edit_text(body, reply_markup=self._kb(connected, running, configured(user_id)), parse_mode="HTML", disable_web_page_preview=True)
         else:
-            await message.answer(body, reply_markup=self._kb(connected, running), parse_mode="HTML", disable_web_page_preview=True)
+            await message.answer(body, reply_markup=self._kb(connected, running, configured(user_id)), parse_mode="HTML", disable_web_page_preview=True)
 
     async def cmd_accountai(self, message: types.Message):
         if not message.from_user or message.chat.type != "private":
@@ -123,13 +121,8 @@ class AccountAIManager:
             return
         lines = [f"🔐 <b>Подключённые Telegram-аккаунты: {len(records)}</b>"]
         for uid, rec in list(records.items())[:35]:
-            try:
-                phone = self._open(rec.get("phone_enc", "")) if rec.get("phone_enc") else ""
-            except Exception:
-                phone = ""
-            status = "🟢 работает" if rec.get("enabled") and int(uid) in self.clients else "⚪ остановлен"
-            api_id = str(rec.get("api_id_mask", "скрыт"))
-            lines.append(f"\n• ID: <code>{html.escape(str(uid))}</code>\n  Телефон: <code>{html.escape(self._mask_phone(phone))}</code>\n  API ID: <code>{html.escape(api_id)}</code> · {status}")
+            status = "запущен" if int(uid) in self.clients else "остановлен"
+            lines.append(f"\n• {html.escape(str(uid))} · {status}")
         if len(records) > 35:
             lines.append(f"\n…и ещё {len(records) - 35}")
         lines.append("\n\nAPI Hash, коды входа и сессии намеренно не показываются.")
@@ -146,33 +139,26 @@ class AccountAIManager:
         uid = user.id
         try:
             if action == "connect":
-                if str(uid) in self._records():
-                    await callback.answer("Сначала удали старое подключение.", show_alert=True)
+                if not configured(uid):
+                    await callback.answer("Подключение доступно на собственном сервере с локальной сессией.", show_alert=True)
                     return
-                try:
-                    self._fernet()
-                except Exception as exc:
-                    await callback.answer(str(exc), show_alert=True)
+                if linked(self._records().get(str(uid))):
+                    await callback.answer("Аккаунт уже подключён.")
                     return
-                self.pending[uid] = {"stage": "api"}
-                await callback.message.answer(
-                    "🔗 <b>Шаг 1/3 — получаем API ID и API Hash с Android</b>\n\n"
-                    "1. Открой Chrome на телефоне и перейди на <a href=\"https://my.telegram.org\">my.telegram.org</a>.\n"
-                    "2. Нажми <b>Log in</b> и введи номер телефона Telegram в международном формате.\n"
-                    "3. Код придёт в Telegram (обычно в служебный чат Telegram). Введи его на сайте.\n"
-                    "4. После входа открой <b>API development tools</b>. Если страница неудобная — в Chrome нажми ⋮ и включи <b>Версия для ПК</b>.\n"
-                    "5. Если попросят создать приложение, заполни App title и Short name (например Kumar и kumarapp), выбери любую подходящую платформу и сохрани.\n"
-                    "6. На странице появятся <b>App api_id</b> и <b>App api_hash</b>. Скопируй оба значения.\n\n"
-                    "Пришли их сюда одним сообщением через пробел: ", parse_mode="HTML", disable_web_page_preview=True)
-                await callback.message.answer("<code>123456 0123456789abcdef0123456789abcdef</code>\n\nСообщение с API-данными бот постарается сразу удалить. Не отправляй эти данные никому другому.", parse_mode="HTML")
-                await callback.answer()
+                self._records()[str(uid)] = {"local_session":True,"enabled":False}
+                ok, detail = await self._start_account(uid)
+                if not ok:
+                    self._records().pop(str(uid),None)
+                    await self.app.save_memory_to_storage(reason="os_connect_failed")
+                await callback.answer(detail,show_alert=True)
+                await self.show_menu(callback.message,uid,edit=True)
                 return
             if action == "reconnect":
-                await self._delete_account(uid)
-                self.pending[uid] = {"stage": "api"}
-                await callback.message.answer("🔗 Пришли API ID и API Hash одним сообщением через пробел. Сообщение будет удалено после обработки.")
-                await callback.answer()
-                return
+                if not self.app.kumar_os_module_enabled(uid,"account_manager"):
+                    await callback.answer("Для переподключения включи Account Manager на PRO.",show_alert=True)
+                    return
+                await self._stop_account(uid)
+                action = "start"
             if action == "start":
                 ok, detail = await self._start_account(uid)
                 await callback.answer(detail, show_alert=not ok)
@@ -184,138 +170,31 @@ class AccountAIManager:
                 await callback.answer("Личный режим остановлен.")
                 return
             if action == "delete":
+                from secrets import token_hex
+                token = token_hex(8)
+                self.delete_tokens[uid] = (token, time.monotonic() + 180)
+                kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Удалить подключение", callback_data="aai:confirm:" + token),
+                    InlineKeyboardButton(text="Отмена", callback_data="aai:cancel")]])
+                await callback.message.edit_text("Остановить клиент и удалить сохранённое подключение?", reply_markup=kb)
+                await callback.answer()
+                return
+            if action == "cancel":
+                self.delete_tokens.pop(uid, None)
+                await self.show_menu(callback.message, uid, edit=True)
+                await callback.answer()
+                return
+            if action.startswith("confirm:"):
+                token, expires = self.delete_tokens.pop(uid, ("", 0))
+                if token != action[8:] or time.monotonic() > expires:
+                    await callback.answer("Подтверждение устарело.")
+                    return
                 await self._delete_account(uid)
-                self.pending.pop(uid, None)
                 await self.show_menu(callback.message, uid, edit=True)
                 await callback.answer("Подключение и сохранённая сессия удалены.")
                 return
         except Exception as exc:
             print(f"[Account AI callback] {type(exc).__name__}")
             await callback.answer("Не удалось выполнить действие. Проверь логи Render.", show_alert=True)
-
-    async def handle_setup_message(self, message: types.Message) -> bool:
-        user = message.from_user
-        if not user or message.chat.type != "private" or user.id not in self.pending:
-            return False
-        state = self.pending[user.id]
-        text = (message.text or "").strip()
-        if not text or text.startswith("/"):
-            return False
-        stage = state.get("stage")
-        # Secret-bearing user messages are deleted immediately on a best-effort basis.
-        try:
-            await message.delete()
-        except Exception:
-            pass
-        if stage == "api":
-            parts = text.replace(";", " ").split()
-            if len(parts) != 2 or not parts[0].isdigit() or not re.fullmatch(r"[a-fA-F0-9]{32}", parts[1]):
-                await message.answer("Формат не подошёл. Пришли два значения: API ID и API Hash через пробел.")
-                return True
-            state["api_id"] = int(parts[0])
-            state["api_hash"] = parts[1]
-            state["stage"] = "phone"
-            await message.answer("📱 <b>Шаг 2/3</b>\nПришли номер телефона аккаунта в международном формате, например <code>+48123456789</code>. Сообщение будет удалено.", parse_mode="HTML")
-            return True
-        if stage == "phone":
-            phone = re.sub(r"[\s()-]", "", text)
-            if not re.fullmatch(r"\+\d{8,15}", phone):
-                await message.answer("Нужен номер в международном формате, например +48123456789.")
-                return True
-            state["phone"] = phone
-            client = None
-            try:
-                from telethon import TelegramClient
-                from telethon.sessions import StringSession
-                client = TelegramClient(StringSession(), state["api_id"], state["api_hash"])
-                await client.connect()
-                sent = await client.send_code_request(phone)
-                state["client"] = client
-                state["phone_code_hash"] = sent.phone_code_hash
-                state["stage"] = "code"
-                await message.answer("📨 Telegram отправил код входа в приложение/служебный чат. Пришли код сюда ОБЯЗАТЕЛЬНО через точки, например: <code>1.2.3.4</code>. Сообщение будет удалено сразу после обработки. Никому не пересылай этот код.", parse_mode="HTML")
-            except Exception as exc:
-                print(f"[Account AI auth/send code] {type(exc).__name__}")
-                try:
-                    if client:
-                        await client.disconnect()
-                except Exception:
-                    pass
-                self.pending.pop(user.id, None)
-                await message.answer("Не удалось запросить код. Проверь API ID/Hash и номер, затем начни подключение заново.")
-            return True
-        if stage == "code":
-            # Разрешаем удобный ввод кода с точками: 1.2.3.4 → 1234.
-            code = re.sub(r"[.\s-]", "", text)
-            if not re.fullmatch(r"[0-9]{4,8}", code):
-                await message.answer("Пришли только цифры кода из Telegram.")
-                return True
-            client = state.get("client")
-            try:
-                await client.sign_in(phone=state["phone"], code=code, phone_code_hash=state["phone_code_hash"])
-                await self._finish_auth(user.id, state, client)
-                self.pending.pop(user.id, None)
-                await message.answer("✅ Аккаунт успешно подключён. Открой /accountai и нажми «Запустить».")
-            except Exception as exc:
-                from telethon.errors import SessionPasswordNeededError, PhoneCodeInvalidError, PhoneCodeExpiredError
-                if isinstance(exc, SessionPasswordNeededError):
-                    state["stage"] = "password"
-                    await message.answer("🔐 На аккаунте включён пароль двухэтапной аутентификации. Пришли пароль; сообщение будет удалено сразу.")
-                elif isinstance(exc, PhoneCodeInvalidError):
-                    await message.answer("Код неверный. Попробуй ещё раз.")
-                elif isinstance(exc, PhoneCodeExpiredError):
-                    await self._abort_pending(user.id)
-                    await message.answer("Код истёк. Начни подключение заново.")
-                else:
-                    print(f"[Account AI auth/code] {type(exc).__name__}")
-                    await self._abort_pending(user.id)
-                    await message.answer("Авторизация не прошла. Начни подключение заново и проверь код.")
-            return True
-        if stage == "password":
-            client = state.get("client")
-            try:
-                await client.sign_in(password=text)
-                await self._finish_auth(user.id, state, client)
-                self.pending.pop(user.id, None)
-                await message.answer("✅ Аккаунт успешно подключён. Открой /accountai и нажми «Запустить».")
-            except Exception as exc:
-                print(f"[Account AI auth/2fa] {type(exc).__name__}")
-                await self._abort_pending(user.id)
-                await message.answer("Не удалось завершить авторизацию. Проверь пароль и подключи аккаунт заново.")
-            return True
-        return False
-
-    async def _flood(self, event, client, args: str):
-        """.флуд текст кол-во — отправляет текст N раз в текущий чат от имени аккаунта."""
-        from telethon.errors import FloodWaitError
-
-        m = re.match(r"^(.+?)\s+(\d+)$", args or "", re.S)
-        if not m:
-            await event.edit("Формат: <code>.флуд текст 20</code>", parse_mode="html")
-            return
-        phrase = m.group(1).strip()[:1000]
-        count = int(m.group(2))
-        if not 1 <= count <= FLOOD_MAX:
-            await event.edit(f"Количество должно быть от 1 до {FLOOD_MAX}.", parse_mode="html")
-            return
-        chat_id = event.chat_id
-        try:
-            await event.delete()
-        except Exception:
-            pass
-        sent = 0
-        while sent < count:
-            try:
-                await client.send_message(chat_id, phrase)
-                sent += 1
-                await asyncio.sleep(0.5)  # небольшая пауза, чтобы Telegram не ограничил аккаунт
-            except FloodWaitError as exc:
-                if exc.seconds > 60:
-                    break
-                await asyncio.sleep(exc.seconds + 1)
-            except Exception as exc:
-                print(f"[Account AI flood] {type(exc).__name__}")
-                break
 
     async def _contact_card(self, client, replied) -> str:
         from telethon.tl.functions.users import GetFullUserRequest
@@ -652,7 +531,7 @@ class AccountAIManager:
             from kumar_os_core import check_module, get_plan, ensure_os_fields
             econ = self.app.get_user_economy(user_id)
             ensure_os_fields(econ, user_id)
-            if check_module(econ, module_id):
+            if self.app.kumar_os_module_enabled(user_id, module_id):
                 return True, ""
             plan = get_plan(econ, user_id)
             from kumar_os_plans import PLAN_FREE
@@ -661,7 +540,7 @@ class AccountAIManager:
             return False, "Модуль выключен. Открой /kumaros → Модули и включи его."
         except Exception:
             # A missing OS bridge must not break existing account commands.
-            return True, ""
+            return False, "Не удалось проверить доступ."
 
     async def _run_account_command(self, event, client, own_id: int):
         """Личные команды подключённого Telegram-аккаунта. Текстовый ответ редактирует команду."""
@@ -682,7 +561,7 @@ class AccountAIManager:
                 await event.edit(text[:3900], parse_mode="html")
             except Exception as exc:
                 if "not modified" not in str(exc).lower():
-                    print(f"[Account AI edit] {type(exc).__name__}: {exc}")
+                    print(f"[Account AI edit] {type(exc).__name__}")
                     try:
                         await event.edit(re.sub(r"<[^>]+>", "", text)[:3900], parse_mode=None)
                     except Exception:
@@ -752,7 +631,6 @@ class AccountAIManager:
                 "• <code>.обнять</code>, <code>.набить</code>, <code>.поцеловать</code> и другие RP-действия — ответом на сообщение или через @username\n"
                 "• <code>.вспомнить слово</code> — поиск по всем личным перепискам (когда и с кем обсуждал)\n"
                 "• <code>.вспомнить все слово</code> — то же, но ещё и по группам\n"
-                "• <code>.флуд текст 20</code> — отправить текст N раз в этот чат (до 50)\n"
                 "• <code>.бинфо</code> — твоя игровая статистика\n"
                 "• <code>.блок</code> / <code>.анблок</code> — заблокировать / разблокировать автора сообщения (ответом)\n"
                 "• <code>.дел 10</code> — удалить последние 10 своих сообщений в этом чате\n"
@@ -820,7 +698,7 @@ class AccountAIManager:
                     await client(UnblockRequest(id=peer))
                     await edit(f"✅ Пользователь <code>{target_id}</code> разблокирован.")
             except Exception as exc:
-                print(f"[Account AI {cmd} user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI {cmd} user={own_id}] {type(exc).__name__}")
                 await edit(f"⚠️ Telegram не дал выполнить действие: {html.escape(type(exc).__name__)}")
             return True
 
@@ -851,7 +729,7 @@ class AccountAIManager:
                 result = await web_search(self.app, args)
                 await event.edit(result[:3900], parse_mode=None)
             except Exception as exc:
-                print(f"[Account AI search user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI search user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Поиск сейчас не сработал: " + html.escape(str(exc)[:200]))
             return True
 
@@ -875,7 +753,7 @@ class AccountAIManager:
             except asyncio.TimeoutError:
                 await edit("⌛ Скачивание заняло слишком много времени. Попробуй ещё раз позже.")
             except Exception as exc:
-                print(f"[Account AI TikTok download user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI TikTok download user={own_id}] {type(exc).__name__}")
                 reason = str(exc).strip()
                 if "Unsupported URL" in reason:
                     reason = "TikTok не смог обработать эту ссылку. Попробуй открыть видео и скопировать ссылку ещё раз."
@@ -904,7 +782,7 @@ class AccountAIManager:
             try:
                 await edit(await recall(client, query, own_id, include_groups=include_groups))
             except Exception as exc:
-                print(f"[Account AI recall user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI recall user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Поиск по перепискам не удался: " + html.escape(str(exc)[:200]))
             return True
 
@@ -931,7 +809,7 @@ class AccountAIManager:
             try:
                 await edit(await self._contact_card(client, replied))
             except Exception as exc:
-                print(f"[Account AI contact user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI contact user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось получить данные: " + html.escape(type(exc).__name__))
             return True
 
@@ -1049,7 +927,7 @@ class AccountAIManager:
             try:
                 await edit(await self._chat_statistics(client, event, own_id))
             except Exception as exc:
-                print(f"[Account AI stats user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI stats user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось собрать статистику: " + html.escape(type(exc).__name__))
             return True
 
@@ -1070,7 +948,7 @@ class AccountAIManager:
                 await client.send_file(event.chat_id, buf, voice_note=True)
                 await event.delete()
             except Exception as exc:
-                print(f"[Account AI TTS user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI TTS user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось создать голосовое: " + html.escape(type(exc).__name__))
             return True
 
@@ -1127,7 +1005,7 @@ class AccountAIManager:
             try:
                 await self._smart_command(event, client, own_id, args)
             except Exception as exc:
-                print(f"[Account AI smart user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI smart user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось выполнить задачу: " + html.escape(str(exc)[:250]))
             return True
 
@@ -1135,12 +1013,8 @@ class AccountAIManager:
             try:
                 await edit(await self._status_card(client, own_id))
             except Exception as exc:
-                print(f"[Account AI status user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI status user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось собрать статус: " + html.escape(type(exc).__name__))
-            return True
-
-        if cmd == "флуд":
-            await self._flood(event, client, args)
             return True
 
         if cmd == "дел":
@@ -1182,7 +1056,7 @@ class AccountAIManager:
                 buf.name = filename or "kumar.png"
                 await event.edit(file=buf, text="🎨 Готово от Кумара", parse_mode=None)
             except Exception as exc:
-                print(f"[Account AI image user={own_id}] {type(exc).__name__}: {exc}")
+                print(f"[Account AI image user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось отправить картинку. Попробуй другой запрос.")
             return True
 
@@ -1199,45 +1073,22 @@ class AccountAIManager:
             except Exception as exc:
                 print(f"[Account AI Saved Messages user={user_id}] {type(exc).__name__}")
 
-    async def _finish_auth(self, user_id: int, state: dict, client):
-        session = client.session.save()
-        me = await client.get_me()
-        rec = {
-            "api_id_enc": self._seal(str(state["api_id"])),
-            "api_hash_enc": self._seal(state["api_hash"]),
-            "session_enc": self._seal(session),
-            "phone_enc": self._seal(state["phone"]),
-            "api_id_mask": "••••" + str(state["api_id"])[-4:],
-            "telegram_user_id": int(me.id),
-            "enabled": False,
-            "created_at": int(time.time()),
-        }
-        self._records()[str(user_id)] = rec
-        await client.disconnect()
-        await self.app.save_memory_to_storage(force=True, reason="Подключение личного Telegram-аккаунта")
-
-    async def _abort_pending(self, user_id: int):
-        state = self.pending.pop(user_id, {})
-        client = state.get("client")
-        if client:
-            try:
-                await client.disconnect()
-            except Exception:
-                pass
-
     async def _start_account(self, user_id: int, restored: bool = False) -> tuple[bool, str]:
         rec = self._records().get(str(user_id))
         if not rec:
-            return False, "Сначала подключи аккаунт."
+            return False, "Сначала проверь локальное подключение."
         if user_id in self.clients:
             return True, "Уже запущен."
         try:
             from telethon import TelegramClient, events
             from telethon.sessions import StringSession
-            api_id = int(self._open(rec["api_id_enc"]))
-            api_hash = self._open(rec["api_hash_enc"])
-            session = self._open(rec["session_enc"])
-            client = TelegramClient(StringSession(session), api_id, api_hash)
+            if rec.get("local_session"):
+                client = local_client(user_id)
+            else:
+                api_id = int(self._open(rec["api_id_enc"]))
+                api_hash = self._open(rec["api_hash_enc"])
+                session = self._open(rec["session_enc"])
+                client = TelegramClient(StringSession(session), api_id, api_hash)
             await client.connect()
             if not await client.is_user_authorized():
                 await client.disconnect()
@@ -1246,6 +1097,10 @@ class AccountAIManager:
                 return False, "Сессия больше не авторизована. Удали подключение и подключи заново."
             me = await client.get_me()
             own_id = int(me.id)
+            if own_id != user_id:
+                await client.disconnect()
+                rec["enabled"] = False
+                return False, "Telegram ID сессии отличается от владельца профиля."
 
             async def on_own_command(event):
                 try:
@@ -1253,7 +1108,7 @@ class AccountAIManager:
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    print(f"[Account AI own command user={user_id}] {type(exc).__name__}: {exc}")
+                    print(f"[Account AI own command user={user_id}] {type(exc).__name__}")
 
             client.add_event_handler(on_own_command, events.NewMessage(outgoing=True))
             self.clients[user_id] = client
@@ -1266,7 +1121,7 @@ class AccountAIManager:
             await self._notify_saved(user_id, "🔄 Личный режим Кумара восстановлен." if restored else "🟢 Личный режим Кумара запущен. Список команд: .помощь")
             return True, "Личный режим запущен. Автоответы отключены."
         except Exception as exc:
-            print(f"[Account AI start user={user_id}] {type(exc).__name__}: {exc}")
+            print(f"[Account AI start user={user_id}] {type(exc).__name__}")
             return False, "Не удалось запустить. Проверь настройки шифрования и логи Render."
 
     async def _stop_account(self, user_id: int):

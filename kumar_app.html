@@ -124,6 +124,8 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 .os-hr{height:1px;background:rgba(255,255,255,.06);margin:12px 0}
 .os-muted{color:var(--mu);font-size:12px;line-height:1.4}
 
+#os-scenario label{display:grid;gap:4px;margin:12px 0}#os-scenario input,#os-scenario select{padding:9px;width:100%;box-sizing:border-box;background:#141a1f;color:#f4f6f5;border:1px solid #405047;border-radius:8px}
+.os-day{display:grid;grid-template-columns:6rem 1fr 3rem;align-items:center;gap:8px}.os-day meter{width:100%;accent-color:#97d678}
 </style></head><body>
 <div id="app"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs"><div></div></nav><div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
@@ -323,8 +325,7 @@ function viewSocial(){
 <button class="btn alt sm" data-mod-action="revoke_status" data-target="${esc(p.id.slice(2))}">❌ Снять статус</button>
 <input id="mod-debuff" maxlength="40" placeholder="Титул-прикол"><button class="btn alt sm" data-mod-action="set_debuff" data-target="${esc(p.id.slice(2))}">🤡 Повесить</button>
 ${S.me.is_owner?`<button class="btn sm" style="background:#EF4444" data-mod-action="grant_admin" data-target="${esc(p.id.slice(2))}">🔴 ADMIN</button>
-<button class="btn alt sm" data-mod-action="revoke_admin" data-target="${esc(p.id.slice(2))}">⚪ Снять ADMIN</button>
-<button class="btn sm" style="background:#FF1E56" data-mod-action="grant_owner" data-target="${esc(p.id.slice(2))}">👑 OWNER</button>`:''}
+<button class="btn alt sm" data-mod-action="revoke_admin" data-target="${esc(p.id.slice(2))}">⚪ Снять ADMIN</button>`:''}
 </div>`:''}${S.socialReport==='user'?`<textarea id="social-reason" class="social-input" maxlength="300" placeholder="Причина жалобы"></textarea><button class="btn alt" data-social-action="report_user" data-target="${esc(p.id)}">Отправить жалобу</button>`:''}<div class="social-sections">${[['posts','Посты',p.post_count],['wall','Стена',p.wall_count],['following','Подписки',p.following_count],['followers','Подписчики',p.follower_count]].map(([k,label,n])=>`<button class="btn alt sm" data-social-panel="${k}" ${tab===k?'style="color:var(--lime)"':''}>${label} ${n}</button>`).join('')}</div></div>${body}${socialPages(p.pagination)}`;
 }
 function socialQuery(){return {mode:S.socialMode||'mixed',page:S.socialPage||0,section:S.socialPanel||'posts',post_id:S.socialPostId||'',view_target:S.tab==='profile'?S.socialTarget:undefined}}
@@ -436,8 +437,7 @@ function viewManagement(){
     if(!(m.is_admin||m.is_owner)) body='<h2>Админ-панель</h2><p>Доступ только администратору / owner.</p>';
     else {
       const ownerExtra = m.is_owner ? `<button class="btn" style="background:#EF4444" data-admin-role="grant_admin">🔴 Выдать ADMIN</button>
-        <button class="btn alt" data-admin-role="revoke_admin">⚪ Снять ADMIN</button>
-        <button class="btn" style="background:#FF1E56" data-admin-role="grant_owner">👑 Выдать OWNER</button>` : '';
+        <button class="btn alt" data-admin-role="revoke_admin">⚪ Снять ADMIN</button>` : '';
       const sel = S.adminTarget;
       const selCard = sel ? `<div class="card" style="border-color:var(--lime)">
           <div class="row between"><b>🎯 Цель</b><button class="btn alt sm" data-admin-clear-target>✖ Сменить</button></div>
@@ -766,6 +766,10 @@ document.addEventListener('click',async e=>{
     if(d.shell==='os'){S.shell='os';S.osView='home';await loadOs(true);render();return}
   }
   if(d.osView){S.osView=d.osView;render();return}
+  if(d.osReadAll){await osAct({action:'read_notifications'});return}
+  if(d.osRead){await osAct({action:'read_notification',id:d.osRead});return}
+  if(d.osErase){await osAct({action:'delete_notification',id:d.osErase});return}
+  if(d.osRun){await osAct({action:'auto_run',id:d.osRun});return}
   if(d.osMod){await osAct({action:'toggle_module',module:d.osMod,enable:d.enable==='1'});return}
   if(d.osSet){
     let val=d.val;
@@ -773,19 +777,32 @@ document.addEventListener('click',async e=>{
     await osAct({action:'set',key:d.osSet,value:val});return
   }
   if(d.osBuyPro){
-    if(!confirm('Купить KUMAR PRO за 1 000 000 напасов?'))return;
-    await osAct({action:'buy_pro'});return
+    const preview=await api('os',{action:'preview_pro'});
+    if(!preview.ok){toast(preview.msg,'err');return}
+    if(!confirm(`Купить KUMAR PRO за ${fmt(preview.price)} напасов?`))return;
+    await osAct({action:'buy_pro',token:preview.token});return
   }
   if(d.osAutoTog){await osAct({action:'auto_toggle',id:d.osAutoTog});return}
   if(d.osAutoDel){if(!confirm('Удалить сценарий?'))return;await osAct({action:'auto_del',id:d.osAutoDel});return}
   if(d.osAutoNew){
-    const name=prompt('Название сценария','Мой сценарий');
-    if(!name)return;
-    const trigger_type=prompt('Триггер: new_message | keyword | schedule | system_event | manual','manual')||'manual';
-    const trigger_value=prompt('Значение триггера (keyword/время)','')||'';
-    const action_type=prompt('Действие: notify | draft_reply | run_command | ai_process | log_event','notify')||'notify';
-    const action_value=prompt('Значение действия','')||'';
-    await osAct({action:'auto_add',name,trigger_type,trigger_value,condition_type:'always',action_type,action_value});
+    const catalog=o=>Object.entries(o).map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    const c=S.os.catalog;
+    sheet(`<h3>Новый сценарий</h3><form id="os-scenario"><label>Название<input name="name" required maxlength="40"></label>
+      <label>Когда запускать<select name="trigger_type">${catalog(c.triggers)}</select></label>
+      <label>Ключевое слово или чат<input name="trigger_value" maxlength="120"></label>
+      <label>Условие<select name="condition_type">${catalog(c.conditions)}</select></label>
+      <label>Значение условия<input name="condition_value" maxlength="120"></label>
+      <label>Действие<select name="action_type">${catalog(c.actions)}</select></label>
+      <label>Текст или инструкция<input name="action_value" maxlength="120"></label>
+      <button class="os-btn" type="submit">Проверить сценарий</button></form>`);
+    const form=document.getElementById('os-scenario');
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const draft=Object.fromEntries(new FormData(form));
+      if(!confirm([draft.name,c.triggers[draft.trigger_type],draft.trigger_value,c.conditions[draft.condition_type],draft.condition_value,c.actions[draft.action_type],draft.action_value].filter(Boolean).join(' → ')))return;
+      const result=await osAct({action:'auto_add',...draft});
+      if(result.ok)sheet('');
+    };
     return
   }
   if(d.socialAction)return socialAction(d);
@@ -912,7 +929,7 @@ function viewGate(){
     </div>
     <div class="gate-card os" data-shell="os">
       <span class="arrow">→</span>
-      <h2>Kumar OS 1.0</h2>
+      <h2>KUMAR OS 3.0</h2>
       <p>Personal Control Center · модули, ИИ, автоматизации, тарифы.</p>
     </div>
   </div>`;
@@ -928,7 +945,8 @@ function stateBadge(st){
 async function loadOs(force){
   if(S.os&&!force)return S.os;
   const r=await api('os');
-  if(!r.ok){toast(r.msg||'OS offline','err');return null}
+  if(!r.ok){S.os=null;S.osError=r.msg||"Не удалось загрузить панель.";toast(S.osError,"err");return null}
+  S.osError=null;
   S.os=r.os;return S.os;
 }
 async function osAct(body){
@@ -938,6 +956,7 @@ async function osAct(body){
 }
 function viewOs(){
   const o=S.os;
+  if(!o&&S.osError)return `<div class="os-card"><h3>KUMAR OS</h3><p>${esc(S.osError)}</p><button data-shell="os">Повторить</button><button data-shell="gate">← Назад</button></div>`;
   if(!o)return `<div class="os-head"><button class="os-back" data-shell="gate">← Выход</button><div class="skel"></div></div>`;
   const v=S.osView||'home';
   let body='';
@@ -950,31 +969,37 @@ function viewOs(){
   else if(v==='settings') body=osSettings(o);
   else if(v==='history') body=osHistory(o);
   else if(v==='accounts') body=osAccounts(o);
+  else if(v==='inbox'){
+    const items=(o.notifications||[]).map(n=>`<div class="os-mod"><div class="grow"><b>${n.read?'✓':'●'} ${esc(n.text)}</b><small>${esc(new Date(n.ts*1000).toLocaleString('ru-RU'))}</small></div><button data-os-read="${esc(n.id)}">✓</button><button data-os-erase="${esc(n.id)}">×</button></div>`);
+    body=`<button class="os-back" data-os-view="home">← Главная</button><div class="os-card"><h3>Уведомления</h3>${items.join('')||'Уведомлений пока нет.'}<button class="os-btn" data-os-read-all="1">Прочитать все</button></div>`;
+  }
   else body=osHome(o);
   return `<div class="os-head">
     <button class="os-back" data-shell="gate">← Лаунчер</button>
-    <div class="brand">KUMAR OS</div>
-    <h1>Control Center</h1>
+    <div class="brand">KUMAR OS 3.0</div>
+    <h1>Центр управления</h1>
   </div>${body}`;
 }
 function osHome(o){
   const st=o.stats||{};
   const on=st.modules_on||0;
-  const status=o.plan==='ultra'?'PRIORITY':o.plan==='pro'?'ENHANCED':'OPERATIONAL';
+  const compact=!!o.settings?.compact_mode;
+  const status=esc((o.role||'user').toUpperCase());
   return `
   <div class="os-card">
     <div class="os-row"><span class="k">Пользователь</span><span class="v">${esc(o.name||'')}</span></div>
     <div class="os-row"><span class="k">Тариф</span><span class="v">${planBadge(o.plan)}</span></div>
     <div class="os-row"><span class="k">Баланс</span><span class="v">${fmt(o.balance)} нап.</span></div>
-    <div class="os-row"><span class="k">Модули ON</span><span class="v">${on}</span></div>
+    ${compact?'':`<div class="os-row"><span class="k">Модули включены</span><span class="v">${on}</span></div>`}
     <div class="os-row"><span class="k">Автоматизации</span><span class="v">${(o.automations||[]).length}</span></div>
-    <div class="os-row"><span class="k">Статус</span><span class="v"><code>${status}</code></span></div>
+    <div class="os-row"><span class="k">Роль</span><span class="v"><code>${status}</code></span></div>
   </div>
   <div class="os-nav">
     <button data-os-view="ai">ИИ-центр<small>модели и стиль</small></button>
     <button data-os-view="accounts">Аккаунты<small>Telethon / сессии</small></button>
     <button data-os-view="autos">Автоматизации<small>сценарии AutoPilot</small></button>
     <button data-os-view="modules">Модули<small>вкл / выкл</small></button>
+    <button data-os-view="inbox">Уведомления<small>${(o.notifications||[]).filter(n=>!n.read).length} новых</small></button>
     <button data-os-view="stats">Статистика<small>метрики OS</small></button>
     <button data-os-view="settings">Настройки<small>уведомления</small></button>
     <button data-os-view="plan">Мой тариф<small>FREE / PRO / ULTRA</small></button>
@@ -1019,6 +1044,7 @@ function osAi(o){
       <button class="btn alt sm" data-os-set="memory_enabled" data-val="${s.memory_enabled===false?1:0}">Память</button>
       ${feat.advanced_ai?`<button class="btn alt sm" data-os-set="auto_failover" data-val="${s.auto_failover===false?1:0}">Failover</button>`:''}
     </div>
+    ${feat.advanced_ai?models.map(name=>`<div class="os-row"><b>${esc(name)}</b><button data-os-set="primary_model" data-val="${esc(name)}">Основная</button><button data-os-set="backup_model" data-val="${esc(name)}">Резерв</button></div>`).join(''):''}
     ${!feat.advanced_ai?'<p class="os-muted" style="margin-top:10px">Выбор моделей — PRO</p><button class="os-btn" data-os-view="plan">Открыть тариф</button>':''}
   </div>`;
 }
@@ -1037,6 +1063,7 @@ function osAutos(o){
         <div class="mu">${esc((a.trigger&&a.trigger.type)||'')} → ${esc((a.action&&a.action.type)||'')} · runs ${a.runs||0}</div>
       </div>
       ${stateBadge(a.enabled?'ON':'OFF')}
+      <button class="btn alt sm" data-os-run="${esc(a.id)}">Запуск</button>
       <button class="btn alt sm" data-os-auto-tog="${esc(a.id)}">${a.enabled?'OFF':'ON'}</button>
       <button class="btn alt sm" data-os-auto-del="${esc(a.id)}">×</button>
     </div>`).join('')||'<p class="mu">Нет сценариев</p>';
@@ -1069,8 +1096,13 @@ function osPlan(o){
 }
 function osStats(o){
   const st=o.stats||{};
+  const counts={};
+  Object.values(o.metrics||{}).forEach(m=>Object.entries(m.days||{}).forEach(([d,n])=>{counts[d]=(counts[d]||0)+n}));
+  const peak=Math.max(1,...Object.values(counts));
+  const chart=Object.keys(counts).sort().slice(-14).map(d=>`<div class="os-day"><time>${esc(d)}</time><meter min="0" max="${peak}" value="${counts[d]}"></meter><b>${fmt(counts[d])}</b></div>`).join('');
   return `<button class="os-back" data-os-view="home">← OS</button>
-  <div class="os-card"><h3>СТАТИСТИКА</h3>
+  <div class="os-card"><h3>СТАТИСТИКА</h3><p>Запуски по дням · UTC</p>${chart||'<p>Нет данных</p>'}
+  ${Object.entries(o.metrics||{}).map(([k,m])=>`<div class="os-row"><span class="k">${esc(({ai_chat:'ИИ в чате',ai_automation:'ИИ в сценариях',autopilot:'AutoPilot',chat_analytics:'Статистика чатов'})[k]||k)}</span><span>${fmt(m.ok)} успешно · ${fmt(m.errors)} ошибок</span></div>`).join('')}
   <div class="os-row"><span class="k">Открытий</span><span class="v">${st.opens||0}</span></div>
   <div class="os-row"><span class="k">Переключений</span><span class="v">${st.module_toggles||0}</span></div>
   <div class="os-row"><span class="k">Модули ON</span><span class="v">${st.modules_on||0}</span></div>
@@ -1104,7 +1136,7 @@ function osAccounts(o){
   <div class="os-card"><h3>АККАУНТЫ</h3>
   <div class="os-row"><span class="k">Сессия</span><span class="v">${a.connected?'YES':'NO'}</span></div>
   <div class="os-row"><span class="k">Клиент</span><span class="v">${a.enabled?'YES':'NO'}</span></div>
-  <p class="os-muted" style="margin-top:10px">Подключение и ключи — через AI-автоответчик в боте. OS не дублирует сессии.</p>
+  <p class="os-muted" style="margin-top:10px">Управление сохранённой сессией доступно в личном чате с ботом по команде /accountai.</p>
   </div>`;
 }
 

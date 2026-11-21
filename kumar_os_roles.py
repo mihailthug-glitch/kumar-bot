@@ -70,8 +70,6 @@ def resolve_os_role(user_id: int, econ: dict | None = None, app: Any = None) -> 
             return ROLE_USER
     if app is not None:
         try:
-            if app.is_owner(user_id):
-                return ROLE_OWNER
             if app.is_admin(user_id):
                 return ROLE_ADMIN
         except Exception:
@@ -86,7 +84,7 @@ def get_admin_permissions(econ: dict) -> dict[str, bool]:
     out = dict(DEFAULT_ADMIN_PERMS)
     for k in PERMISSIONS:
         if k in raw:
-            out[k] = bool(raw[k])
+            out[k] = raw[k] is True
     return out
 
 
@@ -94,7 +92,7 @@ def set_admin_permissions(econ: dict, perms: dict) -> dict[str, bool]:
     cleaned = dict(DEFAULT_ADMIN_PERMS)
     for k in PERMISSIONS:
         if k in perms:
-            cleaned[k] = bool(perms[k])
+            cleaned[k] = perms[k] is True
     econ["os_admin_perms"] = cleaned
     return cleaned
 
@@ -104,6 +102,8 @@ def has_permission(user_id: int, econ: dict, perm: str, app: Any = None) -> bool
     if role == ROLE_OWNER:
         return True
     if role != ROLE_ADMIN:
+        return False
+    if perm in ("admin_manage", "admins_manage", "system_manage"):
         return False
     return bool(get_admin_permissions(econ).get(perm, False))
 
@@ -121,6 +121,9 @@ def enforce_owner_plan(econ: dict, user_id: int) -> bool:
             import time
             econ["os_plan_ts"] = time.time()
         changed = True
+    if econ.get("os_role") != ROLE_OWNER:
+        econ["os_role"] = ROLE_OWNER
+        changed = True
     # Ensure economy role stays owner for game systems too
     if str(econ.get("role") or "") != ROLE_OWNER:
         econ["role"] = ROLE_OWNER
@@ -136,9 +139,6 @@ def can_modify_target_plan(actor_id: int, target_id: int, new_plan: str) -> tupl
         if str(new_plan).lower() != PLAN_ULTRA:
             return False, "Нельзя изменить тариф главного OWNER."
         return True, ""
-    if not is_system_owner(actor_id):
-        # non-owner admins handled by permission checks upstream
-        pass
     if str(new_plan).lower() not in (PLAN_FREE, PLAN_PRO, PLAN_ULTRA):
         return False, "Неизвестный тариф."
     return True, ""
