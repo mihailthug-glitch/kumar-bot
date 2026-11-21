@@ -73,7 +73,7 @@ def ensure_os_fields(econ: dict, user_id: int | None = None) -> dict:
     if not isinstance(econ, dict):
         return econ
 
-    econ["os_schema"] = max(3, econ.get("os_schema") if isinstance(econ.get("os_schema"),int) else 0)
+    econ["os_schema"] = max(4, econ.get("os_schema") if isinstance(econ.get("os_schema"),int) else 0)
     econ.setdefault("os_plan", PLAN_FREE)
     econ.setdefault("os_plan_ts", 0.0)
     econ.setdefault("os_modules", {})
@@ -141,6 +141,9 @@ def ensure_os_fields(econ: dict, user_id: int | None = None) -> dict:
     stats.setdefault("automations_run", 0)
     stats.setdefault("last_open_ts", 0.0)
 
+    # KUMAR OS 4.0 fields are repaired lazily for every legacy profile.
+    from kumar_os_v4_state import ensure_v4_fields
+    ensure_v4_fields(econ)
     return econ
 
 
@@ -176,6 +179,20 @@ def set_plan(econ: dict, plan: str, *, by_admin: bool = False, admin_id: int | N
         return
     econ["os_plan"] = plan
     econ["os_plan_ts"] = _now()
+    # Revoke plan-gated OS 4.0 app and automation capabilities immediately on downgrade.
+    try:
+        from kumar_os_modules_v4 import APP_CATALOG, SYSTEM_APPS
+        from kumar_os_plans import plan_rank
+        econ["os_installed_apps"] = [a for a in econ.get("os_installed_apps", [])
+            if a in SYSTEM_APPS or (a in APP_CATALOG and plan_rank(plan) >= plan_rank(APP_CATALOG[a]["required_plan"]))]
+        econ["os_app_order"] = [a for a in econ.get("os_app_order", []) if a in econ["os_installed_apps"]]
+        limit = {PLAN_FREE: 1, PLAN_PRO: 3, PLAN_ULTRA: 999}.get(plan, 1)
+        active_rules = [r for r in econ.get("os_automations_v4", []) if r.get("enabled")]
+        for rule in active_rules[limit:]: rule["enabled"] = False
+        if plan == PLAN_FREE and econ.get("os_role") not in ("admin", "owner"):
+            econ["os_custom_shortcuts"] = []
+    except Exception:
+        pass
 
     defaults = default_modules_for_plan(plan)
     modules = econ["os_modules"]

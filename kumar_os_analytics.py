@@ -65,3 +65,8 @@ async def collect_account_analytics(account_manager: Any, user_id: int, days: in
             "media": media, "chats_scanned": len(dialogs), "active_chats": len(per_chat),
             "top_chats": per_chat[:7], "sample_limit": "до 20 чатов × 300 последних сообщений",
             "generated_at": time.time()}
+
+# Privacy-minimal KUMAR OS 4.0 aggregate analytics.
+def collect_v4_analytics(app):
+    from kumar_os_analytics_v4 import snapshot
+    return snapshot(app)

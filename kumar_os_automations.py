@@ -97,3 +97,12 @@ async def execute(app, uid, aid, source="", event_id=""):
         raise ValueError("Ошибка выполнения. Подробности в журнале сценария.") from exc
     finally:
         await app.save_memory_to_storage(reason="os_automation_run")
+
+# KUMAR OS 4.0 event-driven IF -> THEN rules; legacy AutoPilot stays intact.
+async def dispatch_v4_event(app, uid, event, value=0):
+    from kumar_os_automations_v4 import dispatch_event
+    return await dispatch_event(app, uid, event, value)
+
+def save_v4_rule(econ, rule):
+    from kumar_os_automations_v4 import save_rule
+    return save_rule(econ, rule)

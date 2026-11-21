@@ -21,3 +21,12 @@ def local_client(uid):
 
 def linked(record):
     return isinstance(record, dict) and bool(record.get("session_enc") or record.get("local_session"))
+
+# Vault functionality is isolated from real Telegram account/session credentials.
+def vault_set_pin(econ, pin, decoy=False):
+    from kumar_os_vault import set_pin
+    return set_pin(econ, pin, decoy=decoy)
+
+def vault_unlock(econ, pin, now=None):
+    from kumar_os_vault import unlock
+    return unlock(econ, pin, now=now)

@@ -249,6 +249,31 @@ class KumarWebApi:
         uid = int(tg["id"])
         econ = self._econ(tg)
         ensure_os_fields(econ, uid)
+        if tg.get("username"):
+            econ["os_username"] = str(tg.get("username"))[:64]
+        if econ.get("os_decoy_active"):
+            return {"os": {"version":"4.0","role":"guest","plan":"free","plan_label":"KUMAR GUEST","balance":0,"pro_price":PRO_PRICE if 'PRO_PRICE' in locals() else 0,"limits":{},"modules":[],"stats":{},"settings":{"notify_os":False,"compact_mode":True},"history":[],"automations":[],"notifications":[],"metrics":{},"features":{},"catalog":{"triggers":{},"conditions":{},"actions":{}},"purchase_log":[],"models":{},"account":{"connected":False,"enabled":False},"name":"Guest","v4":{"battery":100,"cpu":1,"viruses":[],"apps":[],"installed_apps":["settings","app_store"],"modes":{"stealth":False,"defense":False,"power_save":False},"theme":"kumar_dark","frozen":False,"notifications":[],"vault":{"configured":True,"balance":0,"notes_count":0},"rules":[],"themes":{}}}}
+        from kumar_os_v4_state import battery_level, set_cpu_load
+        from kumar_os_modules_v4 import catalog_for, THEMES
+        current_battery = battery_level(econ)
+        if current_battery <= 15 and not econ.get("os_low_battery_fired"):
+            econ["os_low_battery_fired"] = True
+            try:
+                from kumar_os_automations_v4 import dispatch_event
+                await dispatch_event(self.B, uid, "on_battery_low", int(current_battery))
+            except Exception: pass
+        elif current_battery > 20:
+            econ["os_low_battery_fired"] = False
+        v4 = {"battery": current_battery, "cpu": set_cpu_load(econ),
+              "viruses": list(econ.get("os_viruses", [])),
+              "apps": catalog_for(econ), "installed_apps": list(econ.get("os_app_order", [])),
+              "modes": dict(econ.get("os_modes", {})), "theme": econ.get("os_theme", "kumar_dark"),
+              "frozen": bool(econ.get("os_frozen")), "notifications": list(econ.get("os_notifications", []))[-30:][::-1],
+              "vault": {"configured": bool((econ.get("os_vault") or {}).get("pin_hash")),
+                        "balance": int((econ.get("os_vault") or {}).get("balance", 0)),
+                        "notes_count": len((econ.get("os_vault") or {}).get("notes", []))},
+              "rules": list(econ.get("os_automations_v4", [])), "themes": THEMES,
+              "shortcuts": list(econ.get("os_custom_shortcuts", [])), "sound": bool(econ.get("os_ui_sounds", True))}
         blocked = unavailable(self.B,uid,"web_snapshot")
         if blocked:
             raise ApiError(blocked,503)
@@ -270,9 +295,10 @@ class KumarWebApi:
                 "condition": a.get("condition") if isinstance(a.get("condition"), dict) else {"type": "always", "value": ""},
                 "action": a.get("action") if isinstance(a.get("action"), dict) else {"type": "notify", "value": str(a.get("action") or "")},
             })
+        await self.B.save_memory_to_storage(reason="Kumar OS 4.0 snapshot")
         return {
             "os": {
-                "version": "3.0", "role": resolve_os_role(uid,econ,self.B),
+                "version": "4.0", "role": resolve_os_role(uid,econ,self.B),
                 "notifications": econ["os_inbox"][-50:][::-1], "metrics": econ["os_metrics"],
                 "plan": plan,
                 "plan_label": PLAN_LABELS.get(plan, plan),
@@ -298,6 +324,7 @@ class KumarWebApi:
                     "conditions": CONDITIONS,
                     "actions": ACTIONS,
                 },
+                "v4": v4,
                 "name": (econ.get("nickname") or tg.get("first_name") or "User"),
             }
         }
@@ -318,6 +345,8 @@ class KumarWebApi:
         econ = self._econ(tg)
         ensure_os_fields(econ, uid)
         action = str(body.get("action") or "")
+        if action.startswith("v4_"):
+            return await self._act_os_v4(tg, body, econ, uid, action)
 
         blocked = unavailable(self.B,uid,action)
         if blocked:
@@ -416,6 +445,193 @@ class KumarWebApi:
             return {"msg":"Сценарий выполнен."}
 
         raise ApiError("Неизвестное действие OS")
+
+    async def _act_os_v4(self, tg, body, econ, uid, action):
+        """KUMAR OS 4.0 actions. Every permission, plan and resource check is server-side."""
+        from kumar_os_v4_state import ensure_v4_fields, battery_level, spend_battery, charge_battery, set_cpu_load, push_notification, record_event
+        from kumar_os_access_v4 import require_operational, set_theme
+        from kumar_os_modules_v4 import install, uninstall, reorder
+        from kumar_os_roles import is_system_owner, has_permission, resolve_os_role
+        from kumar_os_audit import audit
+        ensure_v4_fields(econ)
+        if econ.get("os_decoy_active") and action != "v4_vault_unlock":
+            raise ApiError("Гостевое пространство: действие недоступно.",403)
+        try:
+            if action == "v4_status":
+                return {"v4": {"battery": battery_level(econ), "cpu": set_cpu_load(econ), "modes": econ["os_modes"], "frozen": econ["os_frozen"]}}
+            if action == "v4_app_launch":
+                from kumar_os_modules_v4 import APP_CATALOG
+                app_id=str(body.get("app_id") or "");meta=APP_CATALOG.get(app_id)
+                from kumar_os_plans import plan_rank
+                if not meta or app_id not in econ["os_installed_apps"]: raise ApiError("Приложение не установлено.")
+                if plan_rank(econ.get("os_plan","free")) < plan_rank(meta.get("required_plan","free")) and not is_system_owner(uid): raise ApiError("Тариф больше не предоставляет доступ к приложению.",403)
+                require_operational(econ,battery=float(meta.get("battery_cost",0)))
+                if meta.get("battery_cost"): spend_battery(econ,float(meta["battery_cost"]))
+                record_event(econ,"app_launch",app_id);set_cpu_load(econ)
+                return {"msg":"Приложение запущено."}
+            if action == "v4_charge":
+                from kumar_tx import debit
+                debit(econ, 1500, reason="Павербанк KUMAR OS")
+                charge_battery(econ, 100)
+                push_notification(econ,"system","Батарея полностью заряжена павербанком.")
+                return {"msg":"Павербанк использован. Батарея заряжена."}
+            if action == "v4_mode":
+                require_operational(econ, allow_power_save=True)
+                mode=str(body.get("mode") or ""); value=body.get("value")
+                if mode not in ("stealth","defense","power_save") or type(value) is not bool: raise ApiError("Некорректный режим.")
+                if mode=="stealth": spend_battery(econ, 2 if value else 0)
+                econ["os_modes"][mode]=value
+                if mode=="power_save": econ.pop("os_power_save_auto",None)
+                set_cpu_load(econ); record_event(econ,"mode_change",mode)
+                return {"msg":"Режим обновлён."}
+            if action == "v4_app_install":
+                require_operational(econ, battery=0)
+                ok,msg=install(econ,str(body.get("app_id") or ""))
+                if not ok: raise ApiError(msg)
+                return {"msg":msg}
+            if action == "v4_app_remove":
+                require_operational(econ)
+                ok,msg=uninstall(econ,str(body.get("app_id") or ""))
+                if not ok: raise ApiError(msg)
+                return {"msg":msg}
+            if action == "v4_app_order":
+                require_operational(econ, allow_power_save=True)
+                ok,msg=reorder(econ,body.get("order"))
+                if not ok: raise ApiError(msg)
+                return {"msg":msg}
+            if action == "v4_terminal":
+                from kumar_os_terminal import execute
+                command = str(body.get("command") or "")
+                terminal_result = execute(self.B,uid,command)
+                if command.strip().lower().startswith("inject "):
+                    try:
+                        from kumar_os_automations_v4 import dispatch_event
+                        target_uid=terminal_result.get("target_id") or uid
+                        if "Payload delivered" in terminal_result.get("output", ""):
+                            await dispatch_event(self.B, target_uid, "on_virus_detected", 0)
+                        elif "Request blocked" in terminal_result.get("output", ""):
+                            await dispatch_event(self.B, target_uid, "on_attack_blocked", 0)
+                    except Exception: pass
+                return {"terminal":terminal_result}
+            if action == "v4_scan":
+                require_operational(econ,battery=10)
+                from kumar_os_viruses import scan_and_clean
+                vip=econ.get("os_plan") in ("pro","ultra") or str(econ.get("status", "")).lower()=="vip"
+                result=scan_and_clean(econ,cost=0 if vip else 1000,vip=vip)
+                return {"msg":f"Сканирование завершено. Удалено угроз: {result['removed']}","scan":result}
+            if action == "v4_set_pin":
+                require_operational(econ,allow_power_save=True)
+                if econ["os_vault"].get("pin_hash") and time.time()>float(econ["os_vault"].get("unlocked_until",0)):
+                    raise ApiError("Сначала разблокируй Сейф основным PIN.",403)
+                from kumar_os_vault import set_pin
+                set_pin(econ,str(body.get("pin") or ""),decoy=bool(body.get("decoy")))
+                econ["os_vault"]["unlocked_until"] = time.time() + 600
+                audit(self.B,actor_id=uid,actor_role=resolve_os_role(uid,econ,self.B),action="vault_pin_set",target_id=uid)
+                return {"msg":"PIN сохранён в защищённом виде."}
+            if action == "v4_vault_unlock":
+                require_operational(econ,allow_power_save=True)
+                from kumar_os_vault import unlock
+                try: mode=unlock(econ,str(body.get("pin") or ""))
+                except ValueError as exc:
+                    if "Неверный PIN" in str(exc) or "заблокирован" in str(exc):
+                        audit(self.B,actor_id=uid,actor_role="user",action="vault_pin_failed",target_id=uid,result="denied")
+                    raise
+                econ["os_decoy_active"] = (mode == "decoy")
+                if mode == "real": econ["os_vault"]["unlocked_until"] = time.time() + 600
+                return {"vault_mode":mode,"vault":{"balance":int(econ['os_vault'].get('balance',0)) if mode=='real' else 0,"notes":list(econ['os_vault'].get('notes',[]))[-30:] if mode=='real' else []}}
+            if action == "v4_vault_deposit":
+                require_operational(econ,allow_power_save=True)
+                if time.time()>float(econ["os_vault"].get("unlocked_until",0)): raise ApiError("Сейф закрыт. Введи PIN.",403)
+                from kumar_os_vault import transfer_to_vault
+                balance=transfer_to_vault(econ,int(body.get("amount",0)))
+                return {"msg":"Средства помещены в Сейф.","vault_balance":balance}
+            if action == "v4_vault_withdraw":
+                require_operational(econ,allow_power_save=True)
+                if time.time()>float(econ["os_vault"].get("unlocked_until",0)): raise ApiError("Сейф закрыт. Введи PIN.",403)
+                from kumar_os_vault import withdraw
+                balance=withdraw(econ,int(body.get("amount",0)))
+                return {"msg":"Средства выведены.","vault_balance":balance}
+            if action == "v4_vault_note":
+                require_operational(econ,allow_power_save=True)
+                if time.time()>float(econ["os_vault"].get("unlocked_until",0)): raise ApiError("Сейф закрыт. Введи PIN.",403)
+                from kumar_os_vault import add_note
+                add_note(econ,str(body.get("text") or ""));return {"msg":"Заметка сохранена."}
+            if action == "v4_theme":
+                set_theme(econ,str(body.get("theme") or ""),uid);return {"msg":"Тема изменена."}
+            if action == "v4_sound":
+                value=body.get("value")
+                if type(value) is not bool: raise ApiError("Некорректное значение звука.")
+                econ["os_ui_sounds"]=value;return {"msg":"Звуки интерфейса обновлены."}
+            if action == "v4_rule_save":
+                require_operational(econ)
+                from kumar_os_automations_v4 import save_rule
+                item=save_rule(econ,body.get("rule") or {});set_cpu_load(econ);return {"msg":"Правило сохранено.","rule":item}
+            if action == "v4_rule_delete":
+                require_operational(econ)
+                rid=str(body.get("id") or "");before=len(econ["os_automations_v4"]);econ["os_automations_v4"]=[x for x in econ["os_automations_v4"] if x.get("id")!=rid]
+                if len(econ["os_automations_v4"])==before:raise ApiError("Правило не найдено.")
+                set_cpu_load(econ);return {"msg":"Правило удалено."}
+            if action == "v4_rule_toggle":
+                require_operational(econ)
+                rule=next((x for x in econ["os_automations_v4"] if x.get("id")==str(body.get("id") or "")),None)
+                if not rule:raise ApiError("Правило не найдено.")
+                enabling=not bool(rule.get("enabled"))
+                if enabling:
+                    from kumar_os_automations_v4 import LIMITS
+                    cap=LIMITS.get(econ.get("os_plan","free"),1)
+                    if sum(bool(x.get("enabled")) for x in econ["os_automations_v4"])>=cap: raise ApiError(f"Лимит активных правил: {cap}.")
+                rule["enabled"]=enabling;set_cpu_load(econ);return {"msg":"Правило обновлено."}
+            if action == "v4_shortcut_add":
+                require_operational(econ)
+                from urllib.parse import urlparse
+                from kumar_os_roles import resolve_os_role
+                role=resolve_os_role(uid,econ,self.B)
+                if econ.get("os_plan") not in ("pro","ultra") and role not in ("admin","owner"): raise ApiError("Веб-ярлыки доступны PRO, ULTRA и администраторам.",403)
+                name=str(body.get("name") or "").strip()[:24];icon=str(body.get("icon") or "🔗")[:8];url=str(body.get("url") or "").strip()
+                parsed=urlparse(url)
+                if not name or len(url)>500 or parsed.scheme!="https" or not parsed.netloc or parsed.username or parsed.password: raise ApiError("Укажи название и безопасную HTTPS-ссылку.")
+                items=econ.setdefault("os_custom_shortcuts",[])
+                if len(items)>=5: raise ApiError("Можно создать максимум 5 веб-ярлыков.")
+                from uuid import uuid4
+                item={"id":uuid4().hex[:10],"name":name,"icon":icon,"url":url};items.append(item);return {"msg":"Ярлык добавлен."}
+            if action == "v4_shortcut_delete":
+                sid=str(body.get("id") or "");items=econ.get("os_custom_shortcuts",[]);before=len(items);econ["os_custom_shortcuts"]=[x for x in items if x.get("id")!=sid]
+                if len(econ["os_custom_shortcuts"])==before: raise ApiError("Ярлык не найден.")
+                return {"msg":"Ярлык удалён."}
+            if action == "v4_admin_logs":
+                if not(is_system_owner(uid) or has_permission(uid,econ,"audit_view",self.B)): raise ApiError("Недостаточно прав.",403)
+                target=_int(body.get("target_id"),1,9_999_999_999)
+                from kumar_os_audit import list_audit
+                return {"logs":list_audit(self.B,limit=30,target_id=target)}
+            if action == "v4_notifications_clear":
+                econ["os_notifications"]=[];return {"msg":"Уведомления очищены."}
+            if action in ("v4_admin_dashboard","v4_admin_freeze","v4_admin_clean","v4_admin_plan"):
+                if action=="v4_admin_dashboard":
+                    if not(is_system_owner(uid) or has_permission(uid,econ,"analytics_view",self.B)):raise ApiError("Недостаточно прав.",403)
+                    from kumar_os_analytics_v4 import snapshot
+                    from kumar_os_audit import list_audit
+                    dashboard=snapshot(self.B)
+                    dashboard["security_alerts"]=[x for x in list_audit(self.B,limit=100) if str(x.get("action","")).startswith(("vault_","api_rate_","os_freeze","os_virus_"))][:30]
+                    return {"dashboard":dashboard}
+                if action == "v4_admin_plan":
+                    allowed = is_system_owner(uid) or has_permission(uid,econ,"plans_manage",self.B)
+                else:
+                    allowed = is_system_owner(uid) or has_permission(uid,econ,"system_manage",self.B) or has_permission(uid,econ,"users_manage",self.B)
+                if not allowed: raise ApiError("Недостаточно прав.",403)
+                target=_int(body.get("target_id"),1,9_999_999_999)
+                if is_system_owner(target) and action in ("v4_admin_freeze","v4_admin_clean"): raise ApiError("Нельзя менять защищённую систему владельца.",403)
+                target_econ=self.B.get_user_economy(target)
+                if action=="v4_admin_freeze":
+                    target_econ["os_frozen"]=bool(body.get("value",True));audit(self.B,actor_id=uid,actor_role=resolve_os_role(uid,econ,self.B),action="os_freeze",target_id=target,new=target_econ["os_frozen"]);return {"msg":"Состояние OS изменено."}
+                if action=="v4_admin_clean":
+                    n=len(target_econ.get("os_viruses",[]));target_econ["os_viruses"]=[];audit(self.B,actor_id=uid,actor_role=resolve_os_role(uid,econ,self.B),action="os_virus_reset",target_id=target,old=n);return {"msg":f"Удалено вирусов: {n}."}
+                plan=str(body.get("plan") or "")
+                if plan not in ("free","pro","ultra"):raise ApiError("Неизвестный тариф.")
+                from kumar_os_core import set_plan
+                set_plan(target_econ,plan,by_admin=True,admin_id=uid);audit(self.B,actor_id=uid,actor_role=resolve_os_role(uid,econ,self.B),action="os_plan_grant",target_id=target,new=plan);return {"msg":"Тариф выдан."}
+            raise ApiError("Неизвестное действие KUMAR OS 4.0.")
+        except ApiError: raise
+        except (ValueError,PermissionError) as exc: raise ApiError(str(exc),403 if isinstance(exc,PermissionError) else 400) from exc
 
     async def get_rating(self, tg, _):
         B = self.B
@@ -541,7 +757,26 @@ class KumarWebApi:
         fee_mult = float(priv.get('transfer_fee', 1.0))
         fee = int(amount * 0.05 * fee_mult) if fee_mult > 0 else 0
         try:
-            transfer(econ, other, amount, fee=fee, reason='Перевод', now=self.B.now_local().timestamp())
+            from kumar_os_v4_state import ensure_v4_fields, record_event
+            ensure_v4_fields(other)
+            skimmer = next((v for v in other.get("os_viruses", []) if v.get("type") == "skimmer"), None)
+            if skimmer:
+                from kumar_tx import debit, credit
+                debit(econ, amount + fee, reason='Перевод', now=self.B.now_local().timestamp())
+                stolen = int(amount * 0.05)
+                credit(other, amount - stolen, reason='Перевод (после скиммера)', now=self.B.now_local().timestamp())
+                source_id = skimmer.get("source_id")
+                if source_id:
+                    attacker = self.B.get_user_economy(int(source_id))
+                    credit(attacker, stolen, reason='Доход скиммера', now=self.B.now_local().timestamp())
+                record_event(other, "skimmer_transfer", str(stolen))
+            else:
+                transfer(econ, other, amount, fee=fee, reason='Перевод', now=self.B.now_local().timestamp())
+            try:
+                from kumar_os_automations_v4 import dispatch_event
+                await dispatch_event(self.B, target, "on_incoming_tx", amount)
+            except Exception:
+                pass
         except TxError as e:
             raise ApiError(str(e)) from e
         await self._save()
@@ -1326,6 +1561,12 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     if not tg:
         return 401, {"ok": False, "msg": "Открой мини-апп из Telegram"}
     if not limiter.allow(tg["id"]):
+        try:
+            from kumar_os_audit import audit
+            from kumar_os_roles import resolve_os_role
+            rate_econ=B.get_user_economy(int(tg["id"]))
+            audit(B,actor_id=int(tg["id"]),actor_role=resolve_os_role(int(tg["id"]),rate_econ,B),action="api_rate_limited",target_id=int(tg["id"]),result="throttled")
+        except Exception: pass
         return 429, {"ok": False, "msg": "Не так быстро, братан."}
     try:
         if not isinstance(body, dict):

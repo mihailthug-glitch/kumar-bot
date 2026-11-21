@@ -1,0 +1,65 @@
+"""KUMAR OS 4.0 persistent device state and lazy resource accounting."""
+from __future__ import annotations
+import copy, time
+from uuid import uuid4
+BATTERY_REGEN_PER_MINUTE = 0.5
+DEFAULTS = {
+    'os_schema': 4,
+    'os_battery': {'level':100.0,'updated_at':0.0},
+    'os_cpu': {'base':5.0,'updated_at':0.0},
+    'os_viruses': [],
+    'os_installed_apps': ['settings','app_store','defender','terminal','vault'],
+    'os_app_order': ['settings','app_store','defender','terminal','vault'],
+    'os_terminal': {'cooldowns':{},'history':[]},
+    'os_modes': {'stealth':False,'defense':False,'power_save':False},
+    'os_vault': {'pin_hash':'','decoy_pin_hash':'','failed_attempts':0,'locked_until':0.0,'balance':0,'notes':[],'exploits':[]},
+    'os_automations_v4': [], 'os_notifications': [], 'os_theme':'kumar_dark', 'os_ui_sounds':True,
+    'os_frozen':False, 'os_custom_shortcuts':[], 'os_security':{'api_hits':[],'last_alert':0.0},
+    'os_v4_metrics': {'events':{},'recent':[]},
+}
+def ensure_v4_fields(econ:dict, now:float|None=None)->dict:
+    if not isinstance(econ,dict): raise TypeError('economy record must be dict')
+    now=time.time() if now is None else float(now)
+    for k,v in DEFAULTS.items():
+        if k not in econ or econ[k] is None: econ[k]=copy.deepcopy(v)
+    econ['os_schema']=4
+    for k,default in [('os_battery',DEFAULTS['os_battery']),('os_cpu',DEFAULTS['os_cpu']),('os_modes',DEFAULTS['os_modes']),('os_vault',DEFAULTS['os_vault']),('os_terminal',DEFAULTS['os_terminal']),('os_security',DEFAULTS['os_security']),('os_v4_metrics',DEFAULTS['os_v4_metrics'])]:
+        if not isinstance(econ.get(k),dict): econ[k]=copy.deepcopy(default)
+        else:
+            for sk,sv in default.items(): econ[k].setdefault(sk,copy.deepcopy(sv))
+    for k in ('os_viruses','os_installed_apps','os_app_order','os_automations_v4','os_notifications','os_custom_shortcuts'):
+        if not isinstance(econ.get(k),list): econ[k]=copy.deepcopy(DEFAULTS[k])
+    b=econ['os_battery']; b['level']=max(0.0,min(100.0,float(b.get('level',100))))
+    if not b.get('updated_at'): b['updated_at']=now
+    if not isinstance(econ['os_terminal'].get('history'),list): econ['os_terminal']['history']=[]
+    if not isinstance(econ['os_terminal'].get('cooldowns'),dict): econ['os_terminal']['cooldowns']={}
+    for k in ('stealth','defense','power_save'): econ['os_modes'][k]=bool(econ['os_modes'].get(k,False))
+    econ['os_vault']['balance']=max(0,int(econ['os_vault'].get('balance',0) or 0))
+    if econ.get('os_theme') not in {'kumar_dark','kumar_light','cyberpunk','retro_terminal','kumar_gold'}: econ['os_theme']='kumar_dark'
+    return econ
+def battery_level(econ,now=None):
+    ensure_v4_fields(econ,now); now=time.time() if now is None else float(now); b=econ['os_battery']
+    elapsed=max(0,now-float(b['updated_at'])); rate=BATTERY_REGEN_PER_MINUTE-(0.5 if econ['os_modes'].get('stealth') else 0.0)-(0.5 if any(v.get('type')=='miner' for v in econ['os_viruses'] if isinstance(v,dict)) else 0.0); b['level']=max(0.0,min(100,float(b['level'])+elapsed/60*rate)); b['updated_at']=now
+    if b['level']<=5: econ['os_modes']['power_save']=True; econ['os_power_save_auto']=True
+    if b['level']>5 and econ['os_modes'].get('power_save') and econ.get('os_power_save_auto'): econ['os_modes']['power_save']=False
+    return round(b['level'],2)
+def spend_battery(econ,amount,now=None):
+    if isinstance(amount,bool) or float(amount)<0: raise ValueError('Некорректная стоимость батареи.')
+    level=battery_level(econ,now)
+    if level+1e-9<float(amount): raise ValueError('Недостаточно заряда батареи.')
+    econ['os_battery']['level']=round(level-float(amount),2); econ['os_battery']['updated_at']=time.time() if now is None else float(now)
+    if econ['os_battery']['level']<=5: econ['os_modes']['power_save']=True; econ['os_power_save_auto']=True
+    return econ['os_battery']['level']
+def charge_battery(econ,amount=100,now=None):
+    if isinstance(amount,bool) or float(amount)<=0: raise ValueError('Заряд должен быть положительным.')
+    level=battery_level(econ,now); econ['os_battery']['level']=min(100,level+float(amount)); econ['os_battery']['updated_at']=time.time() if now is None else float(now)
+    if econ['os_battery']['level']>5 and econ.get('os_power_save_auto'): econ['os_modes']['power_save']=False; econ.pop('os_power_save_auto',None)
+    return econ['os_battery']['level']
+def set_cpu_load(econ,base=5):
+    ensure_v4_fields(econ); load=float(base)+ (30 if any(v.get('type')=='miner' for v in econ['os_viruses'] if isinstance(v,dict)) else 0)+(15 if econ['os_modes'].get('defense') else 0)
+    load+=min(40,5*sum(bool(a.get('enabled')) for a in econ['os_automations_v4'] if isinstance(a,dict)))
+    econ['os_cpu']={'base':round(min(100,max(0,load)),1),'updated_at':time.time()}; return econ['os_cpu']['base']
+def push_notification(econ,kind,message):
+    ensure_v4_fields(econ); item={'id':uuid4().hex[:12],'kind':str(kind)[:24],'text':str(message)[:400],'ts':time.time(),'read':False}; econ['os_notifications'].append(item); econ['os_notifications']=econ['os_notifications'][-100:]; return item
+def record_event(econ,event,detail=''):
+    ensure_v4_fields(econ); m=econ['os_v4_metrics']; m['events'][event]=int(m['events'].get(event,0))+1; m['recent'].append({'event':str(event)[:40],'detail':str(detail)[:80],'ts':time.time()}); m['recent']=m['recent'][-200:]

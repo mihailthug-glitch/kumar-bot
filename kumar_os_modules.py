@@ -113,10 +113,19 @@ def account_summary(app: Any, user_id: int) -> dict[str, Any]:
         rec = {}
     connected = linked(rec)
     enabled = bool(rec.get("enabled"))
+    phone_masked = ""
+    try:
+        manager = getattr(app, "ACCOUNT_AI", None)
+        if rec.get("phone_enc") and manager:
+            phone_masked = manager._mask_phone(manager._open(rec.get("phone_enc", "")))
+    except Exception:
+        phone_masked = "подключён · номер скрыт"
     return {
         "connected": connected,
         "enabled": user_id in getattr(getattr(app,"ACCOUNT_AI",None),"clients",{}),
         "has_phone": bool(rec.get("phone_enc")),
+        "phone_masked": phone_masked,
+        "status": "running" if user_id in getattr(getattr(app,"ACCOUNT_AI",None),"clients",{}) else ("connected" if connected else "not_connected"),
     }
 
 
@@ -135,3 +144,20 @@ def model_snapshot(app: Any) -> dict[str, Any]:
         "last_working": last,
         "status": {m: ("Последний вызов успешен" if str(status[m]).startswith("OK") else "Последний вызов с ошибкой") for m in active if m in status},
     }
+
+# KUMAR OS 4.0 app store facade; old module-card API remains unchanged.
+def v4_catalog(econ):
+    from kumar_os_modules_v4 import catalog_for
+    return catalog_for(econ)
+
+def v4_install(econ, app_id):
+    from kumar_os_modules_v4 import install
+    return install(econ, app_id)
+
+def v4_uninstall(econ, app_id):
+    from kumar_os_modules_v4 import uninstall
+    return uninstall(econ, app_id)
+
+def v4_reorder(econ, order):
+    from kumar_os_modules_v4 import reorder
+    return reorder(econ, order)

@@ -19,3 +19,12 @@ def unavailable(app, uid, action):
     if action.startswith(("auto_", "aw_")) and not (flags["automations_enabled"] and flags["modules_enabled"]):
         return "Автоматизации временно отключены."
     return ""
+
+# KUMAR OS 4.0 server-side resource / operational gates.
+def require_operational_v4(econ, **kwargs):
+    from kumar_os_access_v4 import require_operational
+    return require_operational(econ, **kwargs)
+
+def set_theme_v4(econ, theme, uid=None):
+    from kumar_os_access_v4 import set_theme
+    return set_theme(econ, theme, uid)

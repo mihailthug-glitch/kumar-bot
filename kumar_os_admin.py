@@ -606,3 +606,20 @@ def change_cap(app, actor, target, key, value):
     caps[key] = value
     audit(app, actor_id=actor,actor_role=resolve_os_role(actor,app.get_user_economy(actor),app),
           target_id=target,action="limit_change",old=old,new=value,reason=key)
+
+# KUMAR OS 4.0 administrative facade; authorization remains centralized in roles.
+def v4_system_overview(app):
+    from kumar_os_analytics_v4 import snapshot
+    return snapshot(app)
+
+def v4_freeze(app, actor_id, target_econ, enabled=True):
+    from kumar_os_admin_v4 import freeze
+    return freeze(app, actor_id, target_econ, enabled)
+
+def v4_clear_viruses(app, actor_id, target_econ):
+    from kumar_os_admin_v4 import clear_viruses
+    return clear_viruses(app, actor_id, target_econ)
+
+def v4_grant_plan(app, actor_id, target_econ, plan):
+    from kumar_os_admin_v4 import grant_plan
+    return grant_plan(app, actor_id, target_econ, plan)

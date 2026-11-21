@@ -234,7 +234,7 @@ class KumarOSManager(PersonalPanels):
         if role == ROLE_OWNER or role == ROLE_ADMIN and any(self._has_perm(user.id,p) for p in PERMISSIONS):
             rows.append([button("🛡 ADMIN CONTROL CENTER", "admin")])
         rows.append([InlineKeyboardButton(text="← Меню Кумара", callback_data="menu:main")])
-        return "<b>KUMAR OS 3.0</b>\n\n" + "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+        return "<b>KUMAR OS 4.0</b>\n\n" + "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
     def render_plan(self, user: types.User) -> tuple[str, InlineKeyboardMarkup]:
         econ = self._econ(user.id, user.first_name)

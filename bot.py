@@ -1588,7 +1588,7 @@ async def load_memory_from_storage():
             print(f"[Ошибка чтения файла памяти]: {e}")
 
     g = get_global_data()
-    if g.get("os_schema_version", 0) < 3:
+    if g.get("os_schema_version", 0) < 4:
         from kumar_os_migration import migrate
         await asyncio.to_thread(migrate, g, MEMORY_FILE)
     for uid, e in g["economy"].items():

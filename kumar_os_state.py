@@ -101,3 +101,9 @@ def restore_backup(econ, uid):
     econ["os_favorites"] = [k for k in p["favorites"] if k in QUICK][:4]
     for key in ("compact_mode", "notify_os", "memory_enabled", "ai_style", "muted"):
         econ["os_settings"][key] = p[key]
+
+# KUMAR OS 4.0 resource state API (kept here as the public state facade).
+from kumar_os_v4_state import (
+    ensure_v4_fields, battery_level, spend_battery, charge_battery,
+    set_cpu_load, push_notification, record_event,
+)
