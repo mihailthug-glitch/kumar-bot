@@ -78,6 +78,13 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 
 /* ===== KUMAR OS / GATE ===== */
 #gate{min-height:70vh;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px 8px 40px}
+.gate-hero{position:relative;overflow:hidden;border:1px solid rgba(184,242,60,.24);border-radius:24px;background:#08090b;box-shadow:0 18px 55px #0009;margin-bottom:2px}
+.gate-hero img{display:block;width:100%;max-height:390px;object-fit:cover;object-position:center 36%;opacity:.88}
+.gate-hero:after{content:"";position:absolute;inset:35% 0 0;background:linear-gradient(transparent,#08090b)}
+.gate-greeting{position:relative;z-index:1;margin:-54px 16px 0;padding:0 4px 15px;font-size:20px;font-weight:800;text-shadow:0 2px 14px #000}
+.gate-greeting span{color:#b8f23c}
+.gate-logo h1{font-size:32px;letter-spacing:.14em}
+.gate-logo p{letter-spacing:.22em}
 .gate-logo{text-align:center;margin-bottom:8px}
 .gate-logo h1{margin:0;font-size:28px;font-weight:800;letter-spacing:.04em}
 .gate-logo p{margin:6px 0 0;color:var(--mu);font-size:13px;letter-spacing:.12em;text-transform:uppercase}
@@ -1115,18 +1122,20 @@ setInterval(()=>{if(!document.hidden)refreshBalance()},30000);
 
 /* ========== GATE + KUMAR OS ========== */
 function viewGate(){
-  const name=esc(S.me?.name||'');
+  const username=String(S.me?.username||'').replace(/^@/,'').trim();
+  const greeting=username?('@'+username):(S.me?.name||'друг');
   return `<div id="gate">
-    <div class="gate-logo"><h1>KUMAR</h1><p>personal system</p></div>
+    <div class="gate-logo"><h1>KUMAR</h1><p>PERSONAL SYSTEM</p></div>
+    <div class="gate-hero"><img src="/launcher-photo" alt="Kumar launcher cover"><div class="gate-greeting">Здравствуй <span>${esc(greeting)}</span></div></div>
     <div class="gate-card" data-shell="kumar">
       <span class="arrow">→</span>
       <h2>Кумар</h2>
-      <p>Игра, склад, район, магазин, Kumreddit и всё остальное. Привет, ${name}.</p>
+      <p>Игра, склад, район, магазин, Kumreddit и всё остальное.</p>
     </div>
     <div class="gate-card os" data-shell="os">
       <span class="arrow">→</span>
-      <h2>KUMAR OS 4.1</h2>
-      <p>Personal Control Center · модули, ИИ, автоматизации, тарифы.</p>
+      <h2>Kumar OS</h2>
+      <p>Personal Control Center · модули, ИИ, автоматизации и тарифы.</p>
     </div>
   </div>`;
 }
@@ -1308,7 +1317,7 @@ function osV4Personal(o){
   const badge=p.connected?(p.running?'<span class="os-badge on">РАБОТАЕТ</span>':'<span class="os-badge dev">ОСТАНОВЛЕН</span>'):'<span class="os-badge off">НЕ ПОДКЛЮЧЁН</span>';
   const conn=p.connected
     ?`<div class="os-row"><span class="k">Аккаунт</span><b>${esc(p.phone)}</b></div><button class="os-btn" data-pk="${p.running?'stop':'start'}">${p.running?'⏹ Остановить':'▶️ Запустить'}</button><button class="os-btn alt" data-pk="reconnect">🔄 Переподключить</button><button class="os-btn danger" data-pk="delete">🗑 Удалить подключение</button>`
-    :(p.configured?'<button class="os-btn" data-pk="connect">Подключить локальную сессию</button>':'<p class="os-muted">Подключение доступно только на собственном сервере с локальной сессией.</p>');
+    :`<div style="border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0;background:var(--s2)"><h3 style="margin:0 0 8px">🔐 Подключение аккаунта</h3><p class="os-muted">Аккаунт ещё не авторизован. Личный Kumar использует защищённую Telegram-сессию. Не отправляй коды входа и пароль в чат.</p>${p.configured?'<button class="os-btn" data-pk="connect">🔗 Подключить аккаунт</button>':'<p class="os-muted">На этом сервере не настроена локальная авторизация для твоего профиля. Открой /menu → ИИ автоответчик в личном чате с ботом и проверь доступные способы подключения.</p>'}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button></div>`;
   const cmds=p.commands.length?p.commands.map(c=>`<div class="os-mod"><div class="grow"><b>.${esc(c.name)}</b><small>${esc(c.instruction)}</small></div><button class="btn alt sm" style="width:auto" data-pk="cmd_toggle" data-name="${esc(c.name)}" data-enabled="${c.enabled?'0':'1'}">${c.enabled?'Выкл':'Вкл'}</button><button class="btn alt sm" style="width:auto" data-pk="cmd_delete" data-name="${esc(c.name)}">×</button></div>`).join(''):'<p class="os-muted">Своих команд пока нет.</p>';
   return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><div class="os-row"><span class="k">Статус</span>${badge}</div><p class="os-muted">Автоответов нет. Аккаунт реагирует только на команды с точкой.</p>${conn}</div>
   <div class="os-card"><h3>Мои команды с точкой</h3><p class="os-muted">Команда пишется в Telegram с точкой в начале. Ты задаёшь, что она делает, и Кумар выполняет эту инструкцию. Лимит — ${p.limit} команд.</p>${cmds}
@@ -1432,9 +1441,9 @@ function osPlan(o){
     <div class="os-row"><span class="k">Стоимость</span><span class="v">${fmt(price)}</span></div>
     <div class="os-row"><span class="k">После покупки</span><span class="v">${fmt(bal-price)}</span></div>
     <button class="os-btn" data-os-buy-pro="1">Купить PRO · ${fmt(price)}</button>
-    <a class="os-btn alt" href="https://t.me/mcvixer" target="_blank" rel="noopener noreferrer">KUMAR ULTRA · Связаться с @mcvixer</a>`;
+    <a class="os-btn alt" href="https://t.me/KNapasovich" target="_blank" rel="noopener noreferrer">KUMAR ULTRA · Связаться с @KNapasovich</a>`;
   } else if(o.plan==='pro'){
-    extra=`<p class="os-muted">Для получения ULTRA свяжись с администратором.</p><a class="os-btn alt" href="https://t.me/mcvixer" target="_blank" rel="noopener noreferrer">KUMAR ULTRA · @mcvixer</a>`;
+    extra=`<p class="os-muted">Для получения ULTRA свяжись с администратором.</p><a class="os-btn alt" href="https://t.me/KNapasovich" target="_blank" rel="noopener noreferrer">KUMAR ULTRA · @KNapasovich</a>`;
   } else {
     extra=`<p class="os-muted">Максимальный уровень доступа.</p>`;
   }

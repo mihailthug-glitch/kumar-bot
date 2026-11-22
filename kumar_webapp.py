@@ -149,7 +149,7 @@ class KumarWebApi:
         chance = min(95, B.get_zamut_win_chance(items, econ) + B._pet_bonus(pet))
         return {
             "garage": garage(econ), "active_car": (vehicle(econ) or {}).get("id", "walk"), "maloy_active": maloy_active(econ, now),
-            "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "is_owner": B.is_owner(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "nickname": str(econ.get("nickname") or ""),
+            "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "is_owner": B.is_owner(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "username": str(tg.get("username") or ""), "nickname": str(econ.get("nickname") or ""),
             "status": str(econ.get("status") or "none"), "role": str(econ.get("role") or "user"),
             "custom_title": str(econ.get("custom_title") or "")[:20], "temp_debuff": str(econ.get("temp_debuff") or ""),
             "god_mode": bool(econ.get("god_mode")), "wanted": int(econ.get("wanted", 0) or 0),
@@ -1735,6 +1735,15 @@ def register(app, B):
             return web.Response(status=500, text="kumar_app.html не найден рядом с bot.py")
         return web.Response(body=body, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-store"})
 
+    async def launcher_photo(request):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_launcher_hero.png")
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except OSError:
+            return web.Response(status=404, text="launcher image not found")
+        return web.Response(body=body, content_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
     async def warehouse_js(request):
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_warehouse.js")
         try:
@@ -1759,5 +1768,6 @@ def register(app, B):
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
     app.router.add_get("/warehouse.js", warehouse_js)
+    app.router.add_get("/launcher-photo", launcher_photo)
     app.router.add_get("/api/{name}", handle)
     app.router.add_post("/api/{name}", handle)
