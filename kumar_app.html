@@ -184,7 +184,8 @@ body.reduce-motion .premium-frame{animation:none!important}
 .game-profile-stats .stat span{color:var(--mu);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
 @keyframes legendPulse{from{filter:brightness(.82);text-shadow:0 0 5px #9333ea}to{filter:brightness(1.5);text-shadow:0 0 8px #c084fc,0 0 22px #9333ea,0 0 34px #7e22ce}}
 
-</style></head><body>
+.roulette-world{position:relative;width:100%;height:300px;border-radius:16px;overflow:hidden;background:radial-gradient(circle at 50% 25%,#1d2a22,#080c0a);border:1px solid var(--bd);margin:4px 0 12px}.roulette-world canvas{display:block;width:100%;height:100%}.roulette-fallback{position:absolute;inset:0;display:grid;place-items:center;color:var(--mu);font-size:13px;pointer-events:none}@media(min-width:700px){.roulette-world{height:380px}}
+.nards-svg{display:block;width:100%;max-width:560px;height:auto;margin:10px auto 0}.nards-svg [data-nard-pt]{cursor:pointer}</style></head><body>
 <div id="app"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs"><div></div></nav><div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
 <script>
@@ -309,9 +310,8 @@ function viewMove(){
   if(zs&&zs.run)zbody=`<div class="res">${z.wait?'🏃 Идёшь на замут…':'🖤 Летишь на Бумере…'}</div><div class="run"><div style="animation-duration:${Math.max(z.wait,1)}s"></div></div>`;
   else if(zs&&zs.msg)zbody=`<div class="res ${zs.kind}">${esc(zs.msg)}</div><button class="btn" style="margin-top:10px" data-do="zamut" ${m.balance<60||m.police||z.ready_ts>Date.now()/1000+S.skew?'disabled':''}>Ещё раз · −60 🚬</button>`;
   const sl=['green',...Array.from({length:11},(_,i)=>i%2?'black':'red')];
-  const wheel=`conic-gradient(from -15deg,${sl.map((s,i)=>`${s==='red'?'#d63a4a':s==='black'?'#2b3038':'#1f9d62'} ${i*30}deg ${i*30+30}deg`).join(',')})`;
   const zamutHtml=`<div class="card"><div class="row"><div class="gauge" style="--p:${z.chance}"><div>${z.chance}%</div></div><div class="grow"><h2 style="margin:0">🎲 Замут</h2><p class="mu" style="margin:4px 0 0">Выплата ${z.reward_min}–${z.reward_max}, взнос 60 · скорость по транспорту, +${z.authority} 🔥 за успех · шанс ${z.chance}% · ожидание ${z.wait?z.wait+' сек.':'мгновенно'} · риск облавы</p></div></div><div style="margin-top:12px">${zbody}</div>${z.car?`<p>🚘 ${esc(z.car.name)} · риск поломки 3% за выезд ${z.car.broken?'· 🔧 сломана':''}</p><button class="btn alt" data-tab="contacts" data-contact="sanya">🔧 Саня и гараж</button>`:''}</div>`;
-  const casinoHtml=`<div class="card"><h2>🎰 Казино</h2><div class="wheelbox"><div id="wheel" style="background:${wheel};transform:rotate(${c.rot}deg)"></div></div>
+  const casinoHtml=`<div class="card"><h2>🎰 Казино</h2><div id="roulette-world" class="roulette-world"><div class="roulette-fallback">Загружаем 3D-стол…</div></div>
   <div class="chips">${[10,50,100,500].map(v=>`<button data-bet="${v}" class="${c.bet===v?'on':''}">${v}</button>`).join('')}<button data-bet="all">Всё</button></div>
   <input id="bet" inputmode="numeric" value="${c.bet}" placeholder="Ставка"><p class="mu" style="margin:6px 0 10px">Красное/чёрное ×2 (48,65%) · зелёное ×36 (2,7%)</p>
   <div class="col"><button class="btn c-red" data-spin="red">🔴 Красное</button><button class="btn c-blk" data-spin="black">⚫ Чёрное</button><button class="btn c-grn" data-spin="green">🟢 ×36</button></div>
@@ -319,11 +319,12 @@ function viewMove(){
   const back=`<button class="btn alt sm" data-move-game="" style="margin-bottom:12px">← Движ</button>`;
   if(S.sub.move==='zamut')return police+back+zamutHtml;
   if(S.sub.move==='roulette')return back+casinoHtml;
+  if(S.sub.move==='nards')return viewNardsPage(back);
   return police+`<h2 style="margin:4px 0 10px">🎮 Движ</h2><div class="work-list">${MOVE_GAMES.map(g=>`<button class="work-job" data-move-game="${g.id}"><div class="work-preview ${g.cls}">${g.icon}</div><div class="work-body"><b>${g.title}</b><p class="mu">${g.desc}</p></div></button>`).join('')}</div>`;
 }
 const ICON_ZAMUT=`<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true"><path d="M4 30 H14 M1 37 H11 M7 44 H15" stroke="#b8f23c" stroke-width="3" stroke-linecap="round"/><path d="M16 40 L19 29 Q21 24 27 24 L40 24 Q46 24 50 29 L56 32 Q60 34 60 39 L60 42 L16 42 Z" fill="#ff5d6c"/><path d="M26 25 L31 16 L41 16 L45 25 Z" fill="#ffc2c9"/><circle cx="27" cy="43" r="6" fill="#16191e" stroke="#e8edf2" stroke-width="2"/><circle cx="49" cy="43" r="6" fill="#16191e" stroke="#e8edf2" stroke-width="2"/></svg>`;
 const ICON_ROULETTE=(()=>{let p='';for(let i=0;i<12;i++){const a0=(i*30-90)*Math.PI/180,a1=((i+1)*30-90)*Math.PI/180;const r=28;const x0=32+r*Math.cos(a0),y0=32+r*Math.sin(a0),x1=32+r*Math.cos(a1),y1=32+r*Math.sin(a1);const col=i%3===0?'#1f9d62':i%2?'#2b3038':'#d63a4a';p+=`<path d="M32 32 L${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${col}"/>`}return `<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true">${p}<circle cx="32" cy="32" r="28" fill="none" stroke="#f5c542" stroke-width="2.5"/><circle cx="32" cy="32" r="5" fill="#f5c542"/></svg>`})();
-const MOVE_GAMES=[{id:'zamut',cls:'gm-zamut',icon:ICON_ZAMUT,title:'🎲 Замут',desc:'Выезд на тачке: шанс, выплата и риск облавы.'},{id:'roulette',cls:'gm-roulette',icon:ICON_ROULETTE,title:'🎰 Рулетка',desc:'Ставь напасы на красное, чёрное или зелёное.'}];
+const MOVE_GAMES=[{id:'zamut',cls:'gm-zamut',icon:ICON_ZAMUT,title:'🎲 Замут',desc:'Выезд на тачке: шанс, выплата и риск облавы.'},{id:'roulette',cls:'gm-roulette',icon:ICON_ROULETTE,title:'🎰 Рулетка',desc:'Ставь напасы на красное, чёрное или зелёное.'},{id:'nards',cls:'gm-nards',icon:'<span style="font-size:52px">♟️</span>',title:'♟️ Нарды',desc:'Длинные нарды: против бота или с другом по приглашению.'}];
 function viewShop(){
   const m=S.me,sub=S.sub.shop;let body;
   if(sub==='market'){
@@ -857,15 +858,27 @@ function viewLg(){
   <p class="mu" style="margin-top:10px">Сегодня подметённых меток: <b id="lg-score">0</b> · Заработано: <b id="lg-earned">0</b> 🚬</p>
   </div>`;
 }
-function inWarehouse(){return S.tab==='work'&&S.sub.work==='warehouse'}
-function inLg(){return S.tab==='work'&&S.sub.work==='lg'}
+function inWarehouse(){return S.tab==='work'&&S.sub.work==='warehouse'&&!!S.sub.mode}
+function inLg(){return S.tab==='work'&&S.sub.work==='lg'&&!!S.sub.mode}
 const WORK_JOBS=[
  {id:'warehouse',icon:'📦',title:'Склад Кумара',tag:'28 🚬 за заказ + бонусы',desc:'Собирай заказы, доставляй их быстро и держи серию. Без дневного лимита.',art:'<div class="pv-stack"><span>📦</span><span>📦</span><span>🚚</span></div>',cls:'wh'},
  {id:'lg',icon:'🧹',title:'LG — Подметальщик',tag:'+200 🚬 / метка',desc:'Ходи по заводу и подметай грязные точки, пока мастер смены подгоняет.',art:'<i class="pv-dirt" style="left:18%;top:28%"></i><i class="pv-dirt" style="left:72%;top:62%"></i><i class="pv-dirt" style="left:56%;top:20%"></i><span class="pv-broom">🧹</span>',cls:'lg'}
 ];
 function viewWork(){
-  if(S.sub.work==='warehouse'||S.sub.work==='lg'){
-    return `<button class="btn alt sm" data-work="" style="margin-bottom:12px">← Все работы</button>${S.sub.work==='warehouse'?viewWarehouse():viewLg()}`;
+  if(MP_GAMES[S.sub.work]){
+    const back=`<button class="btn alt sm" data-work="" style="margin-bottom:12px">← Все работы</button>`;
+    if(!S.sub.mode)return back+viewModeChoice(S.sub.work);
+    if(S.sub.mode==='multi'){
+      const inRoom=S.room&&S.room.game===S.sub.work;
+      if(!inRoom)return back+viewMultiplayer(S.sub.work);
+      if(S.sub.work==='lg'){
+        if(!(S.lgRoom&&S.lgRoom.started))return back+viewMultiplayer('lg');
+        return back+mpLgHeader()+viewLg();
+      }
+      if(S.room.players.length<2)return back+viewMultiplayer('warehouse');
+      return back+`<div class="card" id="wh-partner">${partnerHtml(S.whPartner)}</div>`+viewWarehouse();
+    }
+    return back+`<button class="btn alt sm" data-mode="" style="margin:0 0 12px 8px">👥 Режим</button>`+(S.sub.work==='warehouse'?viewWarehouse():viewLg());
   }
   return `<div class="card"><h2>💼 Работа</h2><p class="mu">Выбери работу. Каждая открывается в отдельном окне.</p></div>
   <div class="work-list">${WORK_JOBS.map(j=>`<button class="work-job" data-work="${j.id}"><div class="work-preview ${j.cls}">${j.art}<span class="pv-cap">Открыть</span></div><div class="work-body"><b>${j.icon} ${j.title}</b><div><span class="tag">${j.tag}</span></div><p class="mu">${j.desc}</p></div></button>`).join('')}</div>`;
@@ -899,7 +912,7 @@ function render(){
   ['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach((k,i)=>document.documentElement.style.removeProperty(k));document.documentElement.style.fontFamily='';
   $('#tabs').style.display='';
   $('#top').style.display='';
-  $('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
+  $('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
@@ -933,13 +946,10 @@ async function spin(color){
   c.busy=true;c.last=null;
   const r=await act('casino',{color,bet:c.bet});
   if(!r.landed){c.busy=false;toast(r.msg||'Ставка не принята','err');return}
-  if(!$('#wheel')){c.busy=false;c.last=r;render();return}
-  const sectors=['green',...Array.from({length:11},(_,i)=>i%2?'black':'red')];
-  const candidates=sectors.map((color,i)=>color===r.landed?i:-1).filter(i=>i>=0);
-  const idx=candidates[Math.floor(Math.random()*candidates.length)],w=$('#wheel');
-  const tgt=(360-idx*30)%360,cur=c.rot%360,next=c.rot+720+((tgt-cur+360)%360);
-  w.classList.add('spin');w.style.transform=`rotate(${next}deg)`;c.rot=next;
-  setTimeout(()=>{c.busy=false;c.last={msg:r.msg,kind:r.kind};render();toast(r.msg,r.kind);if(r.kind==='jackpot'||(r.won&&c.bet>=500))fx()},2700);
+  const candidates=KUMAR_ROULETTE_SECTORS.map((col,i)=>col===r.landed?i:-1).filter(i=>i>=0);
+  const idx=candidates[Math.floor(Math.random()*candidates.length)];
+  const done=()=>{c.busy=false;c.last={msg:r.msg,kind:r.kind};render();toast(r.msg,r.kind);if(r.kind==='jackpot'||(r.won&&c.bet>=500))fx()};
+  if(!window.KumarRoulette.spin(idx,4200,done))setTimeout(done,400);   // 3D не загрузилось: результат всё равно честный
 }
 function setWarehouse(w){S.warehouse={warehouse:w};window.__KUMAR_WAREHOUSE_STATE=w}
 async function needWarehouse(force=false){
@@ -985,30 +995,6 @@ async function zamut(){
   if(r.outcome==='police'){S.me.police=S.me.police||'x'}
   render();if(r.kind==='win')fx();
 }
-async function spin(color){
-  const c=S.c;if(c.busy)return;const inp=$('#bet');c.bet=parseInt(inp.value,10)||0;
-  if(c.bet<1)return toast('Введи ставку','err');
-  c.busy=true;c.last=null;
-  const r=await act('casino',{color,bet:c.bet});
-  if(!r.landed){c.busy=false;toast(r.msg||'Ставка не принята','err');return}
-  if(!$('#wheel')){c.busy=false;c.last=r;render();return}
-  const sectors=['green',...Array.from({length:11},(_,i)=>i%2?'black':'red')];
-  const candidates=sectors.map((color,i)=>color===r.landed?i:-1).filter(i=>i>=0);
-  const idx=candidates[Math.floor(Math.random()*candidates.length)],w=$('#wheel');
-  const tgt=(360-idx*30)%360,cur=c.rot%360,next=c.rot+720+((tgt-cur+360)%360);
-  w.classList.add('spin');w.style.transform=`rotate(${next}deg)`;c.rot=next;
-  setTimeout(()=>{c.busy=false;c.last={msg:r.msg,kind:r.kind};render();toast(r.msg,r.kind);if(r.kind==='jackpot'||(r.won&&c.bet>=500))fx()},2700);
-}
-async function needWarehouse(force=false){
- if(S.warehouse&&!force)return;
- const r=await api('warehouse');if(r.ok){S.warehouse=r; if(inWarehouse())render()}else toast(r.msg||'Не удалось загрузить склад','err');
-}
-async function warehouseAction(action){
- const w=S.warehouse?.warehouse||{};
- const r=await act('warehouse',{action,order_id:w.order_id||''});
- if(r.ok){S.warehouse={warehouse:r.warehouse};window.__KUMAR_WAREHOUSE_STATE=r.warehouse;if(r.me)setMe(r.me,false);render();window.KumarWarehouse?.sync?.(S.warehouse.warehouse)}
-}
-window.__KUMAR_WAREHOUSE_ACTION=warehouseAction;window.__KUMAR_WAREHOUSE_TOAST=(m)=>toast(m,'err');window.__KUMAR_WAREHOUSE_MOVE=async(x,z)=>{const r=await api('warehouse',{action:'move',x,z});if(r.ok&&r.warehouse){S.warehouse={warehouse:r.warehouse};window.__KUMAR_WAREHOUSE_STATE=r.warehouse}};
 async function runOsTerminalCommand(command){
   const input=document.getElementById('v4-terminal-cmd');
   const output=document.getElementById('v4-terminal-out');
@@ -1050,7 +1036,7 @@ document.addEventListener('click',e=>{
 });
 
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('button,[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref]');if(!b)return;const d=b.dataset;
+  const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref]');if(!b)return;const d=b.dataset;
   if(d.donateOpen){await openDonate();return}
   if(d.donateBack){S.shell='gate';render();return}
   if(d.donateBuy){const admin=!!(S.me&&(S.me.is_admin||S.me.is_owner));b.disabled=true;b.textContent='...';const r=await api(admin?'donate_free':'donate_invoice',{product:d.donateBuy});b.disabled=false;b.textContent=admin?'Получить бесплатно':d.donateBuy==='support'?'25 ⭐':d.donateBuy==='mecenat'?'100 ⭐':d.donateBuy==='vip'?'250 ⭐':'500 ⭐';if(r.ok){toast(r.msg||(admin?'Выдано бесплатно':'Счёт отправлен в чат'));S.donate=await api('donate');render();}else toast(r.msg||'Не удалось выполнить покупку','err');return}
@@ -1308,8 +1294,22 @@ document.addEventListener('click',async e=>{
   if(d.contact!==undefined){S.contact=d.contact;S.contactResult='';if(!d.tab)return render()}
   if(d.contactsRefresh){await need('contacts','contacts',true);return}
   if(d.back!==undefined){const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:'home';S.prevTab='home';S.tab=t;scrollTo(0,0);hap();return render()}
-  if(d.moveGame!==undefined){S.sub.move=d.moveGame;scrollTo(0,0);hap();return render()}
-  if(d.work!==undefined){S.sub.work=d.work;if(d.work==='warehouse')S.warehouse=null;scrollTo(0,0);hap();return render()}
+  if(d.moveGame!==undefined){S.sub.move=d.moveGame;S.sub.mode='';scrollTo(0,0);hap();return render()}
+  if(d.modeSet!==undefined){S.sub.mode=d.modeSet;scrollTo(0,0);hap();if(d.modeSet==='multi')await loadRooms();return render()}
+  if(d.mode!==undefined){S.sub.mode='';scrollTo(0,0);hap();return render()}
+  if(d.nardsSolo!==undefined){S.sub.mode='solo';await nardsAct('solo');return render()}
+  if(d.nardsStart!==undefined){await nardsAct('start');return render()}
+  if(d.lgStart!==undefined){const r=await act('lg_room',{action:'start'});if(r.ok)S.lgRoom=r.lg_room||null;return render()}
+  if(d.nardsRoll!==undefined){await nardsAct('roll');return render()}
+  if(d.nardPt!==undefined){await nardsPoint(d.nardPt);return render()}
+  if(d.roomCreate!==undefined){await roomAct('create',{game:d.roomCreate});return render()}
+  if(d.roomJoin!==undefined){await roomAct('join',{code:(document.getElementById('mp-code')?.value||'').trim()});return render()}
+  if(d.roomAccept!==undefined){await roomAct('accept',{code:d.roomAccept});return render()}
+  if(d.roomDecline!==undefined){await roomAct('decline',{code:d.roomDecline});return render()}
+  if(d.roomLeave!==undefined){await roomAct('leave');return render()}
+  if(d.roomSearch!==undefined){await roomSearch();return render()}
+  if(d.roomInvite!==undefined){await roomAct('invite',{target:d.roomInvite});return render()}
+  if(d.work!==undefined){S.sub.work=d.work;S.sub.mode='';if(d.work==='warehouse')S.warehouse=null;scrollTo(0,0);hap();return render()}
   if(d.tab){if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
   if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
@@ -1394,13 +1394,336 @@ async function refreshBalance(){
 setInterval(()=>{if(!document.hidden&&['kumreddit','profile'].includes(S.tab)&&!S.busy&&!S.socialEditing&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))refreshSocial()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBalance()});
 setInterval(()=>{if(!document.hidden)refreshBalance()},30000);
+setInterval(async()=>{
+  if(document.hidden||S.busy||S.tab!=='work'||S.sub.mode!=='multi'||!MP_GAMES[S.sub.work])return;
+  const before=JSON.stringify([S.room,S.roomInvites]);
+  const r=await api('rooms');if(!r.ok)return;
+  applyRoomState(r);
+  if(JSON.stringify([S.room,S.roomInvites])!==before){
+    S.roomQuery=document.getElementById('mp-search')?.value??S.roomQuery;
+    render();
+  }
+},4000);
 /* ---------- старт ---------- */
+/* ========== 3D РУЛЕТКА (Three.js r128) ========== */
+const KUMAR_ROULETTE_SECTORS=['green',...Array.from({length:11},(_,i)=>i%2?'black':'red')];
+window.KumarRoulette=(()=>{
+  const SEG=Math.PI*2/KUMAR_ROULETTE_SECTORS.length;
+  const R=2.4;
+  const COLORS={green:0x1f9d62,red:0xd63a4a,black:0x2b3038};
+  let scene=null,camera=null,renderer=null,wheel=null,ball=null,raf=0,running=false,anim=null;
+  const easeOut=t=>1-Math.pow(1-t,3), easeOut4=t=>1-Math.pow(1-t,4);
+  function ensure(){
+    if(scene)return true;
+    if(!window.THREE)return false;
+    const T=THREE;
+    scene=new T.Scene();
+    camera=new T.PerspectiveCamera(36,1,0.1,100);
+    camera.position.set(0,9.5,8.5);camera.lookAt(0,0,0);
+    renderer=new T.WebGLRenderer({antialias:true,alpha:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+    renderer.setClearColor(0x000000,0);
+    scene.add(new T.AmbientLight(0xffffff,0.55));
+    const sun=new T.DirectionalLight(0xfff4d6,0.9);sun.position.set(4,9,6);scene.add(sun);
+    const glow=new T.PointLight(0xffc83d,0.8,14);glow.position.set(0,3,0);scene.add(glow);
+    wheel=new T.Group();scene.add(wheel);
+    const wood=new T.MeshStandardMaterial({color:0x3a2a14,roughness:0.5,metalness:0.4});
+    const base=new T.Mesh(new T.CylinderGeometry(R+0.3,R+0.45,0.4,64),wood);
+    base.position.y=-0.08;wheel.add(base);
+    const gold=new T.MeshStandardMaterial({color:0xf5c542,metalness:0.8,roughness:0.25});
+    for(let i=0;i<KUMAR_ROULETTE_SECTORS.length;i++){
+      const pocket=new T.Mesh(new T.CylinderGeometry(R,R,0.3,8,1,false,i*SEG,SEG),
+        new T.MeshStandardMaterial({color:COLORS[KUMAR_ROULETTE_SECTORS[i]],roughness:0.35,metalness:0.15}));
+      pocket.position.y=0.15;wheel.add(pocket);
+      const div=new T.Mesh(new T.BoxGeometry(0.06,0.36,R*0.98),gold);
+      div.position.set(Math.sin(i*SEG)*R/2,0.18,Math.cos(i*SEG)*R/2);
+      div.rotation.y=i*SEG;wheel.add(div);
+    }
+    const hub=new T.Mesh(new T.CylinderGeometry(R*0.42,R*0.5,0.5,48),new T.MeshStandardMaterial({color:0x14201a,roughness:0.6}));
+    hub.position.y=0.2;wheel.add(hub);
+    const hubRing=new T.Mesh(new T.TorusGeometry(R*0.42,0.07,12,64),gold);
+    hubRing.rotation.x=Math.PI/2;hubRing.position.y=0.45;wheel.add(hubRing);
+    const rim=new T.Mesh(new T.TorusGeometry(R+0.05,0.09,12,96),gold);
+    rim.rotation.x=Math.PI/2;rim.position.y=0.36;wheel.add(rim);
+    const track=new T.Mesh(new T.TorusGeometry(R*0.93,0.035,8,96),gold);
+    track.rotation.x=Math.PI/2;track.position.y=0.36;scene.add(track);
+    ball=new T.Mesh(new T.SphereGeometry(0.13,24,16),new T.MeshStandardMaterial({color:0xffffff,roughness:0.15,metalness:0.1}));
+    ball.visible=false;scene.add(ball);
+    const ptr=new T.Mesh(new T.ConeGeometry(0.2,0.5,16),gold);
+    ptr.rotation.x=Math.PI;ptr.position.set(0,0.8,R+0.6);scene.add(ptr);
+    return true;
+  }
+  function placeBall(angle,radius,y){
+    ball.position.set(Math.sin(angle)*radius,y,Math.cos(angle)*radius);
+  }
+  function resize(host){
+    const w=host.clientWidth,h=host.clientHeight;
+    if(!w||!h)return;
+    if(renderer.domElement.width!==Math.round(w*renderer.getPixelRatio())||renderer.domElement.height!==Math.round(h*renderer.getPixelRatio())){
+      renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+    }
+  }
+  function tick(){
+    const host=document.getElementById('roulette-world');
+    if(!host){running=false;return}
+    if(renderer.domElement.parentNode!==host)host.appendChild(renderer.domElement);
+    resize(host);
+    if(anim){
+      const t=Math.min(1,(performance.now()-anim.t0)/anim.dur);
+      wheel.rotation.y=anim.phi0+(anim.phiF-anim.phi0)*easeOut(t);
+      const bt=easeOut4(t);
+      const angle=anim.ballK*(1-bt);
+      let radius=R*0.93,y=0.45;
+      if(t>0.55){const k=(t-0.55)/0.45;radius=R*0.93-(R*0.93-R*0.8)*k*k;y=0.45+(t>0.9?0.1*Math.abs(Math.sin((t-0.9)*90))*(1-t)*10:0)}
+      placeBall(angle,radius,y);
+      if(t>=1){const a=anim;anim=null;wheel.rotation.y=a.phiF;placeBall(0,R*0.8,0.45);setTimeout(a.done,500)}
+    }
+    renderer.render(scene,camera);
+    raf=requestAnimationFrame(tick);
+  }
+  function startLoop(){if(!running){running=true;raf=requestAnimationFrame(tick)}}
+  return{
+    mount(){
+      const host=document.getElementById('roulette-world');
+      if(!host)return;
+      if(!ensure()){const f=host.querySelector('.roulette-fallback');if(f)f.textContent='3D-стол не загрузился, обнови страницу';return}
+      startLoop();
+    },
+    spin(idx,duration,done){
+      const host=document.getElementById('roulette-world');
+      if(!host||!ensure())return false;
+      const phi0=wheel.rotation.y;
+      const base=-(idx+0.5)*SEG;                              // центр сектора уходит под указатель (угол 0)
+      const minTarget=phi0+Math.PI*2*3;
+      const phiF=base+Math.PI*2*Math.ceil((minTarget-base)/(Math.PI*2));
+      ball.visible=true;
+      anim={t0:performance.now(),dur:duration,phi0,phiF,ballK:Math.PI*2*(5+Math.random()*2)+Math.random()*Math.PI*2,done};
+      startLoop();
+      return true;
+    }
+  };
+})();
+
+
+/* ========== МУЛЬТИПЛЕЕР: комнаты, поиск, приглашения, код ========== */
+const MP_GAMES={lg:'LG — Подметальщик',warehouse:'Склад Кумара',nards:'Нарды'};
+S.room=null;S.roomMe=null;S.nards=null;S.nardSel=null;S.lgRoom=null;S.whPartner=null;S.roomInvites=[];S.roomSearch=[];S.roomQuery='';S.roomSearchMsg='';
+function applyRoomState(r){if(!r)return;S.room=r.room||null;S.roomMe=r.me||null;S.roomInvites=r.invites||[]}
+async function loadRooms(){const r=await api('rooms');if(r.ok)applyRoomState(r);return r}
+async function roomAct(action,body){const r=await act('rooms',Object.assign({action},body||{}));if(r.ok)applyRoomState(r);return r}
+async function roomSearch(){
+  const q=(document.getElementById('mp-search')?.value||'').trim();
+  S.roomQuery=q;
+  const r=await api('search',{q});
+  S.roomSearch=r.ok?(r.players||[]).filter(p=>!p.hidden&&p.id):[];
+  S.roomSearchMsg=r.ok?(r.msg||''):(r.msg||'Ошибка поиска');
+}
+function viewModeChoice(g){
+  return `<div class="card"><h2>${MP_GAMES[g]}</h2><p class="mu">Как будем играть?</p>
+    <div class="game-grid" style="grid-template-columns:1fr 1fr">
+      <button data-mode-set="solo">🙋 Одиночный<small>играешь один</small></button>
+      <button data-mode-set="multi">👥 Мультиплеер<small>с другом: приглашение или код</small></button>
+    </div></div>`;
+}
+function viewMultiplayer(g){
+  const room=S.room&&S.room.game===g?S.room:null;
+  const otherRoom=S.room&&S.room.game!==g?S.room:null;
+  const invites=(S.roomInvites||[]).filter(i=>i.game===g).map(i=>`<div class="card">
+      <b>${i.from_name}</b> зовёт в игру
+      <div class="row" style="margin-top:8px;gap:8px">
+        <button class="btn sm" data-room-accept="${esc(i.code)}">Принять</button>
+        <button class="btn alt sm" data-room-decline="${esc(i.code)}">Отклонить</button>
+      </div></div>`).join('');
+  const roomCard=room?`<div class="card">
+      <div class="row between"><b>Комната</b><span class="tag">${room.players.length}/${room.max_players}</span></div>
+      <p class="mu" style="margin:8px 0 4px">Код для входа:</p>
+      <div style="font:800 30px/1.1 ui-monospace,monospace;letter-spacing:.18em;text-align:center;padding:10px;border-radius:12px;background:var(--s2);border:1px solid var(--bd)">${esc(room.code)}</div>
+      <p style="margin:10px 0 4px">Игроки: ${room.players.map(p=>`<b>${p.name}</b>`).join(' · ')}</p>
+      ${room.pending.length?`<p class="mu">Ждём ответа: ${room.pending.map(p=>p.name).join(', ')}</p>`:''}
+      ${room.game==='lg'?`<button class="btn" data-lg-start="1" style="margin-top:10px" ${S.roomMe===room.host_id&&room.players.length>=2?'':'disabled'}>▶ Начать смену</button>${S.roomMe===room.host_id?'':'<p class="mu" style="font-size:12px">Смену запускает создатель комнаты.</p>'}`:room.game==='warehouse'?'<p class="mu" style="margin-top:10px;font-size:12px">Ждём второго игрока. Когда оба в комнате, у каждого видна смена напарника.</p>':room.game==='nards'?`<button class="btn" data-nards-start="1" style="margin-top:10px" ${S.roomMe===room.host_id&&room.players.length>=2?'':'disabled'}>▶ Начать партию</button>${S.roomMe===room.host_id?'':'<p class="mu" style="font-size:12px">Партию запускает создатель комнаты.</p>'}`:'<button class="btn" disabled style="margin-top:10px">▶ Старт — в следующем этапе</button>'}
+      <button class="btn alt sm" data-room-leave="1" style="margin-top:8px">Выйти из комнаты</button>
+    </div>`:`<div class="card">
+      <p class="mu">${otherRoom?'Ты сейчас в комнате другой игры. Создание новой комнаты выйдет из неё.':'Комнаты пока нет. Создай её или пригласи игрока.'}</p>
+      <button class="btn" data-room-create="${g}">➕ Создать комнату</button>
+    </div>`;
+  const results=S.roomSearch.map(p=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--bd)">
+      <div class="grow"><b>${esc(p.name)}</b><div class="mu" style="font-size:11px">ID ${esc(p.id)}</div></div>
+      <button class="btn sm" data-room-invite="${esc(p.id)}" ${room?'':'disabled'}>Пригласить</button></div>`).join('');
+  return `<div class="card"><h2>👥 ${MP_GAMES[g]}</h2>
+    ${invites}${roomCard}
+    <h3 style="margin:14px 0 6px">Поиск игроков</h3>
+    <div class="row" style="gap:8px"><input id="mp-search" maxlength="40" placeholder="Ник или ID" value="${esc(S.roomQuery)}" class="grow">
+      <button class="btn alt sm" data-room-search="1">Искать</button></div>
+    ${!room?'<p class="mu" style="font-size:12px">Чтобы пригласить, сначала создай комнату.</p>':''}
+    <div style="margin-top:6px">${results||`<p class="mu">${esc(S.roomSearchMsg||'Введи ник или ID игрока.')}</p>`}</div>
+    <h3 style="margin:14px 0 6px">Пригласить по коду</h3>
+    <p class="mu" style="font-size:12px">Создай комнату и отправь код второму игроку: он введёт его ниже.</p>
+    ${room?'':`<button class="btn alt" data-room-create="${g}">Показать код</button>`}
+    <h3 style="margin:14px 0 6px">Войти по коду</h3>
+    <div class="row" style="gap:8px"><input id="mp-code" inputmode="numeric" maxlength="6" placeholder="6 цифр" class="grow">
+      <button class="btn" data-room-join="1">Войти</button></div>
+  </div>`;
+}
+/* ========== LG И СКЛАД В МУЛЬТИПЛЕЕРЕ ========== */
+function partnerHtml(p){
+  if(!p)return '<p class="mu">Напарник ещё не в комнате.</p>';
+  return `<b>Напарник: ${p.name}</b> · ${p.shift_active?'на смене 🟢':'смена не начата ⚪'}
+    <div class="mu" style="font-size:12px;margin-top:4px">Заказов: ${p.orders_done} · уровень ${p.level} · серия ${p.streak}${p.cargo?' · везёт: '+esc(p.cargo):''}</div>`;
+}
+function mpLgHeader(){
+  const lr=S.lgRoom||{},sc=lr.scores||{},names=lr.names||{},me=String(S.roomMe);
+  const other=(S.room?.players||[]).find(p=>String(p.id)!==me);
+  return `<div class="card" id="lg-mp-score"><b>Общая смена</b> · первым подметает — тот и получает напасы
+    <div style="margin-top:6px">Ты: <b>${sc[me]||0}</b>${other?` · ${other.name}: <b>${sc[String(other.id)]||0}</b>`:''}</div></div>`;
+}
+/* ========== НАРДЫ (длинные): соло против бота и партия в комнате ========== */
+const DICE_FACES=['⚀','⚁','⚂','⚃','⚄','⚅'];
+async function nardsAct(action,body){
+  const r=await act('nards',Object.assign({action},body||{}));
+  if(r.ok){S.nards=r.nards||null;S.nardSel=null;if(r.nards&&r.nards.winner&&r.nards.winner===r.nards.seat)fx()}
+  return r;
+}
+async function nardsPoint(tok){
+  const v=S.nards;if(!v||v.winner)return;
+  const key=(tok==='off'||tok==='bar')?tok:Number(tok);
+  if(!v.my_turn||!v.rolled){S.nardSel=null;return toast('Сейчас ход соперника или нужно бросить кубики','err')}
+  if(S.nardSel!==null){
+    const m=(v.legal||[]).find(x=>x.from===S.nardSel&&x.to===key);
+    if(m)return nardsAct('move',{from:m.from,to:m.to});
+  }
+  if((v.legal||[]).some(x=>x.from===key)){S.nardSel=key}
+  else{S.nardSel=null;toast('Отсюда сейчас нельзя ходить')}
+}
+function nardsBoardSvg(v){
+  const seat=v.seat;
+  const legal=v.legal||[];
+  const froms=new Set(legal.map(m=>m.from));
+  const tos=new Set(legal.map(m=>m.to));
+  const sel=S.nardSel;
+  const colX=i=>22+i*38+(i>=6?18:0)+16;
+  const COL={white:'#f5f1e6',black:'#1c1c1c'};
+  const ST={white:'#9a9078',black:'#555'};
+  let out=`<svg class="nards-svg" viewBox="0 0 540 330" role="img" aria-label="Доска длинных нард">`;
+  out+=`<rect x="0" y="0" width="540" height="330" rx="14" fill="#2a1d12"/>`;
+  out+=`<rect x="246" y="0" width="30" height="330" fill="#1a120a"/>`;
+  for(let i=0;i<12;i++){
+    const x=colX(i);
+    const a=13+i;                       // верхний ряд: абс. 13..24
+    const b=12-i;                       // нижний ряд: абс. 12..1
+    const top=(i%2)?'#5b3d22':'#3a2a1a', bot=(i%2)?'#3a2a1a':'#5b3d22';
+    out+=`<polygon points="${x-17},14 ${x+17},14 ${x},150" fill="${top}"/>`;
+    out+=`<polygon points="${x-17},316 ${x+17},316 ${x},180" fill="${bot}"/>`;
+    out+=`<text x="${x}" y="8" font-size="9" text-anchor="middle" fill="#c9b28a">${a}</text>`;
+    out+=`<text x="${x}" y="328" font-size="9" text-anchor="middle" fill="#c9b28a">${b}</text>`;
+    if(sel===a)out+=`<polygon points="${x-17},14 ${x+17},14 ${x},150" fill="none" stroke="#b8f23c" stroke-width="3"/>`;
+    if(sel===b)out+=`<polygon points="${x-17},316 ${x+17},316 ${x},180" fill="none" stroke="#b8f23c" stroke-width="3"/>`;
+    for(const [pt,top_] of [[a,true],[b,false]]){
+      const o=v.points[pt-1];
+      const n=o?o.n:0;
+      const shown=Math.min(n,6);
+      for(let k=0;k<shown;k++){
+        const cy=top_?26+k*22:304-k*22;
+        out+=`<circle cx="${x}" cy="${cy}" r="11" fill="${COL[o.owner]}" stroke="${ST[o.owner]}" stroke-width="1.5"/>`;
+      }
+      if(n>6){const cy=top_?26+5*22:304-5*22;out+=`<text x="${x}" y="${cy+4}" font-size="11" font-weight="700" text-anchor="middle" fill="#ff7a3d">+${n-6}</text>`}
+      if(tos.has(pt)){const cy=top_?26+Math.min(n,5)*22:304-Math.min(n,5)*22;out+=`<circle cx="${x}" cy="${cy}" r="8" fill="none" stroke="#35d98a" stroke-width="3"/>`}
+      const hit=froms.has(pt)||tos.has(pt);
+      out+=`<rect x="${x-18}" y="${top_?10:180}" width="36" height="${top_?140:140}" fill="transparent" ${(froms.has(pt)||tos.has(pt))?`data-nard-pt="${pt}" style="cursor:pointer"`:`data-nard-pt="${pt}"`}/>`;
+    }
+  }
+  // бар (вход)
+  const myBar=seat?v.bar[seat]:0;
+  if(sel==='bar')out+=`<rect x="246" y="120" width="30" height="90" fill="none" stroke="#b8f23c" stroke-width="3"/>`;
+  out+=`<circle cx="261" cy="150" r="12" fill="${COL.white}" stroke="${ST.white}"/><text x="261" y="154" font-size="11" font-weight="700" text-anchor="middle" fill="#1c1c1c">${v.bar.white}</text>`;
+  out+=`<circle cx="261" cy="180" r="12" fill="${COL.black}" stroke="${ST.black}"/><text x="261" y="184" font-size="11" font-weight="700" text-anchor="middle" fill="#f5f1e6">${v.bar.black}</text>`;
+  if(froms.has('bar'))out+=`<rect x="246" y="120" width="30" height="90" fill="transparent" data-nard-pt="bar" style="cursor:pointer"/>`;
+  else if(myBar)out+=`<rect x="246" y="120" width="30" height="90" fill="transparent" data-nard-pt="bar"/>`;
+  // выход (off)
+  const offHit=tos.has('off');
+  out+=`<rect x="500" y="110" width="34" height="110" rx="8" fill="${offHit?'#35d98a22':'#0000'}" stroke="${offHit?'#35d98a':'#7a6242'}" stroke-width="${offHit?3:1}" ${offHit?'data-nard-pt="off" style="cursor:pointer"':''}/>`;
+  out+=`<text x="517" y="128" font-size="9" text-anchor="middle" fill="#c9b28a">OFF</text>`;
+  out+=`<text x="517" y="150" font-size="13" font-weight="700" text-anchor="middle" fill="#f5f1e6">${v.off.white}</text>`;
+  out+=`<text x="517" y="200" font-size="13" font-weight="700" text-anchor="middle" fill="#f5f1e6">${v.off.black}</text>`;
+  out+=`</svg>`;
+  return out;
+}
+function viewNardsPage(back){
+  const v=S.nards;
+  if(!S.sub.mode)return back+viewModeChoice('nards');
+  const switcher=`<button class="btn alt sm" data-mode="" style="margin:0 0 12px 8px">👥 Режим</button>`;
+  if(S.sub.mode==='multi'&&!(v&&v.mode==='multi'))return back+switcher+viewMultiplayer('nards');
+  if(S.sub.mode==='solo'&&!(v&&v.mode==='solo'))return back+switcher+`<div class="card"><h2>♟️ Нарды</h2><p class="mu">Ты играешь белыми против бота. Длинные нарды: кубики, блоки, выбивание и выход.</p><button class="btn" data-nards-solo="1">Начать партию</button></div>`;
+  return back+switcher+viewNardsBoard();
+}
+function viewNardsBoard(){
+  const v=S.nards;
+  const names=v.names||{};
+  const me=v.seat, other=me==='white'?'black':'white';
+  const colorName=c=>c==='white'?'белые':'чёрные';
+  let status;
+  if(v.winner){status=`🏆 ${(names[v.winner]||'')} победил${v.mult>1?' · марс ×2':''}`}
+  else if(v.phase==='opening'){status=v.can_roll?'Брось кубик за начало хода':'Ждём соперника: он тоже бросает за начало'}
+  else if(v.my_turn){status=v.rolled?'Твой ход: выбери шашку, затем точку':'Твой ход: брось кубики'}
+  else{status=`Ход: ${(names[v.turn]||'')}`}
+  const dice=v.dice&&v.dice.length?`<div style="font-size:34px;letter-spacing:6px;margin:6px 0">${v.dice.map(d=>DICE_FACES[d-1]).join(' ')}</div>`:'';
+  const action=(v.can_roll&&!v.winner)?`<button class="btn" data-nards-roll="1" style="margin:6px 0">🎲 ${v.phase==='opening'?'Бросить за начало':'Бросить кубики'}</button>`:'';
+  const newGame=(v.winner&&v.mode==='solo')?`<button class="btn alt" data-nards-solo="1" style="margin:6px 0">Новая партия</button>`:'';
+  const who=v.mode==='solo'?`Ты — белые, бот — чёрные`:`Ты — ${colorName(me)} · соперник: ${(names[other]||'')}`;
+  return `<div class="card"><h2>♟️ Нарды</h2><p class="mu" style="margin:0 0 6px">${who}</p>
+    <div style="font-weight:700">${status}</div>${dice}${action}${newGame}
+    ${nardsBoardSvg(v)}
+    <p class="mu" style="font-size:12px">Нажми свою шашку, затем подсвеченную точку. Вход с бара — нажми шашку в центре. Выход — подсвеченная рамка справа.</p>
+  </div>`;
+}
+async function refreshLgRoom(){
+  const r=await api('lg_room');if(!r.ok)return;
+  const was=!!(S.lgRoom&&S.lgRoom.started);
+  S.lgRoom=r.lg_room||null;
+  const now=!!(S.lgRoom&&S.lgRoom.started);
+  if(now){window.KumarLG?.setSpots?.(S.lgRoom.spots)}
+  if(was!==now)render();
+  else if(now){const el=document.getElementById('lg-mp-score');if(el)el.outerHTML=mpLgHeader()}
+}
+/* Опрос LG и склада в мультиплеере */
+setInterval(async()=>{
+  if(document.hidden||S.busy||S.tab!=='work'||S.sub.mode!=='multi')return;
+  if(S.sub.work==='lg')return refreshLgRoom();
+  if(S.sub.work==='warehouse'){
+    const r=await api('wh_room');if(!r.ok)return;
+    const before=JSON.stringify(S.whPartner);S.whPartner=r.partner||null;
+    const el=document.getElementById('wh-partner');
+    if(el&&JSON.stringify(S.whPartner)!==before)el.innerHTML=partnerHtml(S.whPartner);
+  }
+},1500);
+
+/* Опрос партии и комнаты, пока открыты нарды в мультиплеере */
+setInterval(async()=>{
+  if(document.hidden||S.busy||S.tab!=='move'||S.sub.move!=='nards'||S.sub.mode!=='multi')return;
+  const before=JSON.stringify([S.nards,S.room,S.roomInvites]);
+  const [g,rm]=await Promise.all([api('nards'),api('rooms')]);
+  if(g.ok)S.nards=g.nards||null;
+  if(rm.ok)applyRoomState(rm);
+  if(JSON.stringify([S.nards,S.room,S.roomInvites])!==before)render();
+},2500);
+
+/* Ссылка из Telegram-уведомления: /app?room=CODE — сразу принимаем приглашение и открываем игру */
+async function handleDeepRoom(){
+  const code=new URLSearchParams(location.search).get('room');
+  if(!code)return;
+  const r=await api('rooms',{action:'accept',code});
+  if(!r.ok){toast(r.msg||'Приглашение не найдено','err');return}
+  applyRoomState(r);
+  if(r.room.game==='nards'){S.tab='move';S.sub.move='nards';S.sub.mode='multi';return}
+  if(!MP_GAMES[r.room.game]){toast('Эта игра скоро появится','err');return}
+  S.tab='work';S.sub.work=r.room.game;S.sub.mode='multi';
+}
+
 (async function(){
   $('#view').innerHTML='<div class="skel"></div><div class="skel"></div>';
   if(!tg||!tg.initData){$('#view').innerHTML='<div class="card"><h2>Открой из Telegram</h2><p class="mu">Мини-апп бота. Кнопка «Открыть» или /app.</p></div>';return}
   const r=await api('me');
   if(!r.ok){$('#view').innerHTML=`<div class="card"><h2>Не получилось войти</h2><p class="mu">${esc(r.msg||'Ошибка')}</p></div>`;return}
-  S.skew=r.me.now-Date.now()/1000;S.me=r.me;S.shell='gate';header();render();
+  S.skew=r.me.now-Date.now()/1000;S.me=r.me;S.shell='gate';await handleDeepRoom();header();render();
 })();
 
 
@@ -1811,7 +2134,9 @@ window.KumarLG=(()=>{
     {x:420,y:270,name:'Отгрузка'},{x:260,y:70,name:'Офис'},{x:270,y:290,name:'Столовая'},
     {x:180,y:180,name:'Конвейер'},{x:350,y:180,name:'Стеллажи'}
   ];
+  function setSpots(spots){marks=(spots||[]).map(s=>({id:s.id,x:s.x,y:s.y,name:s.name,loc:s.loc,pulse:s.id*1.7}))}
   function spawnMarks(){
+    if(S.sub.mode==='multi')return;
     const need=4-marks.length;
     const used=new Set(marks.map(m=>m.loc));
     let tries=0;
@@ -1994,6 +2319,14 @@ window.KumarLG=(()=>{
     const idx=marks.indexOf(near);
     if(idx>=0)marks.splice(idx,1);
     score++;earned+=REWARD;
+    if(S.sub.mode==='multi'){
+      const spotId=near.id;near=null;
+      act('lg_room',{action:'claim',spot:spotId}).then(r=>{
+        if(r.ok&&r.lg_room){S.lgRoom=r.lg_room;setSpots(r.lg_room.spots);render()}
+        else if(!r.ok){toast(r.msg||'Метку уже подмели','err');S.lgRoom=null;refreshLgRoom()}
+      });
+      return;
+    }
     const sc=document.getElementById('lg-score'),er=document.getElementById('lg-earned');
     if(sc)sc.textContent=score;if(er)er.textContent=earned;
     act('lg',{action:'sweep'}).then(r=>{
@@ -2035,7 +2368,8 @@ window.KumarLG=(()=>{
     canvas.width=W;canvas.height=H;
     canvas.style.width='100%';canvas.style.height='100%';
     ctx=canvas.getContext('2d');
-    if(!marks.length)spawnMarks();
+    if(S.sub.mode==='multi'){if(S.lgRoom&&S.lgRoom.spots)setSpots(S.lgRoom.spots)}
+    else if(!marks.length)spawnMarks();
     bindJoystick();
     const btn=document.getElementById('lg-interact');
     if(btn){btn.onclick=startSweep}
@@ -2044,7 +2378,7 @@ window.KumarLG=(()=>{
     if(sc)sc.textContent=score;if(er)er.textContent=earned;
   }
   function unmount(){running=false;cancelAnimationFrame(raf);raf=0}
-  return{mount,unmount};
+  return{mount,unmount,setSpots};
 })();
 ;
 </script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="this.onerror=null;var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';f.onload=function(){window.KumarWarehouse&&window.KumarWarehouse.mount()};document.head.appendChild(f)"></script><script src="/warehouse.js"></script></body></html>

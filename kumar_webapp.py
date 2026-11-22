@@ -19,6 +19,7 @@ from kumar_fun import DistrictFun, lucky_find, news, COLLECTIBLES
 from kumar_progression import sync, THEMES, BADGES, upgrade_business
 from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
 from kumar_warehouse import Warehouse, WarehouseError
+from kumar_rooms import GAMES as ROOM_GAMES, MAX_PLAYERS as ROOM_MAX_PLAYERS
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
@@ -1381,6 +1382,262 @@ class KumarWebApi:
             msg, kind = f"🚔 Повязали: −{la} авторитета, −{lb} напасов.", "err"
         await self._save()
         return {"msg": msg, "kind": kind}
+
+    # ----- мультиплеер: комнаты, коды, приглашения (kumar_rooms) -----------
+    def _rooms(self):
+        if not hasattr(self, "_room_mgr"):
+            from kumar_rooms import RoomManager
+            self._room_mgr = RoomManager()
+        return self._room_mgr
+
+    def _room_view(self, room):
+        if not room:
+            return None
+        B = self.B
+        return {
+            "code": room.code,
+            "game": room.game,
+            "game_title": ROOM_GAMES.get(room.game, room.game),
+            "host_id": room.host_id,
+            "max_players": ROOM_MAX_PLAYERS,
+            "players": [{"id": p, "name": _html.escape(B.resolve_user_display_name(str(p)))} for p in room.players],
+            "pending": [{"id": t, "name": _html.escape(B.resolve_user_display_name(str(t)))} for t in room.invites],
+        }
+
+    def _room_state(self, uid):
+        mgr = self._rooms()
+        B = self.B
+        invites = []
+        for inv in mgr.invites_for(uid):
+            invites.append({
+                "code": inv["code"], "game": inv["game"],
+                "game_title": ROOM_GAMES.get(inv["game"], inv["game"]),
+                "from_id": inv["from"],
+                "from_name": _html.escape(B.resolve_user_display_name(str(inv["from"]))),
+            })
+        return {"room": self._room_view(mgr.current(uid)), "invites": invites, "me": uid}
+
+    async def get_rooms(self, tg, _):
+        return {"ok": True, **self._room_state(int(tg["id"]))}
+
+    async def act_rooms(self, tg, body):
+        from kumar_rooms import RoomError
+        B, uid = self.B, int(tg["id"])
+        mgr = self._rooms()
+        action = str(body.get("action") or "")
+        try:
+            if action == "create":
+                mgr.create(uid, str(body.get("game") or ""))
+                msg = "Комната создана. Передай код второму игроку или пригласи из поиска."
+            elif action == "join":
+                mgr.join(uid, str(body.get("code") or ""))
+                msg = "Ты в комнате."
+            elif action == "accept":
+                mgr.accept(uid, str(body.get("code") or ""))
+                msg = "Приглашение принято."
+            elif action == "decline":
+                mgr.decline(uid, str(body.get("code") or ""))
+                msg = "Приглашение отклонено."
+            elif action == "leave":
+                mgr.leave(uid)
+                msg = "Ты вышел из комнаты."
+            elif action == "invite":
+                target = _int(body.get("target"), 1)
+                room = mgr.invite(uid, target)
+                msg = "Приглашение отправлено."
+                await self._send_room_invite(room, uid, target)
+            else:
+                raise ApiError("Неизвестное действие.")
+        except RoomError as e:
+            raise ApiError(str(e)) from e
+        return {"msg": msg, **self._room_state(uid)}
+
+    async def _send_room_invite(self, room, from_uid, to_uid):
+        """Telegram-уведомление с кнопкой: открывает мини-апп сразу в комнате."""
+        B = self.B
+        from_name = _html.escape(B.resolve_user_display_name(str(from_uid)))
+        game = ROOM_GAMES.get(room.game, room.game)
+        text = (f"🎮 <b>{from_name}</b> приглашает тебя в мультиплеер: <b>{_html.escape(game)}</b>.\n"
+                f"Код комнаты: <code>{room.code}</code>. Приглашение действует 10 минут.")
+        markup = None
+        base = getattr(B, "WEBAPP_URL", "") or ""
+        if base.startswith("https://"):
+            try:
+                from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+                markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                    text="🎮 Принять и войти",
+                    web_app=WebAppInfo(url=f"{base}/app?room={room.code}"))]])
+            except Exception:
+                markup = None
+        try:
+            await asyncio.wait_for(B.bot.send_message(chat_id=to_uid, text=text,
+                                                      parse_mode="HTML", reply_markup=markup), timeout=3)
+        except Exception:
+            # доставка best-effort: приглашение всё равно видно в мини-аппе
+            pass
+
+    # ----- нарды: соло против бота и партия в комнате (kumar_nards) -------
+    def _nards_store(self):
+        if not hasattr(self, "_nards"):
+            self._nards = {}
+        return self._nards
+
+    def _nards_match(self, uid):
+        """Активная партия игрока: последняя начатая (соло или в комнате)."""
+        store = self._nards_store()
+        if not hasattr(self, "_nards_active"):
+            self._nards_active = {}
+        key = self._nards_active.get(uid)
+        if key is None:
+            room = self._rooms().current(uid)
+            key = ("room", room.code) if room else None
+        return store.get(key) if key else None
+
+    def _nards_view(self, uid, match):
+        if not match:
+            return None
+        B = self.B
+        view = match.view(uid)
+        view["names"] = {seat: ("Бот" if owner == "bot" else _html.escape(B.resolve_user_display_name(str(owner))))
+                         for seat, owner in match.seats.items()}
+        view["mode"] = "solo" if "bot" in match.seats.values() else "multi"
+        return view
+
+    async def get_nards(self, tg, _):
+        uid = int(tg["id"])
+        return {"ok": True, "nards": self._nards_view(uid, self._nards_match(uid))}
+
+    async def act_nards(self, tg, body):
+        from kumar_nards import NardsMatch, NardsError
+        uid = int(tg["id"])
+        action = str(body.get("action") or "")
+        store = self._nards_store()
+        msg = ""
+        try:
+            if action == "solo":
+                match = NardsMatch({"white": uid, "black": "bot"})
+                store[("solo", uid)] = match
+                self._nards_store()
+                self._nards_active = getattr(self, "_nards_active", {})
+                self._nards_active[uid] = ("solo", uid)
+                msg = "Новая партия против бота. Бросай кубики за начало."
+            elif action == "start":
+                room = self._rooms().current(uid)
+                if not room or room.game != "nards":
+                    raise ApiError("Сначала создай комнату для нард.")
+                if room.host_id != uid:
+                    raise ApiError("Партию запускает создатель комнаты.")
+                if len(room.players) < 2:
+                    raise ApiError("Нужен второй игрок в комнате.")
+                guest = next(p for p in room.players if p != uid)
+                match = NardsMatch({"white": uid, "black": guest})
+                store[("room", room.code)] = match
+                self._nards_active = getattr(self, "_nards_active", {})
+                for pid in room.players:
+                    self._nards_active[pid] = ("room", room.code)
+                msg = "Партия началась. Бросайте кубики за начало."
+            elif action in ("roll", "move"):
+                match = self._nards_match(uid)
+                if not match:
+                    raise ApiError("Партия не найдена. Начни новую.")
+                if action == "roll":
+                    match.roll(uid)
+                else:
+                    frm = body.get("from")
+                    to = body.get("to")
+                    frm = "bar" if frm == "bar" else _int(frm, 1, 24)
+                    to = "off" if to == "off" else _int(to, 1, 24)
+                    match.move(uid, frm, to)
+            else:
+                raise ApiError("Неизвестное действие.")
+        except NardsError as e:
+            raise ApiError(str(e)) from e
+        return {"ok": True, "msg": msg, "nards": self._nards_view(uid, match)}
+
+    # ----- мультиплеер LG: общие метки в комнате (kumar_lg_room) -----------
+    def _lg_store(self):
+        if not hasattr(self, "_lg_rooms"):
+            self._lg_rooms = {}
+        return self._lg_rooms
+
+    def _lg_session(self, uid):
+        room = self._rooms().current(uid)
+        if not room or room.game != "lg":
+            return None, None
+        return room, self._lg_store().get(room.code)
+
+    def _lg_view(self, room, session):
+        if not session:
+            return {"started": False}
+        st = session.state()
+        names = {str(p): _html.escape(self.B.resolve_user_display_name(str(p))) for p in room.players}
+        return {"started": True, "spots": st["spots"], "scores": st["scores"], "names": names}
+
+    async def get_lg_room(self, tg, _):
+        uid = int(tg["id"])
+        room, session = self._lg_session(uid)
+        if not room:
+            return {"ok": True, "lg_room": None}
+        return {"ok": True, "lg_room": self._lg_view(room, session)}
+
+    async def act_lg_room(self, tg, body):
+        from kumar_lg_room import LGRoom, LGRoomError
+        B, uid = self.B, int(tg["id"])
+        action = str(body.get("action") or "")
+        room, session = self._lg_session(uid)
+        if not room:
+            raise ApiError("Сначала создай комнату для LG.")
+        if action == "start":
+            if room.host_id != uid:
+                raise ApiError("Смену запускает создатель комнаты.")
+            if len(room.players) < 2:
+                raise ApiError("Нужен второй игрок в комнате.")
+            self._lg_store()[room.code] = LGRoom()
+            return {"ok": True, "msg": "Смена началась. Кто первый подметёт метку — тот и получит напасы.",
+                    "lg_room": self._lg_view(room, self._lg_store()[room.code])}
+        if action != "claim":
+            raise ApiError("Неизвестное действие LG.")
+        if not session:
+            raise ApiError("Смена ещё не началась.")
+        econ = self._econ(tg)
+        now = B.now_local().timestamp()
+        day_key = B.now_local().date().isoformat()
+        if econ.get("lg_day") != day_key:
+            econ["lg_day"] = day_key
+            econ["lg_daily"] = 0
+        if int(econ.get("lg_daily", 0)) >= 120:
+            raise ApiError("На сегодня лимит подметания исчерпан (120 меток). Приходи завтра.")
+        try:
+            spot = session.claim(uid, _int(body.get("spot"), 1), now)
+        except LGRoomError as e:
+            raise ApiError(str(e)) from e
+        reward = 200
+        econ["balance"] = max(0, int(econ.get("balance", 0))) + reward
+        econ["lg_last_ts"] = now
+        econ["lg_daily"] = int(econ.get("lg_daily", 0)) + 1
+        await self._save()
+        return {"ok": True, "msg": f"🧹 +{reward} напасов: {spot['name']}", "kind": "win",
+                "lg_room": self._lg_view(room, session)}
+
+    # ----- мультиплеер склада: состояние напарника в комнате -------------
+    async def get_wh_room(self, tg, _):
+        uid = int(tg["id"])
+        room = self._rooms().current(uid)
+        if not room or room.game != "warehouse":
+            return {"ok": True, "partner": None}
+        others = [p for p in room.players if p != uid]
+        if not others:
+            return {"ok": True, "partner": None}
+        pid = others[0]
+        w = Warehouse(self.B).view(pid, self.B.get_user_economy(pid)).get("warehouse", {})
+        return {"ok": True, "partner": {
+            "name": _html.escape(self.B.resolve_user_display_name(str(pid))),
+            "shift_active": bool(w.get("shift_active")),
+            "orders_done": int(w.get("orders_done", 0)),
+            "level": int(w.get("level", 1)),
+            "streak": int(w.get("streak", 0)),
+            "cargo": plain(str(w.get("cargo") or "")),
+        }}
 
     async def act_casino(self, tg, b):
         B, econ = self.B, self._econ(tg)
