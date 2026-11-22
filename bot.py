@@ -9364,8 +9364,13 @@ async def kumar_donate_success(message: types.Message):
         user["daily_rewards_claimed"] = int(user.get("daily_rewards_claimed", 0) or 0) + 1
     user["purchases"] = int(user.get("purchases", 0)) + 1
     data["payments"].append({"charge_id": charge_id, "user_id": int(uid), "product": product_id, "stars": stars, "ts": now})
-    await save_memory_to_storage(reason="Оплата Kumar Donate Stars")
     labels = {"support": "Support на 7 дней", "mecenat": "Меценат", "vip": "VIP Supporter", "legend": "Legend"}
+    try:
+        from kumar_notify import notify_donate
+        notify_donate(sys.modules[__name__], int(uid), f"💎 {labels.get(product_id, product_id)}", f"Оплата {stars} Stars принята.", product_id)
+    except Exception:
+        pass
+    await save_memory_to_storage(reason="Оплата Kumar Donate Stars")
     daily = {1: (20000, 500), 2: (45000, 700), 3: (75000, 900), 4: (100000, 1500)}[tier]
     await message.answer(f"💎 Спасибо за поддержку Kumar!\n\nТвоя покупка: {labels[product_id]}\nНачислено: {stars} ⭐\nПервый ежедневный бонус: +{daily[0]:,} напасов и +{daily[1]:,} авторитета.\nСледующие бонусы будут начисляться ежедневно.")
     try:
@@ -9466,6 +9471,11 @@ async def kumar_donor_daily_rewards_loop():
                     donor["last_daily_reward_day"] = today
                     donor["last_daily_reward_ts"] = now.timestamp()
                     donor["daily_rewards_claimed"] = int(donor.get("daily_rewards_claimed", 0) or 0) + 1
+                    try:
+                        from kumar_notify import notify_daily
+                        notify_daily(sys.modules[__name__], uid, napas, authority)
+                    except Exception:
+                        pass
                     changed = True
                 except Exception as exc:
                     print(f"[donate] daily reward failed for {uid_text}: {exc!r}")

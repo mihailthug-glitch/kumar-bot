@@ -87,6 +87,8 @@ class KumarWebApi:
     def __init__(self, B):
         self.B = B
         self.purchase_previews = {}
+        self._rating_cache = {"ts": 0.0, "payload": None}
+        self._district_cache = {"ts": 0.0, "payload": None}
 
     # ---------- Kumar Donate / Telegram Stars ----------
     DONATE_PRODUCTS = {
@@ -141,35 +143,22 @@ class KumarWebApi:
                 "note": "Сумма подтверждённых платежей Kumar Donate; это не live-баланс Telegram Stars."}
 
     async def act_donate_free(self, tg, body):
-        """Админская выдача донат-уровня без Stars и без фиктивного платежа."""
+        """Админская выдача донат-уровня без Stars и без фиктивного платежа.
+        target (optional) — Telegram ID игрока; по умолчанию себе (совместимость)."""
+        from kumar_admin_hub import grant_donate, AdminError
         uid = int(tg["id"])
-        if not self.B.is_admin(uid):
-            raise ApiError("Бесплатная выдача доступна только администратору.", 403)
+        target = body.get("target") or body.get("user_id") or uid
+        try:
+            target_id = int(target)
+        except (TypeError, ValueError):
+            raise ApiError("Неверный target.")
         product_id = str(body.get("product") or "")
-        product = self.DONATE_PRODUCTS.get(product_id)
-        if not product:
-            raise ApiError("Такого доната нет.")
-        data = self.B.get_global_data().setdefault("donations", {"payments": [], "users": {}})
-        users = data.setdefault("users", {})
-        donor = users.setdefault(str(uid), {"total_stars": 0, "tier": 0, "name": str(tg.get("first_name") or "Администратор")})
-        donor["name"] = str(tg.get("first_name") or donor.get("name") or "Администратор")
-        tier = int(product["tier"])
-        donor["tier"] = max(int(donor.get("tier", 0) or 0), tier)
-        if int(product.get("days", 0)):
-            donor["support_until"] = max(time.time(), float(donor.get("support_until", 0) or 0)) + int(product["days"]) * 86400
-        donor["free_grants"] = int(donor.get("free_grants", 0) or 0) + 1
-        donor["last_free_grant_ts"] = time.time()
-        now = self.B.now_local()
-        today = now.date().isoformat()
-        if donor.get("last_daily_reward_day") != today:
-            econ = self.B.get_user_economy(uid, str(tg.get("first_name") or "Администратор"))
-            econ["balance"] = int(econ.get("balance", 0) or 0) + int(product["daily_napas"])
-            econ["authority"] = int(econ.get("authority", 0) or 0) + int(product["daily_authority"])
-            donor["last_daily_reward_day"] = today
-            donor["last_daily_reward_ts"] = now.timestamp()
-            donor["daily_rewards_claimed"] = int(donor.get("daily_rewards_claimed", 0) or 0) + 1
+        try:
+            result = grant_donate(self.B, uid, target_id, product_id)
+        except AdminError as e:
+            raise ApiError(str(e), getattr(e, "status", 400)) from e
         await self.B.save_memory_to_storage(reason="Админская бесплатная выдача Kumar Donate")
-        return {"msg": f"Выдано бесплатно: {product['title']}. Stars не списывались.", "free": True}
+        return result
 
     async def act_donate_invoice(self, tg, body):
         product_id = str(body.get("product") or "")
@@ -223,13 +212,15 @@ class KumarWebApi:
                 "balance": int(clan.get("balance", 0))}
 
     def snapshot(self, tg) -> dict:
+        from kumar_identity import public_user, ensure_privacy
         B = self.B
         uid, econ = int(tg["id"]), self._econ(tg)
-        donor_data = B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {})
-        donor_tier = max(int(donor_data.get("tier", 0)), 1 if float(donor_data.get("support_until", 0)) > time.time() else 0)
+        identity = public_user(B, uid, viewer_id=uid, econ=econ, include_private=True)
+        donor_tier = int(identity.get("donor_tier") or 0)
         Contacts(B).settle(uid)
         now = B.now_local().timestamp()
         econ["last_active_ts"] = now
+        ensure_privacy(econ)
         auth, items = int(econ.get("authority", 0)), list(econ.get("items", []))
         cur = max(t for t, _ in B.TITLE_THRESHOLDS if t <= auth)
         nxt = next(((t, n) for t, n in B.TITLE_THRESHOLDS if t > auth), None)
@@ -253,12 +244,13 @@ class KumarWebApi:
         chance = min(95, B.get_zamut_win_chance(items, econ) + B._pet_bonus(pet))
         return {
             "garage": garage(econ), "active_car": (vehicle(econ) or {}).get("id", "walk"), "maloy_active": maloy_active(econ, now),
-            "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "is_owner": B.is_owner(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "username": str(tg.get("username") or ""), "nickname": str(econ.get("nickname") or ""),
-            "donor_tier": max(int(B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {}).get("tier", 0)), 1 if float(B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {}).get("support_until", 0)) > time.time() else 0),
-            "donor_support_until": float(B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {}).get("support_until", 0)),
-            "donor_theme": {0:"default",1:"support_green",2:"diamond",3:"royal",4:"legendary"}.get(donor_tier, "default"),
-            "status": str(econ.get("status") or "none"), "role": str(econ.get("role") or "user"),
-            "custom_title": str(econ.get("custom_title") or "")[:20], "temp_debuff": str(econ.get("temp_debuff") or ""),
+            "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": identity.get("is_admin"), "is_owner": identity.get("is_owner"), "id": uid, "name": identity.get("name") or B.get_player_name(self._user(tg)), "username": str(tg.get("username") or identity.get("username") or ""), "nickname": str(econ.get("nickname") or ""),
+            "donor_tier": donor_tier,
+            "donor_support_until": float(identity.get("support_until") or 0),
+            "donor_theme": identity.get("donor_theme") or "default",
+            "donor_label": identity.get("donor_label") or "",
+            "status": identity.get("status") or "none", "role": identity.get("role") or "user",
+            "custom_title": identity.get("custom_title") or "", "temp_debuff": identity.get("temp_debuff") or "",
             "god_mode": bool(econ.get("god_mode")), "wanted": int(econ.get("wanted", 0) or 0),
             "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
             "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
@@ -276,6 +268,10 @@ class KumarWebApi:
                      for k, v in SHOP_ITEMS.items()],
             "has_kebab_shop": B.has_kebab_shop(econ), "kebab_shop_price": KEBAB_SHOP_PRICE,
             "priv": B.privilege_multipliers(econ),
+            "privacy": dict(econ.get("privacy") or {}),
+            "identity": identity,
+            "unread_notifications": __import__("kumar_notify", fromlist=["unread_count"]).unread_count(B, uid),
+            "notify_prefs": __import__("kumar_notify", fromlist=["ensure_prefs"]).ensure_prefs(econ),
             "gold_rain": (lambda r: {"amount": int(r.get("amount",0)), "ts": float(r.get("ts",0))} if r and time.time()-float(r.get("ts",0))<3600 and str(uid) not in r.get("claimed",{}) else None)(B.get_global_data().get("gold_rain")),
         }
 
@@ -856,39 +852,54 @@ class KumarWebApi:
         except (ValueError,PermissionError) as exc: raise ApiError(str(exc),403 if isinstance(exc,PermissionError) else 400) from exc
 
     async def get_rating(self, tg, _):
+        from kumar_identity import public_user
         B = self.B
+        viewer = int(tg["id"])
+        now = time.time()
+        # shared top list cached 20s; rank computed per viewer
+        if self._rating_cache["payload"] and now - self._rating_cache["ts"] < 20:
+            rows = self._rating_cache["payload"]
+            rank = next((i for i, r in enumerate(rows, 1) if r["id"] == viewer), None)
+            return {"top": rows[:30], "rank": rank, "total": len(rows), "cached": True}
         rows = []
         for uid, e in B.get_global_data()["economy"].items():
-            if isinstance(e, dict) and str(uid).isdigit():
-                clan = B.get_clan(e.get("clan_id"))
-                donor = B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {})
-                donor_tier = max(int(donor.get("tier", 0) or 0), 1 if float(donor.get("support_until", 0) or 0) > time.time() else 0)
-                rows.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "authority": int(e.get("authority", 0)),
-                             "balance": int(e.get("balance", 0)), "kebabs": int(e.get("kebabs", 0)),
-                             "title": B.get_title(int(e.get("authority", 0))), "badges": self._badges(e),
-                             "clan": (clan.get("emoji") or "🏴") if clan else "",
-                             "role": ("owner" if B.is_owner(int(uid)) else "admin" if B.is_admin(int(uid)) else str(e.get("role") or "user")), "status": str(e.get("status") or "none"),
-                             "donor_tier": donor_tier, "custom_title": str(e.get("custom_title") or "")[:20],
-                             "temp_debuff": str(e.get("temp_debuff") or ""), "avatar": "👤", "avatar_photo": e.get("social_avatar")})
-        rows.sort(key=lambda r: (r["authority"], r["balance"], r["kebabs"]), reverse=True)
-        me = int(tg["id"])
-        rank = next((i for i, r in enumerate(rows, 1) if r["id"] == me), None)
+            if not (isinstance(e, dict) and str(uid).isdigit()):
+                continue
+            card = public_user(B, uid, viewer_id=viewer, econ=e)
+            if card.get("hidden"):
+                continue
+            clan = B.get_clan(e.get("clan_id"))
+            card.update({
+                "authority": int(e.get("authority", 0) or 0),
+                "balance": int(e.get("balance", 0) or 0) if (viewer == int(uid) or B.is_admin(viewer)) else None,
+                "kebabs": int(e.get("kebabs", 0) or 0),
+                "badges": self._badges(e),
+                "clan": (clan.get("emoji") or "🏴") if clan else "",
+            })
+            rows.append(card)
+        rows.sort(key=lambda r: (int(r.get("authority") or 0), int(r.get("kebabs") or 0)), reverse=True)
+        self._rating_cache = {"ts": now, "payload": rows}
+        rank = next((i for i, r in enumerate(rows, 1) if r["id"] == viewer), None)
         return {"top": rows[:30], "rank": rank, "total": len(rows)}
 
     async def get_district(self, tg, _):
+        from kumar_identity import public_user
         B = self.B
+        viewer = int(tg["id"])
         rank = B._daily_rank_data()
         base, out = rank.get("baseline", {}), []
         for uid, e in B.get_global_data()["economy"].items():
-            if isinstance(e, dict) and str(uid).isdigit():
-                a = int(e.get("authority", 0))
-                if a - int(base.get(uid, a)) > 0:
-                    donor = B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {})
-                    donor_tier = max(int(donor.get("tier", 0) or 0), 1 if float(donor.get("support_until", 0) or 0) > time.time() else 0)
-                    out.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "gain": a - int(base.get(uid, a)),
-                                "role": ("owner" if B.is_owner(int(uid)) else "admin" if B.is_admin(int(uid)) else str(e.get("role") or "user")),
-                                "status": str(e.get("status") or "none"), "donor_tier": donor_tier,
-                                "custom_title": str(e.get("custom_title") or "")[:20], "temp_debuff": str(e.get("temp_debuff") or ""), "avatar": "👤", "avatar_photo": e.get("social_avatar")})
+            if not (isinstance(e, dict) and str(uid).isdigit()):
+                continue
+            a = int(e.get("authority", 0) or 0)
+            gain = a - int(base.get(uid, a))
+            if gain <= 0:
+                continue
+            card = public_user(B, uid, viewer_id=viewer, econ=e)
+            if card.get("hidden"):
+                continue
+            card["gain"] = gain
+            out.append(card)
         out.sort(key=lambda r: r["gain"], reverse=True)
         await self._save()
         return {"top": out[:10], "prizes": [500, 300, 150]}
@@ -976,6 +987,69 @@ class KumarWebApi:
         e['profile_theme']=theme
         await self._save()
         return {'msg':'Оформление сохранено.'}
+
+    async def get_profile(self, tg, body_or_none):
+        """Публичный профиль игрока. ?id= или body.target."""
+        from kumar_identity import public_user, ensure_privacy
+        B = self.B
+        viewer = int(tg["id"])
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        target_raw = body.get("target") or body.get("id")
+        if target_raw is None:
+            # GET without body — try query via empty, fallback to self
+            target = viewer
+        else:
+            target = _int(target_raw, 1)
+        try:
+            econ = B.get_user_economy(target)
+        except Exception:
+            raise ApiError("Игрок не найден.", 404)
+        card = public_user(B, target, viewer_id=viewer, econ=econ, include_private=(target == viewer))
+        if card.get("hidden") and target != viewer and not B.is_admin(viewer):
+            return {"profile": card, "ok": True}
+        # Доп. публичные поля для страницы профиля
+        clan = B.get_clan(econ.get("clan_id"))
+        card["clan"] = self._clan_brief(clan) if clan else None
+        card["profile_theme"] = str(econ.get("profile_theme") or "default")
+        card["items_count"] = len(econ.get("items") or [])
+        card["zamuts_done"] = int(econ.get("zamuts_done") or 0)
+        card["duels_won"] = int(econ.get("duels_won") or 0)
+        if target == viewer or B.is_admin(viewer):
+            ensure_privacy(econ)
+            card["privacy"] = dict(econ.get("privacy") or {})
+        return {"profile": card, "ok": True}
+
+    async def act_privacy(self, tg, body):
+        """Настройки приватности профиля."""
+        from kumar_identity import ensure_privacy, PRIVACY_DEFAULTS
+        econ = self._econ(tg)
+        priv = ensure_privacy(econ)
+        changed = []
+        for key in PRIVACY_DEFAULTS:
+            if key in body:
+                val = bool(body[key])
+                if priv.get(key) != val:
+                    priv[key] = val
+                    changed.append(key)
+        await self._save()
+        return {"msg": "Настройки приватности сохранены." if changed else "Без изменений.", "privacy": priv, "kind": "ok"}
+
+    async def get_search(self, tg, body_or_none):
+        """Поиск игроков: GET/POST, параметр q."""
+        from kumar_identity import search_players, recommend_players
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        q = str(body.get("q") or body.get("search") or "").strip()[:40]
+        viewer = int(tg["id"])
+        if not q:
+            recs = recommend_players(self.B, viewer, limit=12)
+            return {"players": recs, "mode": "recommend", "ok": True}
+        players = search_players(self.B, q, viewer_id=viewer, limit=20)
+        if not players:
+            return {"players": [], "mode": "search", "msg": "Игрок не найден.", "ok": True}
+        return {"players": players, "mode": "search", "ok": True}
+
+    async def act_search(self, tg, body):
+        return await self.get_search(tg, body)
 
     async def act_pay(self, tg, body):
         from kumar_tx import transfer, TxError
@@ -1663,6 +1737,108 @@ class KumarWebApi:
         return {"msg": f"🤡 Щипанул игрока {victim_id}: +{take} напасов.", "kind": "win", "balance": econ["balance"]}
 
 
+
+
+
+    async def get_notifications(self, tg, _):
+        from kumar_notify import list_inbox
+        return list_inbox(self.B, int(tg["id"]), limit=40)
+
+    async def act_notifications(self, tg, body):
+        from kumar_notify import mark_read, clear_inbox, set_prefs, list_inbox
+        uid = int(tg["id"])
+        action = str(body.get("action") or "list").lower()
+        if action == "read":
+            n = mark_read(self.B, uid, str(body.get("id") or "") or None, all_items=False)
+            await self._save()
+            return {"msg": f"Прочитано: {n}", "kind": "ok", **list_inbox(self.B, uid, limit=40)}
+        if action in ("read_all", "readall"):
+            n = mark_read(self.B, uid, all_items=True)
+            await self._save()
+            return {"msg": f"Прочитано: {n}", "kind": "ok", **list_inbox(self.B, uid, limit=40)}
+        if action == "clear":
+            n = clear_inbox(self.B, uid, read_only=bool(body.get("read_only")))
+            await self._save()
+            return {"msg": f"Удалено: {n}", "kind": "ok", **list_inbox(self.B, uid, limit=40)}
+        if action == "prefs":
+            prefs = set_prefs(self.B, uid, body)
+            await self._save()
+            return {"msg": "Настройки уведомлений сохранены.", "kind": "ok", "prefs": prefs, **list_inbox(self.B, uid, limit=40)}
+        return list_inbox(self.B, uid, limit=40)
+
+    async def get_admin_hub(self, tg, _):
+        """Единая админ-панель: обзор + финансы + audit + anomalies."""
+        from kumar_admin_hub import overview, finance, audit_feed, suspicious, AdminError
+        try:
+            actor = int(tg["id"])
+            ov = overview(self.B, actor)
+            fin = finance(self.B, actor)
+            log = audit_feed(self.B, actor, limit=25)
+            sus = suspicious(self.B, actor)
+        except AdminError as e:
+            raise ApiError(str(e), getattr(e, "status", 403)) from e
+        return {"overview": ov, "finance": fin, "audit": log, "suspicious": sus, "ok": True}
+
+    async def act_admin_hub(self, tg, body):
+        """Единые админ-действия. action: search|player|role|resources|block|donate|debuff|god|audit."""
+        from kumar_admin_hub import (
+            find_players, player_detail, grant_role, grant_resources,
+            set_block, grant_donate, set_debuff, toggle_god, audit_feed,
+            player_history, suspicious, AdminError,
+        )
+        actor = int(tg["id"])
+        action = str(body.get("action") or "").lower()
+        try:
+            if action in ("search", "players"):
+                return find_players(self.B, actor, q=str(body.get("q") or ""), page=int(body.get("page") or 0), limit=int(body.get("limit") or 20))
+            if action == "player":
+                return player_detail(self.B, actor, int(body.get("user_id") or body.get("target") or 0))
+            if action in ("grant_admin", "revoke_admin", "grant_vip", "grant_premium", "revoke_status"):
+                r = grant_role(self.B, actor, int(body.get("user_id") or body.get("target") or 0), action)
+                await self._save()
+                return r
+            if action == "resources":
+                r = grant_resources(
+                    self.B, actor, int(body.get("user_id") or body.get("target") or 0),
+                    balance_delta=int(body.get("balance") or body.get("amount") or 0),
+                    authority_delta=int(body.get("authority") or 0),
+                    reason=str(body.get("reason") or ""),
+                )
+                await self._save()
+                return r
+            if action in ("block", "unblock"):
+                r = set_block(self.B, actor, int(body.get("user_id") or body.get("target") or 0), action == "block", str(body.get("reason") or ""))
+                await self._save()
+                return r
+            if action == "donate":
+                r = grant_donate(self.B, actor, int(body.get("user_id") or body.get("target") or 0), str(body.get("product") or ""))
+                await self._save()
+                return r
+            if action == "debuff":
+                r = set_debuff(self.B, actor, int(body.get("user_id") or body.get("target") or 0), str(body.get("text") or ""))
+                await self._save()
+                return r
+            if action == "god":
+                r = toggle_god(self.B, actor)
+                await self._save()
+                return r
+            if action == "audit":
+                tid = body.get("user_id") or body.get("target")
+                aid = body.get("actor_id") or body.get("actor")
+                return audit_feed(
+                    self.B, actor,
+                    limit=int(body.get("limit") or 30),
+                    target_id=int(tid) if tid else None,
+                    actor_filter=int(aid) if aid else None,
+                    action_prefix=str(body.get("action_prefix") or body.get("prefix") or ""),
+                )
+            if action in ("history", "player_history"):
+                return player_history(self.B, actor, int(body.get("user_id") or body.get("target") or 0), limit=int(body.get("limit") or 40))
+            if action == "suspicious":
+                return suspicious(self.B, actor)
+            raise AdminError("Неизвестное действие admin_hub.")
+        except AdminError as e:
+            raise ApiError(str(e), getattr(e, "status", 400)) from e
 
     async def get_admin_players(self, tg, body):
         """Paginated player directory for admin panel. Query: q, page (0-based), limit."""

@@ -74,23 +74,37 @@ class Kumreddit:
     def account(self, key):
         if key in self.data['virtual']:
             return dict(self.data['virtual'][key], virtual=True, title='Житель Kumreddit',
-                        role='user', priv_status='none', custom_title='', temp_debuff='')
+                        role='user', priv_status='none', custom_title='', temp_debuff='',
+                        donor_tier=0, is_admin=False, is_owner=False)
         if isinstance(key, str) and key.startswith('p:') and key[2:].isdigit():
             e = self.B.get_global_data()['economy'].get(key[2:])
             if isinstance(e, dict):
-                role = str(e.get('role') or 'user')
-                st = str(e.get('status') or 'none')
-                return {'id': key, 'name': self.B.resolve_user_display_name(key[2:], with_prefix=False)[:40], 'avatar': '👤',
-                        'bio': e.get('social_bio', 'Игрок района'), 'avatar_photo': e.get('social_avatar'), 'virtual': False, 'title': self.B.get_title(e.get('authority', 0)),
-                        'authority': e.get('authority', 0), 'brigade': (self.B.get_clan(e.get('clan_id')) or {}).get('name', 'Без бригады'),
-                        'status': self.status(key), 'black_mark': self.black_mark(key),
-                        'meme_flair': self.data.get('meme_flair', {}).get('author') == key and self.data['meme_flair']['until'] > self.now,
-                        'role': ('owner' if role == 'owner' or self.B.is_owner(int(key[2:])) else 'admin' if role == 'admin' or self.B.is_admin(int(key[2:])) else 'user'), 'priv_status': st,
-                        'custom_title': str(e.get('custom_title') or '')[:20],
-                        'temp_debuff': str(e.get('temp_debuff') or ''),
-                        'donor_tier': max(int(self.B.get_global_data().get('donations', {}).get('users', {}).get(key[2:], {}).get('tier', 0) or 0), 1 if float(self.B.get_global_data().get('donations', {}).get('users', {}).get(key[2:], {}).get('support_until', 0) or 0) > self.now else 0),
-                        'is_admin': role in ('admin', 'owner') or self.B.is_admin(int(key[2:])),
-                        'is_owner': role == 'owner' or int(key[2:]) == getattr(self.B, 'OWNER_TELEGRAM_ID', 0)}
+                from kumar_identity import public_user
+                card = public_user(self.B, key[2:], econ=e, now=self.now)
+                return {
+                    'id': key,
+                    'name': card.get('name') or 'Игрок',
+                    'avatar': card.get('avatar') or '👤',
+                    'bio': card.get('bio') or e.get('social_bio', 'Игрок района'),
+                    'avatar_photo': card.get('avatar_photo'),
+                    'virtual': False,
+                    'title': card.get('title') or self.B.get_title(e.get('authority', 0)),
+                    'authority': int(e.get('authority', 0) or 0),
+                    'brigade': (self.B.get_clan(e.get('clan_id')) or {}).get('name', 'Без бригады'),
+                    'status': self.status(key),
+                    'black_mark': self.black_mark(key),
+                    'meme_flair': self.data.get('meme_flair', {}).get('author') == key and self.data['meme_flair']['until'] > self.now,
+                    'role': card.get('role') or 'user',
+                    'priv_status': card.get('status') or 'none',
+                    'custom_title': card.get('custom_title') or '',
+                    'temp_debuff': card.get('temp_debuff') or '',
+                    'donor_tier': int(card.get('donor_tier') or 0),
+                    'donor_label': card.get('donor_label') or '',
+                    'donor_theme': card.get('donor_theme') or 'default',
+                    'is_admin': bool(card.get('is_admin')),
+                    'is_owner': bool(card.get('is_owner')),
+                    'hidden': bool(card.get('hidden')),
+                }
         raise RuleError('Профиль не найден.')
 
     def touch(self, uid, target):
@@ -142,6 +156,11 @@ class Kumreddit:
         message = f'🍊 Kumreddit: {name} {kind}.' + (f' Пост #{pid}.' if pid else '')
         self.data['outbox'].append({'id':uuid.uuid4().hex, 'target':int(target[2:]), 'text':message, 'attempts':0, 'next':self.now})
         del self.data['outbox'][:-1000]
+        try:
+            from kumar_notify import notify_social
+            notify_social(self.B, target, actor, kind, pid, anonymous, actor_name=name)
+        except Exception:
+            pass
 
     def mentions(self, content, actor, pid, anonymous=False):
         for uid in set(re.findall(r'(?<![\w@])@(?:p:)?([1-9]\d{0,18})(?!\w)', content)):
