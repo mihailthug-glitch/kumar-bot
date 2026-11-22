@@ -548,6 +548,8 @@ function renderPlayerName(p){
   let raw = String(p.nickname||p.name||'Братан');
   raw = raw.replace(/^\s*\[(?:OWNER|ADMIN|PREMIUM|VIP)\]\s*/i,'').trim() || 'Братан';
   const name = esc(raw);
+  const donorTier=Number(p.donor_tier||0); const donorLabel=donorTier>=4?'Legend':donorTier===3?'VIP Supporter':donorTier===2?'Меценат':donorTier===1?'Support':'';
+  const donorMark=donorLabel?` <span style="display:inline-block;padding:1px 6px;border-radius:8px;background:linear-gradient(120deg,#273c55,#7254a5);color:#fff;font-size:10px;font-weight:800;box-shadow:0 0 9px rgba(160,130,255,.35)">${donorTier>=4?'🚀':donorTier===3?'👑':donorTier===2?'💎':'💚'} ${donorLabel}</span>`:'';
   const title = (p.custom_title||'').trim().slice(0,20);
   const debuff = (p.temp_debuff||'').trim();
   let prefix='', style='';
@@ -556,6 +558,7 @@ function renderPlayerName(p){
   else if(st==='premium'){prefix='[PREMIUM] ';style='color:#A855F7;text-shadow:0 0 8px #C084FC;font-weight:700';}
   else if(st==='vip'){prefix='[VIP] ';style='color:#FFD700;font-weight:700';}
   let html = `<span style="${style}">${prefix}${name}</span>`;
+  html += donorMark;
   if(title && (role==='owner'||role==='admin'||st==='premium')) html += ` <span class="mu">«${esc(title)}»</span>`;
   if(debuff) html += ` <span class="mu">(${esc(debuff)})</span>`;
   return html;
@@ -671,6 +674,7 @@ const VIEWS={home:viewHome,warehouse:viewWarehouse,lg:viewLg,move:viewMove,shop:
 function render(){
   if(!S.me)return;
   const app=$('#app');
+  if(S.shell==='donate'){app.classList.remove('os-mode');$('#tabs').style.display='none';$('#top').style.display='none';$('#view').innerHTML=viewDonate(S.donate);return}
   if(S.shell==='gate'){
     app.classList.remove('os-mode');
     $('#tabs').style.display='none';
@@ -845,7 +849,10 @@ document.addEventListener('click',e=>{
 });
 
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('button,[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new]');if(!b)return;const d=b.dataset;
+  const b=e.target.closest('button,[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-donate-buy],[data-donate-back]');if(!b)return;const d=b.dataset;
+  if(d.donateOpen){await openDonate();return}
+  if(d.donateBack){S.shell='gate';render();return}
+  if(d.donateBuy){const r=await api('donate_invoice',{product:d.donateBuy});if(r.ok){toast(r.msg||'Счёт отправлен в чат');}else toast(r.msg||'Не удалось создать счёт','err');return}
   if(d.osAdminPick){
     const selected=(S.osAdminUsers||[]).find(u=>String(u.id)===String(d.osAdminPick));
     if(selected){S.osAdminTarget=selected;const target=document.getElementById('v4-admin-target');if(target)target.value=selected.id;render();toast(`Выбран: ${selected.name} · ${selected.id}`)}
@@ -1137,8 +1144,17 @@ function viewGate(){
       <h2>Kumar OS</h2>
       <p>Personal Control Center · модули, ИИ, автоматизации и тарифы.</p>
     </div>
+    <div class="gate-card" data-donate-open="1" style="border:1px solid rgba(245,197,75,.35);background:linear-gradient(135deg,rgba(245,197,75,.13),rgba(115,78,190,.12))">
+      <span class="arrow">→</span><h2>💎 Донат</h2><p>Поддержать Kumar, получить эксклюзивные темы, рамки и статусы.</p>
+    </div>
   </div>`;
 }
+function viewDonate(data){
+ const products=[['support','💚','Support','7 дней · титул Support',25],['mecenat','💎','Меценат','Алмазная тема и рамка',100],['vip','👑','VIP Supporter','VIP-тема, значок и эффекты',250],['legend','🚀','Legend','Легендарная тема и эффекты',500]];
+ const top=(data?.top||[]).map((u,i)=>`<div class="item"><div class="em">${['🥇','🥈','🥉'][i]||'⭐'}</div><div class="grow"><b>${esc(u.name)}</b><div class="mu">${fmt(u.total_stars)} ⭐</div></div></div>`).join('')||'<p class="mu">Пока нет донатеров. Стань первым!</p>';
+ return `<div class="card" style="background:linear-gradient(135deg,#17142b,#17263a);color:#fff;border:1px solid rgba(245,197,75,.3)"><h2>💎 Kumar Donate</h2><p style="color:#c5c8d8">Поддержи развитие Kumar и получи эксклюзивные привилегии.</p></div><div class="card"><h3>⭐ Магазин поддержки</h3>${products.map(p=>`<div class="item"><div class="em">${p[1]}</div><div class="grow"><b>${p[2]}</b><div class="mu">${p[3]}</div></div><button class="btn" data-donate-buy="${p[0]}">${p[4]} ⭐</button></div>`).join('')}</div><div class="card"><h3>🏆 Топ донатеров</h3>${top}</div><p class="mu">Покупки оплачиваются Telegram Stars. После оплаты вернись в чат с ботом, чтобы получить подтверждение.</p><button class="btn alt" data-donate-back="1">← Назад</button>`;
+}
+async function openDonate(){S.donate=await api('donate');S.shell='donate';render()}
 function planBadge(plan){
   const p=(plan||'free').toLowerCase();
   return `<span class="os-badge ${p}">${p.toUpperCase()}</span>`;

@@ -23,7 +23,7 @@ from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command, CommandObject
 from aiogram.types import (
     BotCommand, BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
-    MenuButtonWebApp, WebAppInfo,
+    MenuButtonWebApp, WebAppInfo, LabeledPrice,
 )
 from aiohttp import web
 from google import genai
@@ -9311,6 +9311,56 @@ async def kumar_territory_watcher_loop():
         except Exception as exc:
             print(f"[territory watcher] {exc}")
 
+
+
+@dp.pre_checkout_query()
+async def kumar_donate_pre_checkout(query: types.PreCheckoutQuery):
+    payload = str(query.invoice_payload or "")
+    parts = payload.split(":")
+    valid = len(parts) == 4 and parts[0] == "kumar_donate" and parts[2].isdigit() and int(parts[2]) == query.from_user.id
+    prices = {"support": 25, "mecenat": 100, "vip": 250, "legend": 500}
+    valid = valid and parts[1] in prices and query.currency == "XTR" and query.total_amount == prices.get(parts[1])
+    await query.answer(ok=bool(valid), error_message=None if valid else "Счёт недействителен. Открой магазин Kumar заново.")
+
+
+@dp.message(F.successful_payment)
+async def kumar_donate_success(message: types.Message):
+    payment = message.successful_payment
+    parts = str(payment.invoice_payload or "").split(":")
+    if len(parts) != 4 or parts[0] != "kumar_donate" or not parts[2].isdigit() or int(parts[2]) != message.from_user.id:
+        return
+    product_id = parts[1]
+    products = {"support": (25, 1, 7), "mecenat": (100, 2, 0), "vip": (250, 3, 0), "legend": (500, 4, 0)}
+    if product_id not in products or payment.currency != "XTR":
+        return
+    stars, tier, days = products[product_id]
+    if payment.total_amount != stars:
+        return
+    data = get_global_data().setdefault("donations", {"payments": [], "users": {}})
+    data.setdefault("payments", [])
+    charge_id = str(payment.telegram_payment_charge_id)
+    if any(str(x.get("charge_id")) == charge_id for x in data["payments"]):
+        await message.answer("⭐ Этот платёж уже учтён. Спасибо за поддержку Kumar!")
+        return
+    uid = str(message.from_user.id)
+    users = data.setdefault("users", {})
+    user = users.setdefault(uid, {"total_stars": 0, "tier": 0, "name": message.from_user.full_name})
+    user["name"] = message.from_user.full_name
+    user["total_stars"] = int(user.get("total_stars", 0)) + stars
+    if tier > 1:
+        user["tier"] = max(int(user.get("tier", 0)), tier)
+    now = time.time()
+    if days:
+        user["support_until"] = max(now, float(user.get("support_until", 0))) + days * 86400
+    user["purchases"] = int(user.get("purchases", 0)) + 1
+    data["payments"].append({"charge_id": charge_id, "user_id": int(uid), "product": product_id, "stars": stars, "ts": now})
+    await save_memory_to_storage(reason="Оплата Kumar Donate Stars")
+    labels = {"support": "Support на 7 дней", "mecenat": "Меценат", "vip": "VIP Supporter", "legend": "Legend"}
+    await message.answer(f"💎 Спасибо за поддержку Kumar!\n\nТвоя покупка: {labels[product_id]}\nНачислено: {stars} ⭐\nПривилегия сохранена в профиле.")
+    try:
+        await bot.send_message(8647510533, f"💎 Новый донат Kumar!\nПокупатель: {message.from_user.full_name} (@{message.from_user.username or 'нет'})\nID: {uid}\nПакет: {labels[product_id]}\nСумма: {stars} ⭐")
+    except Exception:
+        pass
 
 
 async def setup_bot_commands():
