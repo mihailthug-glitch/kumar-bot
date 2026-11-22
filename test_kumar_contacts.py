@@ -73,7 +73,7 @@ class ContactsTests(unittest.TestCase):
         self.assertEqual((c['helped'], c['betrayed'], c['trust'], c['relation']), (1, 1, 0, -30))
         self.assertTrue(any(x['who']=='player' and 'выручил' in x['text'] for x in c['chat']))
         self.act('sanya', 'message', text='Привет')
-        self.assertIn('обещаний мало', self.game.contact(B.get_user_economy(1),'sanya')['chat'][-1]['text'])
+        self.assertIn('Помнишь, как ты со мной поступил', self.game.contact(B.get_user_economy(1),'sanya')['chat'][-1]['text'])
 
     def test_lifetime_memory_survives_chat_and_event_compaction(self):
         for _ in range(90):

@@ -869,7 +869,7 @@ class KumarWebApi:
                              "clan": (clan.get("emoji") or "🏴") if clan else "",
                              "role": ("owner" if B.is_owner(int(uid)) else "admin" if B.is_admin(int(uid)) else str(e.get("role") or "user")), "status": str(e.get("status") or "none"),
                              "donor_tier": donor_tier, "custom_title": str(e.get("custom_title") or "")[:20],
-                             "temp_debuff": str(e.get("temp_debuff") or "")})
+                             "temp_debuff": str(e.get("temp_debuff") or ""), "avatar": "👤", "avatar_photo": e.get("social_avatar")})
         rows.sort(key=lambda r: (r["authority"], r["balance"], r["kebabs"]), reverse=True)
         me = int(tg["id"])
         rank = next((i for i, r in enumerate(rows, 1) if r["id"] == me), None)
@@ -888,7 +888,7 @@ class KumarWebApi:
                     out.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "gain": a - int(base.get(uid, a)),
                                 "role": ("owner" if B.is_owner(int(uid)) else "admin" if B.is_admin(int(uid)) else str(e.get("role") or "user")),
                                 "status": str(e.get("status") or "none"), "donor_tier": donor_tier,
-                                "custom_title": str(e.get("custom_title") or "")[:20], "temp_debuff": str(e.get("temp_debuff") or "")})
+                                "custom_title": str(e.get("custom_title") or "")[:20], "temp_debuff": str(e.get("temp_debuff") or ""), "avatar": "👤", "avatar_photo": e.get("social_avatar")})
         out.sort(key=lambda r: r["gain"], reverse=True)
         await self._save()
         return {"top": out[:10], "prizes": [500, 300, 150]}
