@@ -85,9 +85,10 @@ class Kumreddit:
                         'authority': e.get('authority', 0), 'brigade': (self.B.get_clan(e.get('clan_id')) or {}).get('name', 'Без бригады'),
                         'status': self.status(key), 'black_mark': self.black_mark(key),
                         'meme_flair': self.data.get('meme_flair', {}).get('author') == key and self.data['meme_flair']['until'] > self.now,
-                        'role': role, 'priv_status': st,
+                        'role': ('owner' if role == 'owner' or self.B.is_owner(int(key[2:])) else 'admin' if role == 'admin' or self.B.is_admin(int(key[2:])) else 'user'), 'priv_status': st,
                         'custom_title': str(e.get('custom_title') or '')[:20],
                         'temp_debuff': str(e.get('temp_debuff') or ''),
+                        'donor_tier': max(int(self.B.get_global_data().get('donations', {}).get('users', {}).get(key[2:], {}).get('tier', 0) or 0), 1 if float(self.B.get_global_data().get('donations', {}).get('users', {}).get(key[2:], {}).get('support_until', 0) or 0) > self.now else 0),
                         'is_admin': role in ('admin', 'owner') or self.B.is_admin(int(key[2:])),
                         'is_owner': role == 'owner' or int(key[2:]) == getattr(self.B, 'OWNER_TELEGRAM_ID', 0)}
         raise RuleError('Профиль не найден.')
@@ -174,7 +175,7 @@ class Kumreddit:
             keep = set(ids)
             self.data['posts'] = [p for p in self.data['posts'] if p['generated'] != generated or p['id'] in keep]
 
-    def view(self, uid, target=None, mode='mixed', page=0, section='posts', pid=''):
+    def view(self, uid, target=None, mode='mixed', page=0, section='posts', pid='', search=''):
         from kumar_fun import DistrictFun
         DistrictFun(self.B).settle()
         self.seed()
@@ -188,8 +189,21 @@ class Kumreddit:
         if mode == 'moderation' and not admin: raise RuleError('Только для админов.')
         accounts = [player_key(k) for k,e in self.B.get_global_data()['economy'].items() if str(k).isdigit() and isinstance(e,dict)] + list(self.data['virtual'])
         interactions = self.data['interactions'].get(viewer, {})
-        recommended = [k for k in accounts if k != viewer and k not in own_following]
-        recommended.sort(key=lambda k: (-(interactions.get(k,{}).get('score',0)), k.startswith('v:'), -interactions.get(k,{}).get('last',0), k))
+        recommended = [k for k in accounts if k != viewer and k.startswith('p:')]
+        recommended.sort(key=lambda k: (-(interactions.get(k,{}).get('score',0)), -interactions.get(k,{}).get('last',0), k))
+        query = str(search or '').strip().lstrip('@').casefold()[:40]
+        search_results = []
+        if query:
+            matches = []
+            for key in accounts:
+                if not key.startswith('p:') or key == viewer:
+                    continue
+                try: acc = self.account(key)
+                except RuleError: continue
+                if query in str(acc.get('name','')).casefold() or query in key[2:]:
+                    matches.append(key)
+            matches.sort(key=lambda k: (k not in interactions, -(interactions.get(k,{}).get('score',0)), -interactions.get(k,{}).get('last',0), self.account(k).get('name','').casefold()))
+            search_results = [self.account(k) for k in matches[:30]]
         # Cache only ordered IDs: permissions, balances and expiry fields are always packed fresh.
         cache = getattr(self.B, '_kumreddit_cache', {})
         self.B._kumreddit_cache = cache
@@ -242,7 +256,7 @@ class Kumreddit:
             'authors':[dict(self.account(k),score=scores[k]) for k in authors], 'author_pagination':author_paging,
             'reports':[dict(r,reporter=self.account(r['reporter']),target=self.account(r['target'])) for r in reports] if admin else [],
             'report_pagination':report_paging, 'is_admin':admin, 'detail':detail,
-            'recommendations':[self.account(k) for k in recommended[:20]], 'statuses':STATUSES,
+            'recommendations':[self.account(k) for k in recommended[:20]], 'search_results':search_results, 'search_query':query, 'statuses':STATUSES,
             'boost_cost':BOOST_COST,'anonymous_cost':ANON_COST,'meme_flair':self.data.get('meme_flair'),
             'next_topic':(int(self.now//3600)+1)*3600,'now':self.now}
 

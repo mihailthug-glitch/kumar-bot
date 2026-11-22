@@ -318,7 +318,8 @@ class KumarWebApi:
             if body.get('action') in ('view','profile'): await generate_hour(self.B)
             target = game.act(uid, str(body.get('action','')), body)
             result = game.view(uid, str(body.get('view_target') or target), mode=str(body.get('mode','mixed')),
-                               page=body.get('page',0), section=str(body.get('section','posts')), pid='' if body.get('action')=='delete' else str(body.get('post_id') or ''))
+                               page=body.get('page',0), section=str(body.get('section','posts')), pid='' if body.get('action')=='delete' else str(body.get('post_id') or ''),
+                               search=str(body.get('search') or '')[:40])
         except RuleError as exc:
             raise ApiError(str(exc)) from exc
         await self.B.save_memory_to_storage(reason='Kumreddit')
@@ -860,12 +861,14 @@ class KumarWebApi:
         for uid, e in B.get_global_data()["economy"].items():
             if isinstance(e, dict) and str(uid).isdigit():
                 clan = B.get_clan(e.get("clan_id"))
+                donor = B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {})
+                donor_tier = max(int(donor.get("tier", 0) or 0), 1 if float(donor.get("support_until", 0) or 0) > time.time() else 0)
                 rows.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "authority": int(e.get("authority", 0)),
                              "balance": int(e.get("balance", 0)), "kebabs": int(e.get("kebabs", 0)),
                              "title": B.get_title(int(e.get("authority", 0))), "badges": self._badges(e),
                              "clan": (clan.get("emoji") or "🏴") if clan else "",
-                             "role": str(e.get("role") or "user"), "status": str(e.get("status") or "none"),
-                             "custom_title": str(e.get("custom_title") or "")[:20],
+                             "role": ("owner" if B.is_owner(int(uid)) else "admin" if B.is_admin(int(uid)) else str(e.get("role") or "user")), "status": str(e.get("status") or "none"),
+                             "donor_tier": donor_tier, "custom_title": str(e.get("custom_title") or "")[:20],
                              "temp_debuff": str(e.get("temp_debuff") or "")})
         rows.sort(key=lambda r: (r["authority"], r["balance"], r["kebabs"]), reverse=True)
         me = int(tg["id"])
@@ -880,7 +883,12 @@ class KumarWebApi:
             if isinstance(e, dict) and str(uid).isdigit():
                 a = int(e.get("authority", 0))
                 if a - int(base.get(uid, a)) > 0:
-                    out.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "gain": a - int(base.get(uid, a))})
+                    donor = B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {})
+                    donor_tier = max(int(donor.get("tier", 0) or 0), 1 if float(donor.get("support_until", 0) or 0) > time.time() else 0)
+                    out.append({"id": int(uid), "name": B.resolve_user_display_name(uid), "gain": a - int(base.get(uid, a)),
+                                "role": ("owner" if B.is_owner(int(uid)) else "admin" if B.is_admin(int(uid)) else str(e.get("role") or "user")),
+                                "status": str(e.get("status") or "none"), "donor_tier": donor_tier,
+                                "custom_title": str(e.get("custom_title") or "")[:20], "temp_debuff": str(e.get("temp_debuff") or "")})
         out.sort(key=lambda r: r["gain"], reverse=True)
         await self._save()
         return {"top": out[:10], "prizes": [500, 300, 150]}
