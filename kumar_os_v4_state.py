@@ -114,11 +114,12 @@ def consume_daily_limit(econ, key, now=None):
 def charge_to_full(econ, now=None):
     from kumar_tx import debit
     level = battery_level(econ, now)
-    if level >= 100:
-        raise ValueError('Батарея уже заряжена до 100%.')
-    debit(econ, CHARGE_FULL_PRICE, reason='KUMAR OS: заряд до 100%')
-    charge_battery(econ, 100 - level, now)
-    push_notification(econ, 'system', 'Батарея заряжена до 100%.')
+    cap = battery_cap(econ)
+    if level >= cap:
+        raise ValueError(f'Батарея уже заряжена до {cap}%.')
+    debit(econ, CHARGE_FULL_PRICE, reason=f'KUMAR OS: заряд до {cap}%')
+    charge_battery(econ, cap - level, now)
+    push_notification(econ, 'system', f'Батарея заряжена до {cap}%.')
     return econ['os_battery']['level']
 
 def buy_second_battery(econ, now=None):
@@ -127,5 +128,8 @@ def buy_second_battery(econ, now=None):
         raise ValueError('Вторая батарея уже установлена.')
     debit(econ, BATTERY_2_PRICE, reason='KUMAR OS: вторая батарея')
     econ['os_battery_2'] = True
-    push_notification(econ, 'system', 'Вторая батарея установлена: лимит заряда 200%.')
+    # A newly installed second battery is supplied fully charged.
+    econ['os_battery']['level'] = 200.0
+    econ['os_battery']['updated_at'] = time.time() if now is None else float(now)
+    push_notification(econ, 'system', 'Вторая батарея установлена и заряжена: 200%.')
     return battery_cap(econ)

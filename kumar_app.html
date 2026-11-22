@@ -892,7 +892,10 @@ document.addEventListener('click',async e=>{
     if(r.ok){await loadOs(true);render()}
     return;
   }
-  if(d.v4==='charge_full'&&!confirm('Зарядить батарею до 100% за 15 000 напасов?'))return;
+  if(d.v4==='charge_full'){
+    const cap=Number(S.os?.v4?.battery_cap||100);
+    if(!confirm(`Зарядить батарею до ${cap}% за 15 000 напасов?`))return;
+  }
   if(d.v4==='battery_upgrade'&&!confirm('Купить вторую батарею за 65 000 напасов? Лимит заряда станет 200%.'))return;
   if(d.v4){
     const val=id=>document.getElementById(id)?.value||'';
@@ -930,12 +933,14 @@ document.addEventListener('click',async e=>{
       let value=0;if(trigger==='on_incoming_tx'||action==='auto_transfer_to_vault')value=Number(prompt('Порог суммы или процент (1–100 для Сейфа)','10')||0);
       payload={action:'v4_rule_save',rule:{trigger,action,value,enabled:true}};
     }
-    const r=await act('os',payload);
+    let r;
+    try { r=await act('os',payload); }
+    catch(err) { toast('Не удалось выполнить запрос. Попробуй ещё раз.','err'); return; }
     if(r.ok){if(d.v4==='terminal'){const out=document.getElementById('v4-terminal-out');if(out)out.textContent=r.terminal?.output==='__CLEAR__'?'':(r.terminal?.output||'Готово');}else if(d.v4==='admin_dashboard'){const out=document.getElementById('v4-admin-out');if(out)out.textContent=JSON.stringify(r.dashboard,null,2);}else if(d.v4==='admin_logs'){const out=document.getElementById('v4-admin-out');if(out)out.textContent=JSON.stringify(r.logs,null,2);}else if(d.v4==='admin_users'||d.v4==='admin_users_all'||d.v4==='admin_users_more'){
       S.osAdminUsersPage=r.page||0;
       S.osAdminUsersHasNext=!!r.has_next;
-      S.osAdminUsers=d.v4==='admin_users_more'?(S.osAdminUsers||[]).concat(r.users||[]):(r.users||[]);
-      const seen=new Set();S.osAdminUsers=S.osAdminUsers.filter(u=>{if(seen.has(u.id))return false;seen.add(u.id);return true});
+      S.osAdminUsers=d.v4==='admin_users_more'?(S.osAdminUsers||[]).concat(Array.isArray(r.users)?r.users:[]):(Array.isArray(r.users)?r.users:[]);
+      const seen=new Set();S.osAdminUsers=S.osAdminUsers.filter(u=>u&&u.id!=null&&!seen.has(String(u.id))&&(seen.add(String(u.id)),true));
       toast(`Найдено пользователей: ${fmt(r.total||0)}`);render();
     }else if(d.v4==='vault_unlock'){await loadOs(true);render();toast(r.vault_mode==='decoy'?'Гостевое пространство открыто.':'Реальное пространство разблокировано.')}else{toast(r.msg||'Готово');await loadOs(true);render()}}
     else toast(r.msg||'Ошибка','err');return;
@@ -949,7 +954,7 @@ document.addEventListener('click',async e=>{
   if(d.osView){
     const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack',missions:'mission_hub',arena:'cyber_arena',games:'game_tools',exploit:'exploit_lab',ghost:'ghost_tools',crypto:'crypto_tracker',personal:'personal_kumar'};
     const appId=launchMap[d.osView];
-    if(appId && S.os?.role!=='guest'){
+    if(appId && d.osView!=='personal' && S.os?.role!=='guest'){
       const launch=await act('os',{action:'v4_app_launch',app_id:appId});
       if(!launch.ok){toast(launch.msg||'Не удалось запустить приложение','err');return}
       await loadOs(true);
@@ -1199,7 +1204,7 @@ function osHome(o){
   ${osOnboardHtml()}
   <section class="os-card os-home-balance">
     <small class="os-muted">ТВОЙ БАЛАНС</small><div class="os-row" style="align-items:end"><strong style="font-size:30px;letter-spacing:-1px">${fmt(o.balance)} <small style="font-size:13px">🚬</small></strong><span class="os-muted">${esc(o.plan_label||o.plan||'FREE')}</span></div>
-    <div class="os-row" style="margin-top:12px"><span class="os-muted">Заряд устройства</span><b style="color:${batteryColor}">🔋 ${battery}% из ${cap}%</b></div><div class="v4-progress"><i style="width:${Math.min(100,battery*100/cap)}%;background:${batteryColor}"></i></div><div class="os-battery-actions"><button class="os-btn" data-v4="charge_full">⚡ Зарядить до 100% · 15 000</button>${o.v4?.battery_2?'<span class="os-badge on">ВТОРАЯ БАТАРЕЯ ✓ · ДО 200%</span>':'<button class="os-btn alt" data-v4="battery_upgrade">🔋 Вторая батарея · 65 000</button>'}</div>
+    <div class="os-row" style="margin-top:12px"><span class="os-muted">Заряд устройства</span><b style="color:${batteryColor}">🔋 ${battery}% из ${cap}%</b></div><div class="v4-progress"><i style="width:${Math.min(100,battery*100/cap)}%;background:${batteryColor}"></i></div><div class="os-battery-actions"><button class="os-btn" data-v4="charge_full">⚡ Зарядить до ${cap}% · 15 000</button>${o.v4?.battery_2?'<span class="os-badge on">ВТОРАЯ БАТАРЕЯ ✓ · ДО 200%</span>':'<button class="os-btn alt" data-v4="battery_upgrade">🔋 Вторая батарея · 65 000</button>'}</div>
     ${o.v4?.frozen?'<p class="os-muted">🔒 Доступ к системе временно ограничен.</p>':''}
   </section>
   <section class="os-card"><div class="os-row"><h3 style="margin:0">Мои приложения</h3><button class="os-btn alt" data-os-view="store">Открыть магазин</button></div>
@@ -1345,7 +1350,7 @@ function osV4Defender(o){
 function osV4Themes(o){return `${osV4Back()}<div class="os-card"><h3>🎨 ТЕМЫ</h3>${Object.entries(o.v4?.themes||{}).map(([id,t])=>`<div class="os-mod"><div class="grow"><b>${esc(t.title)}</b><small>Доступ: ${esc(t.min_plan).toUpperCase()}</small></div>${o.v4?.theme===id?'<span class="os-badge on">ВЫБРАНА</span>':`<button class="os-btn alt" style="width:auto;margin:0;padding:8px 14px" data-v4="theme" data-id="${id}">Применить</button>`}</div>`).join('')}</div>`}
 function osV4Autos(o){return `${osV4Back()}<div class="os-card"><h3>⚡ АВТОМАТИЗАЦИИ IF → THEN</h3><p class="os-muted">Лимит: FREE 1 · PRO 3 · ULTRA безлимит</p>${(o.v4?.rules||[]).map(r=>`<div class="os-mod"><div class="grow"><b>${esc(r.trigger)} → ${esc(r.action)}</b><small>${r.enabled?'Включено':'Выключено'} · ${esc(String(r.value))}</small></div><button data-v4="rule_toggle" data-id="${r.id}">Вкл/выкл</button><button data-v4="rule_delete" data-id="${r.id}">×</button></div>`).join('')}<button class="os-btn" data-v4="rule_new">+ Создать правило</button></div>`}
 function osV4Admin(o){
-  const users=S.osAdminUsers||[];
+  const users=Array.isArray(S.osAdminUsers)?S.osAdminUsers.filter(u=>u&&u.id!=null):[];
   const selected=S.osAdminTarget;
   const userRows=users.map(u=>`<button type="button" class="os-mod" data-os-admin-pick="${u.id}" style="width:100%;text-align:left;${selected&&selected.id===u.id?'border-color:var(--lime);':''}"><span class="grow"><b>${esc(u.name)}</b><small>${u.username?'@'+esc(u.username)+' · ':''}ID ${u.id} · ${esc(String(u.role||'user').toUpperCase())} · ${esc(String(u.plan||'free').toUpperCase())}</small><small>Баланс: ${fmt(u.balance)} напасов</small></span><span class="os-badge ${selected&&selected.id===u.id?'on':''}">${selected&&selected.id===u.id?'ВЫБРАН':'ВЫБРАТЬ'}</span></button>`).join('');
   return `${osV4Back()}<div class="os-card"><h3>🛠 АДМИН-ПАНЕЛЬ KUMAR OS</h3><button class="os-btn" data-v4="admin_dashboard">Обновить аналитику</button><div id="v4-admin-out"></div><hr><section class="os-card"><h4 style="margin:0 0 8px">👥 Пользователи</h4><p class="os-muted">Открой список всех зарегистрированных пользователей или найди человека по имени, @username или Telegram ID.</p><div class="os-row"><input id="v4-admin-user-search" type="search" placeholder="Имя / @username / ID" value="${esc(S.osAdminQuery||'')}" style="min-width:0;flex:1"><button class="os-btn" data-v4="admin_users">Найти</button></div><button class="os-btn alt" data-v4="admin_users_all">Показать всех пользователей</button><div class="os-admin-user-list">${userRows||'<p class="os-muted">Нажми «Показать всех пользователей», чтобы открыть список.</p>'}</div>${S.osAdminUsersHasNext?'<button class="os-btn alt" data-v4="admin_users_more">Загрузить ещё</button>':''}</section><hr><p class="os-muted">Админ-действия выполняются на сервере с проверкой прав.</p><div class="os-row"><input id="v4-admin-target" type="number" placeholder="Telegram ID пользователя" value="${selected?selected.id:''}" style="min-width:0;flex:1"></div>${selected?`<p class="os-muted">Выбран пользователь: <b>${esc(selected.name)}</b> · ${selected.id}</p>`:''}<div class="os-row"><button data-v4="admin_freeze">Заморозить OS</button><button data-v4="admin_unfreeze">Разморозить OS</button><button data-v4="admin_clean">Сбросить вирусы</button></div><div class="os-row"><select id="v4-admin-plan"><option value="free">FREE</option><option value="pro">PRO</option><option value="ultra">ULTRA</option></select><button data-v4="admin_plan">Выдать тариф</button></div></div>`

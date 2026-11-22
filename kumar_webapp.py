@@ -501,11 +501,11 @@ class KumarWebApi:
             if action == "v4_charge_full":
                 from kumar_os_v4_state import charge_to_full
                 charge_to_full(econ)
-                return {"msg": "Батарея заряжена до 100%.", "battery": battery_level(econ)}
+                return {"msg": f"Батарея заряжена до {battery_cap(econ)}%.", "battery": battery_level(econ)}
             if action == "v4_battery_upgrade":
                 from kumar_os_v4_state import buy_second_battery
                 buy_second_battery(econ)
-                return {"msg": "Вторая батарея установлена. Лимит заряда — 200%."}
+                return {"msg": "Вторая батарея установлена и заряжена до 200%.", "battery": battery_level(econ), "battery_cap": battery_cap(econ)}
             if action == "v4_targets":
                 from kumar_os_terminal import list_targets
                 return {"players": list_targets(self.B, uid)}
@@ -520,8 +520,8 @@ class KumarWebApi:
             if action == "v4_charge":
                 from kumar_tx import debit
                 debit(econ, 1500, reason="Павербанк KUMAR OS")
-                charge_battery(econ, 100)
-                push_notification(econ,"system","Батарея полностью заряжена павербанком.")
+                charge_battery(econ, battery_cap(econ))
+                push_notification(econ,"system",f"Батарея полностью заряжена до {battery_cap(econ)}%.")
                 return {"msg":"Павербанк использован. Батарея заряжена."}
             if action == "v4_mode":
                 require_operational(econ, allow_power_save=True)
