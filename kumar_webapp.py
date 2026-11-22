@@ -18,7 +18,9 @@ from kumar_gameplay import Gameplay, RuleError
 from kumar_fun import DistrictFun, lucky_find, news, COLLECTIBLES
 from kumar_progression import sync, THEMES, BADGES, upgrade_business
 from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
-from kumar_warehouse import Warehouse, WarehouseError
+from kumar_warehouse import Warehouse, WarehouseError, WarehouseRoom
+from kumar_lg_room import (ROLE_SWEEP, ROLE_CONVEYOR, SWAP_SECONDS, LOAD_SECONDS,
+                           LOAD_REWARD, CONVEYOR, CONVEYOR_RADIUS)
 from kumar_rooms import GAMES as ROOM_GAMES, MAX_PLAYERS as ROOM_MAX_PLAYERS
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -1554,7 +1556,7 @@ class KumarWebApi:
             raise ApiError(str(e)) from e
         return {"ok": True, "msg": msg, "nards": self._nards_view(uid, match)}
 
-    # ----- мультиплеер LG: общие метки в комнате (kumar_lg_room) -----------
+    # ----- мультиплеер LG: смена на двоих (метки + конвейер, роли меняются) -----
     def _lg_store(self):
         if not hasattr(self, "_lg_rooms"):
             self._lg_rooms = {}
@@ -1566,19 +1568,42 @@ class KumarWebApi:
             return None, None
         return room, self._lg_store().get(room.code)
 
-    def _lg_view(self, room, session):
+    def _lg_view(self, uid, room, session):
         if not session:
             return {"started": False}
+        B = self.B
+        now = B.now_local().timestamp()
         st = session.state()
-        names = {str(p): _html.escape(self.B.resolve_user_display_name(str(p))) for p in room.players}
-        return {"started": True, "spots": st["spots"], "scores": st["scores"], "names": names}
+        names = {str(p): _html.escape(B.resolve_user_display_name(str(p))) for p in room.players}
+        role = session.role(uid, now) or ""
+        mine = session.pos.get(uid, (260.0, 180.0))
+        partner = None
+        for p in room.players:
+            if p != uid:
+                pp = session.pos.get(p, (260.0, 180.0))
+                partner = {"name": names.get(str(p), ""), "x": pp[0], "y": pp[1],
+                           "role": session.role(p, now) or ""}
+        left = SWAP_SECONDS - ((now - (session.started_ts or now)) % SWAP_SECONDS)
+        return {
+            "started": True,
+            "spots": st["spots"] if role == ROLE_SWEEP else [],
+            "scores": st["scores"], "names": names,
+            "my_role": role, "swap_index": session.swaps(now),
+            "next_swap_in": round(left, 1),
+            "me": {"x": mine[0], "y": mine[1]},
+            "partner": partner,
+            "conveyor": {"x": CONVEYOR[0], "y": CONVEYOR[1], "r": CONVEYOR_RADIUS},
+            "loading": uid in session.loading,
+            "load_seconds": LOAD_SECONDS,
+            "loads": int(session.loads.get(uid, 0)),
+        }
 
     async def get_lg_room(self, tg, _):
         uid = int(tg["id"])
         room, session = self._lg_session(uid)
         if not room:
             return {"ok": True, "lg_room": None}
-        return {"ok": True, "lg_room": self._lg_view(room, session)}
+        return {"ok": True, "lg_room": self._lg_view(uid, room, session)}
 
     async def act_lg_room(self, tg, body):
         from kumar_lg_room import LGRoom, LGRoomError
@@ -1587,21 +1612,57 @@ class KumarWebApi:
         room, session = self._lg_session(uid)
         if not room:
             raise ApiError("Сначала создай комнату для LG.")
+        now = B.now_local().timestamp()
+
         if action == "start":
             if room.host_id != uid:
                 raise ApiError("Смену запускает создатель комнаты.")
             if len(room.players) < 2:
                 raise ApiError("Нужен второй игрок в комнате.")
-            self._lg_store()[room.code] = LGRoom()
-            return {"ok": True, "msg": "Смена началась. Кто первый подметёт метку — тот и получит напасы.",
-                    "lg_room": self._lg_view(room, self._lg_store()[room.code])}
-        if action != "claim":
-            raise ApiError("Неизвестное действие LG.")
+            fresh = LGRoom()
+            fresh.start(list(room.players), now)
+            self._lg_store()[room.code] = fresh
+            return {"ok": True, "msg": "Смена началась! Один подметает, другой работает на конвейере. Мастер меняет местами каждую минуту.",
+                    "lg_room": self._lg_view(uid, room, fresh)}
         if not session:
             raise ApiError("Смена ещё не началась.")
+
+        if action == "move":
+            try:
+                session.move(uid, body.get("x"), body.get("y"))
+            except LGRoomError as e:
+                raise ApiError(str(e)) from e
+            return {"ok": True}
+
         econ = self._econ(tg)
-        now = B.now_local().timestamp()
         day_key = B.now_local().date().isoformat()
+
+        if action == "load_start":
+            try:
+                session.load_start(uid, now)
+            except LGRoomError as e:
+                raise ApiError(str(e)) from e
+            return {"ok": True, "lg_room": self._lg_view(uid, room, session)}
+
+        if action == "load_done":
+            if econ.get("lg_conv_day") != day_key:
+                econ["lg_conv_day"] = day_key
+                econ["lg_conv_daily"] = 0
+            if int(econ.get("lg_conv_daily", 0)) >= 120:
+                raise ApiError("На сегодня лимит загрузок исчерпан (120). Приходи завтра.")
+            try:
+                reward = session.load_done(uid, now)
+            except LGRoomError as e:
+                raise ApiError(str(e)) from e
+            econ["balance"] = max(0, int(econ.get("balance", 0))) + reward
+            econ["lg_conv_daily"] = int(econ.get("lg_conv_daily", 0)) + 1
+            econ["lg_last_ts"] = now
+            await self._save()
+            return {"ok": True, "msg": f"🚚 Загрузил на конвейере: +{reward} напасов", "kind": "win",
+                    "lg_room": self._lg_view(uid, room, session)}
+
+        if action != "claim":
+            raise ApiError("Неизвестное действие LG.")
         if econ.get("lg_day") != day_key:
             econ["lg_day"] = day_key
             econ["lg_daily"] = 0
@@ -1617,27 +1678,68 @@ class KumarWebApi:
         econ["lg_daily"] = int(econ.get("lg_daily", 0)) + 1
         await self._save()
         return {"ok": True, "msg": f"🧹 +{reward} напасов: {spot['name']}", "kind": "win",
-                "lg_room": self._lg_view(room, session)}
+                "lg_room": self._lg_view(uid, room, session)}
 
-    # ----- мультиплеер склада: состояние напарника в комнате -------------
-    async def get_wh_room(self, tg, _):
-        uid = int(tg["id"])
+    # ----- мультиплеер склада: одна смена на двоих, общая коробка ----------
+    def _wh_store(self):
+        if not hasattr(self, "_wh_rooms"):
+            self._wh_rooms = {}
+        return self._wh_rooms
+
+    def _wh_session(self, uid):
         room = self._rooms().current(uid)
         if not room or room.game != "warehouse":
-            return {"ok": True, "partner": None}
-        others = [p for p in room.players if p != uid]
-        if not others:
-            return {"ok": True, "partner": None}
-        pid = others[0]
-        w = Warehouse(self.B).view(pid, self.B.get_user_economy(pid)).get("warehouse", {})
-        return {"ok": True, "partner": {
-            "name": _html.escape(self.B.resolve_user_display_name(str(pid))),
-            "shift_active": bool(w.get("shift_active")),
-            "orders_done": int(w.get("orders_done", 0)),
-            "level": int(w.get("level", 1)),
-            "streak": int(w.get("streak", 0)),
-            "cargo": plain(str(w.get("cargo") or "")),
-        }}
+            return None, None
+        store = self._wh_store()
+        if room.code not in store:
+            store[room.code] = WarehouseRoom()
+        return room, store[room.code]
+
+    def _wh_view(self, uid, room, session):
+        v = session.view(uid, list(room.players))
+        if v["partner"]:
+            pid = v["partner"].pop("uid")
+            v["partner"]["name"] = _html.escape(self.B.resolve_user_display_name(str(pid)))
+        return v
+
+    async def get_wh_room(self, tg, _):
+        uid = int(tg["id"])
+        room, session = self._wh_session(uid)
+        if not room or len(room.players) < 2:
+            return {"ok": True, "wh_room": None}
+        return {"ok": True, "wh_room": self._wh_view(uid, room, session)}
+
+    async def act_wh_room(self, tg, body):
+        B, uid = self.B, int(tg["id"])
+        action = str(body.get("action") or "")
+        room, session = self._wh_session(uid)
+        if not room:
+            raise ApiError("Сначала создай комнату для склада.")
+        if len(room.players) < 2:
+            raise ApiError("Нужен второй игрок в комнате.")
+        now = B.now_local().timestamp()
+        if action == "move":
+            try:
+                session.move(uid, body.get("x"), body.get("z"), now)
+            except WarehouseError as e:
+                raise ApiError(str(e)) from e
+            return {"ok": True}
+        if action not in ("take", "put"):
+            raise ApiError("Неизвестное действие склада.")
+        try:
+            reward, msg = session.act(uid, action, list(room.players), now)
+        except WarehouseError as e:
+            raise ApiError(str(e)) from e
+        if reward:
+            economy = self._econ(tg)
+            try:
+                from kumar_tx import credit
+                credit(economy, reward, reason="Склад вдвоём: коробка", now=now)
+            except Exception:
+                economy["balance"] = int(economy.get("balance", 0)) + reward
+            await self._save()
+        return {"ok": True, "msg": msg, "kind": "win" if reward else "ok",
+                "wh_room": self._wh_view(uid, room, session)}
 
     async def act_casino(self, tg, b):
         B, econ = self.B, self._econ(tg)
@@ -2241,7 +2343,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
         if B.accrue_kebab_shops():
             await api._save()
         res = await fn(tg, body)
-        is_warehouse_move = (not is_get and name == 'warehouse' and body.get('action') == 'move')
+        is_warehouse_move = (not is_get and name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') == 'move')
         if not is_warehouse_move and not is_get:
             # Sync ONLY the acting player — full-economy walk was O(n) on every click
             try:
@@ -2258,7 +2360,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     except Exception as e:  # не роняем бота из-за мини-аппа
         print(f"[webapp] {name}: {e!r}")
         res = {"ok": False, "msg": "Ошибка сервера, попробуй ещё раз."}
-    if not is_get and not (name == 'warehouse' and isinstance(body, dict) and body.get('action') == 'move'):
+    if not is_get and not (name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') == 'move'):
         try:
             res["me"] = api.snapshot(tg)
         except Exception as e:

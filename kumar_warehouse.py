@@ -25,7 +25,10 @@ CARGO_TYPES = [
 ]
 
 PICK_X, PICK_Z, PICK_RADIUS = -7.0, 4.0, 3.0
-DROP_X, DROP_Z, DROP_RADIUS = 8.0, 5.0, 3.8
+DROP_X, DROP_Z, DROP_RADIUS = 5.0, 5.0, 3.4      # зелёная зона «Погрузка»
+TRUCK_X, TRUCK_Z, TRUCK_RADIUS = 10.0, 5.0, 2.0  # задние ворота грузовика
+ROOM_REWARD = 180             # напасов за каждое «положил» в мультиплеере
+MAX_SPEED_ROOM = 9.0
 
 
 class WarehouseError(ValueError):
@@ -262,3 +265,122 @@ class Warehouse:
             return {"msg": msg, "kind": "win", "reward": reward, "streak": int(s["streak"]), "cargo": cargo_label, "next_cargo": next_label}
 
         raise WarehouseError("Неизвестное действие склада.")
+
+
+# ---------------------------------------------------------------------------
+# Склад вдвоём: одна коробка на двоих.
+#   роль «pick» — забирает коробку с приёмки и кладёт на погрузку (+180);
+#   роль «load» — забирает с погрузки и кладёт в грузовик (+180).
+# Пока коробка не загружена в грузовик, новую с приёмки взять нельзя.
+# ---------------------------------------------------------------------------
+ROLE_PICK = "pick"
+ROLE_LOAD = "load"
+
+
+class WarehouseRoom:
+    """Общее состояние смены комнаты: позиции, роли, одна коробка."""
+
+    def __init__(self):
+        self.box = "pickup"      # pickup | carried_pick | staged | carried_load
+        self.holder = 0
+        self.pos: dict[int, dict] = {}   # uid -> {"x","z","ts"}
+        self.count: dict[int, int] = {}  # сколько раз положил
+
+    def _sync(self, players):
+        players = [int(p) for p in players]
+        for uid in list(self.pos):
+            if uid not in players:
+                del self.pos[uid]
+        if self.holder and self.holder not in players:
+            # напарник вышел с коробкой в руках — возвращаем её на место
+            self.box = "pickup" if self.box == "carried_pick" else "staged"
+            self.holder = 0
+
+    def role(self, uid, players):
+        # Роль по порядку входа: первый в комнате — приёмка, второй — погрузка.
+        # Так роли не зависят от того, кто первым открыл склад.
+        players = [int(p) for p in players]
+        return ROLE_PICK if players and players[0] == int(uid) else ROLE_LOAD
+
+    def move(self, uid, x, z, now):
+        try:
+            x, z = float(x), float(z)
+        except (TypeError, ValueError):
+            raise WarehouseError("Некорректные координаты.")
+        if not (x == x and z == z) or not (-12 <= x <= 12 and -9 <= z <= 9):
+            raise WarehouseError("Ты вышел за пределы склада.")
+        prev = self.pos.get(uid)
+        if prev:
+            elapsed = max(0.0, now - prev["ts"])
+            dist = ((x - prev["x"]) ** 2 + (z - prev["z"]) ** 2) ** 0.5
+            if dist > MAX_SPEED_ROOM * elapsed + MOVE_SLACK:
+                raise WarehouseError("Слишком быстрое перемещение.")
+        self.pos[uid] = {"x": x, "z": z, "ts": now}
+
+    @staticmethod
+    def _near(p, x, z, r):
+        return ((p["x"] - x) ** 2 + (p["z"] - z) ** 2) ** 0.5 <= r
+
+    def act(self, uid, action, players, now):
+        """Возвращает (награда, сообщение). Награда начисляется только на «положил»."""
+        self._sync(players)
+        role = self.role(uid, players)
+        p = self.pos.get(uid)
+        if not p:
+            raise WarehouseError("Подвигайся, чтобы напарник видел, где ты.")
+
+        if action == "take":
+            if role == ROLE_PICK:
+                if self.box != "pickup":
+                    raise WarehouseError("Коробка ещё в работе. Жди, пока её загрузят в грузовик.")
+                if not self._near(p, PICK_X, PICK_Z, PICK_RADIUS):
+                    raise WarehouseError("Подойди вплотную к коробке у приёмки.")
+                self.box, self.holder = "carried_pick", uid
+                return 0, "📦 Коробка у тебя! Неси на погрузку."
+            if self.box != "staged":
+                raise WarehouseError("На погрузке пока нет коробки.")
+            if not self._near(p, DROP_X, DROP_Z, DROP_RADIUS):
+                raise WarehouseError("Подойди к зелёной зоне погрузки.")
+            self.box, self.holder = "carried_load", uid
+            return 0, "📦 Забрал с погрузки. Неси к грузовику."
+
+        if action == "put":
+            if self.holder != uid:
+                raise WarehouseError("Коробка сейчас не у тебя.")
+            if role == ROLE_PICK:
+                if self.box != "carried_pick":
+                    raise WarehouseError("Коробка уже на погрузке.")
+                if not self._near(p, DROP_X, DROP_Z, DROP_RADIUS):
+                    raise WarehouseError("Неси коробку на зелёную зону погрузки.")
+                self.box, self.holder = "staged", 0
+                self._count(uid)
+                return ROOM_REWARD, f"✅ Коробка на погрузке! +{ROOM_REWARD} 🚬 Напарник забирает."
+            if self.box != "carried_load":
+                raise WarehouseError("Коробка сейчас не у тебя.")
+            if not self._near(p, TRUCK_X, TRUCK_Z, TRUCK_RADIUS):
+                raise WarehouseError("Загрузи коробку в грузовик.")
+            self.box, self.holder = "pickup", 0
+            self._count(uid)
+            return ROOM_REWARD, f"🚚 В грузовике! +{ROOM_REWARD} 🚬 Можно брать новую коробку."
+
+        raise WarehouseError("Неизвестное действие склада.")
+
+    def _count(self, uid):
+        self.count[uid] = self.count.get(uid, 0) + 1
+
+    def view(self, uid, players):
+        self._sync(players)
+        role = self.role(uid, players)
+        mine = self.pos.get(uid) or {"x": START_X, "z": START_Z}
+        partner = None
+        for other in players:
+            if int(other) != uid:
+                op = self.pos.get(int(other)) or {"x": START_X, "z": START_Z}
+                partner = {"uid": int(other), "x": op["x"], "z": op["z"],
+                           "role": self.role(int(other), players),
+                           "holding": self.holder == int(other)}
+        return {
+            "role": role, "box": self.box, "holding": self.holder == uid,
+            "me": {"x": mine["x"], "z": mine["z"]},
+            "partner": partner, "done": int(self.count.get(uid, 0)),
+        }
