@@ -90,14 +90,14 @@ class KumarOS43Tests(unittest.TestCase):
             self.assertTrue(meta.get("desc"), app_id)
             self.assertGreater(len(meta["desc"]), 20, app_id)
 
-    def test_unfinished_app_cannot_be_bought(self):
+    def test_crypto_tracker_needs_pro_and_money(self):
         ok, msg = install(self.econ, "crypto_tracker")
         self.assertFalse(ok)
-        self.assertIn("Скоро", msg)
-        self.assertEqual(self.econ["balance"], 1000)
-        row = next(r for r in catalog_for(self.econ) if r["id"] == "crypto_tracker")
-        self.assertTrue(row["soon"])
-        self.assertFalse(row["available"])
+        self.assertIn("PRO", msg)
+        self.econ["os_plan"] = "pro"
+        self.econ["balance"] = 5000
+        self.assertTrue(install(self.econ, "crypto_tracker")[0])
+        self.assertEqual(self.econ["balance"], 2500)
 
     def test_catalog_rows_include_category_labels(self):
         rows = catalog_for(self.econ)

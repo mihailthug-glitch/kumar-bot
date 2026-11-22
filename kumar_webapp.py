@@ -264,6 +264,8 @@ class KumarWebApi:
             except Exception: pass
         elif current_battery > 20:
             econ["os_low_battery_fired"] = False
+        from kumar_os_v4_state import battery_cap, today_uses
+        from kumar_os_crypto import snapshot as crypto_snapshot
         v4 = {"battery": current_battery, "cpu": set_cpu_load(econ),
               "viruses": list(econ.get("os_viruses", [])),
               "apps": catalog_for(econ), "installed_apps": list(econ.get("os_app_order", [])),
@@ -273,7 +275,9 @@ class KumarWebApi:
                         "balance": int((econ.get("os_vault") or {}).get("balance", 0)),
                         "notes_count": len((econ.get("os_vault") or {}).get("notes", []))},
               "rules": list(econ.get("os_automations_v4", [])), "themes": THEMES,
-              "shortcuts": list(econ.get("os_custom_shortcuts", [])), "sound": bool(econ.get("os_ui_sounds", True))}
+              "shortcuts": list(econ.get("os_custom_shortcuts", [])), "sound": bool(econ.get("os_ui_sounds", True)),
+              "battery_cap": battery_cap(econ), "battery_2": bool(econ.get("os_battery_2")),
+              "daily_uses": today_uses(econ), "crypto": crypto_snapshot(econ)}
         from kumar_os_missions import snapshot as mission_snapshot
         from kumar_os_arena import snapshot as arena_snapshot
         v4["missions"] = mission_snapshot(econ)
@@ -452,7 +456,7 @@ class KumarWebApi:
 
     async def _act_os_v4(self, tg, body, econ, uid, action):
         """KUMAR OS 4.0 actions. Every permission, plan and resource check is server-side."""
-        from kumar_os_v4_state import ensure_v4_fields, battery_level, spend_battery, charge_battery, set_cpu_load, push_notification, record_event
+        from kumar_os_v4_state import ensure_v4_fields, battery_level, spend_battery, charge_battery, set_cpu_load, push_notification, record_event, check_daily_limit, consume_daily_limit
         from kumar_os_access_v4 import require_operational, set_theme
         from kumar_os_modules_v4 import install, uninstall, reorder
         from kumar_os_roles import is_system_owner, has_permission, resolve_os_role
@@ -473,6 +477,25 @@ class KumarWebApi:
                 if meta.get("battery_cost"): spend_battery(econ,float(meta["battery_cost"]))
                 record_event(econ,"app_launch",app_id);set_cpu_load(econ)
                 return {"msg":"Приложение запущено."}
+            if action == "v4_charge_full":
+                from kumar_os_v4_state import charge_to_full
+                charge_to_full(econ)
+                return {"msg": "Батарея заряжена до 100%.", "battery": battery_level(econ)}
+            if action == "v4_battery_upgrade":
+                from kumar_os_v4_state import buy_second_battery
+                buy_second_battery(econ)
+                return {"msg": "Вторая батарея установлена. Лимит заряда — 200%."}
+            if action == "v4_targets":
+                from kumar_os_terminal import list_targets
+                return {"players": list_targets(self.B, uid)}
+            if action in ("v4_crypto_buy", "v4_crypto_sell"):
+                from kumar_os_crypto import buy, sell, snapshot as crypto_snapshot
+                require_operational(econ, battery=0)
+                if action == "v4_crypto_buy":
+                    msg = buy(econ, str(body.get("coin") or ""), body.get("amount"))
+                else:
+                    msg = sell(econ, str(body.get("coin") or ""), body.get("units"))
+                return {"msg": msg, "crypto": crypto_snapshot(econ)}
             if action == "v4_charge":
                 from kumar_tx import debit
                 debit(econ, 1500, reason="Павербанк KUMAR OS")
@@ -483,7 +506,9 @@ class KumarWebApi:
                 require_operational(econ, allow_power_save=True)
                 mode=str(body.get("mode") or ""); value=body.get("value")
                 if mode not in ("stealth","defense","power_save") or type(value) is not bool: raise ApiError("Некорректный режим.")
+                if mode=="stealth" and value: check_daily_limit(econ,"ghost_tools")
                 if mode=="stealth": spend_battery(econ, 2 if value else 0)
+                if mode=="stealth" and value: consume_daily_limit(econ,"ghost_tools")
                 econ["os_modes"][mode]=value
                 if mode=="power_save": econ.pop("os_power_save_auto",None)
                 set_cpu_load(econ); record_event(econ,"mode_change",mode)

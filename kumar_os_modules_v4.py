@@ -23,16 +23,16 @@ APP_CATALOG={
    'desc':'Личный сейф за PIN-кодом: храни напасы и заметки. Можно задать ложный PIN.'},
  'automations':{'name':'Автоматизации','icon':'⚡','category':'tools','price':0,'required_plan':PLAN_FREE,'battery_cost':2,
    'desc':'Правила «если… то…»: например, включать энергосбережение при низкой батарее.'},
- 'crypto_tracker':{'name':'Крипто-трекер','icon':'📈','category':'finance','price':2500,'required_plan':PLAN_PRO,'battery_cost':3,'soon':True,
-   'desc':'Курсы криптовалют в системе. Пока не готово: покупка недоступна, напасы не списываются.'},
+ 'crypto_tracker':{'name':'Крипто-трекер','icon':'📈','category':'finance','price':2500,'required_plan':PLAN_PRO,'battery_cost':3,
+   'desc':'Игровой рынок: три монеты, курсы меняются каждый час. Покупай и продавай за напасы. Тариф PRO.'},
  'theme_pack':{'name':'Пакеты тем','icon':'🎨','category':'personalization','price':1000,'required_plan':PLAN_FREE,'battery_cost':0,
    'desc':'Темы оформления: тёмная, светлая, неон, ретро. Некоторые открываются на тарифах.'},
  'game_tools':{'name':'Игровые утилиты','icon':'🎮','category':'games','price':0,'required_plan':PLAN_FREE,'battery_cost':0,
    'desc':'Мини-игры без риска: кубик, монетка, шар судьбы, камень-ножницы-бумага, предсказание дня.'},
- 'exploit_lab':{'name':'Exploit Lab','icon':'🧪','category':'ultra','price':15000,'required_plan':PLAN_ULTRA,'battery_cost':8,
-   'desc':'Игровая атака на OS другого игрока (ULTRA). Не работает, если у цели включён режим защиты.'},
- 'ghost_tools':{'name':'Ghost Tools','icon':'👻','category':'ultra','price':20000,'required_plan':PLAN_ULTRA,'battery_cost':5,
-   'desc':'Режим призрака (ULTRA): OS не отвечает на ping и не видна другим игрокам.'},
+ 'exploit_lab':{'name':'Exploit Lab','icon':'🧪','category':'security','price':0,'required_plan':PLAN_FREE,'battery_cost':8,
+   'desc':'Атака на OS другого игрока: выбери цель из списка. FREE — 2 атаки в день, PRO — без лимита.'},
+ 'ghost_tools':{'name':'Ghost Tools','icon':'👻','category':'security','price':0,'required_plan':PLAN_FREE,'battery_cost':5,
+   'desc':'Режим призрака: OS не отвечает на ping других игроков. FREE — 2 включения в день, PRO — без лимита.'},
 }
 CATEGORY_LABELS={'games':'Игры','system':'Система','security':'Безопасность','tools':'Инструменты','finance':'Финансы','personalization':'Оформление','ultra':'ULTRA'}
 SYSTEM_APPS={k for k,v in APP_CATALOG.items() if v.get('system')}

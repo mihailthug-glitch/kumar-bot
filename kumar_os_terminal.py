@@ -1,6 +1,6 @@
 """Allow-listed game terminal. Never executes shell, Python, SQL or filesystem commands."""
 import shlex,time,hashlib,secrets,random
-from kumar_os_v4_state import ensure_v4_fields,spend_battery,set_cpu_load,record_event,battery_level
+from kumar_os_v4_state import ensure_v4_fields,spend_battery,set_cpu_load,record_event,battery_level,check_daily_limit,consume_daily_limit
 from kumar_os_access_v4 import require_operational
 def _resolve_username(app, username):
     wanted=str(username).lstrip('@').casefold()
@@ -142,7 +142,7 @@ def execute(app,uid,raw):
   '  ping @ник       — проверить OS игрока\n'
   '  audit --me      — журнал безопасности\n'
   '  clear           — очистить экран\n'
-  + ('  inject @ник <тип> — игровая атака (ULTRA)\n' if econ.get('os_plan')=='ultra' else '')
+  + '  inject @ник <тип> — игровая атака (FREE: 2 в день)\n'
   + '\nСовет: начни с scan, а для взлома используй подсказки после каждой попытки.')
  elif cmd=='clear':out='__CLEAR__'
  elif cmd=='about':out='Kumar OS — игровая операционная система внутри бота. Исследуй модули, выполняй задания, защищай систему и собирай награды.'
@@ -214,7 +214,7 @@ def execute(app,uid,raw):
  elif cmd=='inject' and len(args)==3:
   from kumar_os_modules_v4 import APP_CATALOG
   if 'exploit_lab' not in econ.get('os_installed_apps',[]) and 'inject' not in econ.get('os_vault',{}).get('exploits',[]):raise PermissionError('Нужен Exploit Lab или эксплойт в Сейфе.')
-  if econ.get('os_plan')!='ultra':raise PermissionError('Inject доступен на ULTRA.')
+  check_daily_limit(econ,'exploit_lab')
   username=args[1].lstrip('@').casefold();target_id=_resolve_username(app,username)
   if not target_id:raise ValueError('Игрок не найден по публичному username.')
   if target_id==uid:raise ValueError('Нельзя атаковать собственную OS.')
@@ -229,10 +229,27 @@ def execute(app,uid,raw):
     virus=infect(target,args[2],uid);out='Payload delivered: '+virus['type']
    except PermissionError:
     out='Request blocked: Defense Mode';record_event(target,'attack_blocked',username)
-  spend=8;record_event(econ,'terminal_inject',args[2]);event_target=target_id
+  spend=8;consume_daily_limit(econ,'exploit_lab');record_event(econ,'terminal_inject',args[2]);event_target=target_id
  elif cmd in FUN_COMMANDS:out=_fun(cmd,args,uid,econ)
  elif cmd=='sudo' and len(args)>1:raise PermissionError('Админ-команды доступны только через админ-панель.')
  else:raise ValueError('Команда неизвестна или недоступна. Введи help.')
  if spend:spend_battery(econ,spend)
  hist=econ['os_terminal'].setdefault('history',[]);hist.append({'cmd':raw[:300],'ts':time.time()});del hist[:-50];set_cpu_load(econ)
  return {'output':out,'battery':econ['os_battery']['level'],'cpu':econ['os_cpu']['base'],'target_id':event_target}
+
+
+def list_targets(app, uid, limit=60):
+    """Players who can be targeted by username. Only public usernames are listed; guests and decoy profiles are hidden."""
+    rows = []
+    for key, profile in (app.get_global_data().get('economy') or {}).items():
+        if not str(key).isdigit() or not isinstance(profile, dict) or int(key) == uid:
+            continue
+        if profile.get('os_decoy_active') or profile.get('os_role') == 'guest':
+            continue
+        username = str(profile.get('os_username') or profile.get('username') or profile.get('telegram_username') or profile.get('tg_username') or '').lstrip('@')
+        if not username:
+            continue
+        rows.append({'username': username, 'name': str(profile.get('nickname') or username)[:32],
+                     'plan': str(profile.get('os_plan', 'free')).upper(), 'frozen': bool(profile.get('os_frozen'))})
+    rows.sort(key=lambda r: r['name'].casefold())
+    return rows[:limit]

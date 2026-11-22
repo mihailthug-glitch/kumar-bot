@@ -141,6 +141,12 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 .os-onboard{border-color:rgba(184,242,60,.35)}
 .os-steps{margin:8px 0 6px;padding-left:20px;font-size:13px;line-height:1.5}.os-steps li{margin:6px 0}
 .os-row>.os-btn{width:auto;margin-top:0;flex:none;padding:9px 12px;font-size:13px}.os-row>.grow{min-width:0}
+#app.os-mode button:not([class]){font:inherit;color:var(--tx);background:var(--s2);border:1px solid var(--bd);border-radius:12px;padding:9px 12px;cursor:pointer;font-weight:600}
+#app.os-mode input:not([class]),#app.os-mode select:not([class]){font:inherit;color:var(--tx);background:var(--s2);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;box-sizing:border-box;max-width:100%;color-scheme:dark}
+#app.os-mode select option{background:#1c2128;color:#f2f4f7}
+.os-mod-btn{display:block;width:100%;text-align:left;background:var(--s2);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin:6px 0;color:var(--tx);cursor:pointer}
+.os-mod-btn small{display:block;color:var(--mu);font-size:12px;margin-top:2px}
+.os-battery-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.os-battery-actions>*{flex:1 1 150px}
 .os-cat-title{margin:16px 4px 6px;font-size:11px;color:var(--mu);text-transform:uppercase;letter-spacing:.12em}
 .os-store-desc{display:block;color:var(--mu);font-size:12px;line-height:1.35;margin-top:3px}
 .game-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
@@ -835,6 +841,7 @@ document.addEventListener('click',async e=>{
     return;
   }
   if(d.osOnboard){try{localStorage.setItem('kos_onboard_done','1')}catch(e){}render();return}
+  if(d.game==='targets'){const r=await act('os',{action:'v4_targets'});if(r.ok)S.exploitPlayers=r.players||[];render();return}
   if(d.game){
     const GAME_CMDS={dice:'dice 6',dice20:'dice 20',coin:'coin',fortune:'fortune',joke:'joke',sysinfo:'sysinfo',rps_rock:'rps камень',rps_scissors:'rps ножницы',rps_paper:'rps бумага'};
     let cmd=GAME_CMDS[d.game]||'';
@@ -856,6 +863,21 @@ document.addEventListener('click',async e=>{
     if(r.ok)await loadOs(true);
     render();return;
   }
+  if(d.pickTarget){S.exploitTarget=d.pickTarget;render();return}
+  if(d.cryptoPick){S.cryptoCoin=d.cryptoPick;render();return}
+  if(d.crypto){
+    const cs=S.os?.v4?.crypto||{holdings:{}};
+    const coin=S.cryptoCoin||(cs.coins?.[0]?.id)||'KUM';
+    let payload={action:'v4_crypto_sell',coin};
+    if(d.crypto==='buy'){payload={action:'v4_crypto_buy',coin,amount:Number(document.getElementById('crypto-amount')?.value||0)}}
+    else if(d.crypto==='sell'){payload.units=Number(document.getElementById('crypto-units')?.value||0)}
+    else{payload.units=cs.holdings?.[coin]?.units||0}
+    const r=await act('os',payload);
+    if(r.ok){await loadOs(true);render()}
+    return;
+  }
+  if(d.v4==='charge_full'&&!confirm('Зарядить батарею до 100% за 15 000 напасов?'))return;
+  if(d.v4==='battery_upgrade'&&!confirm('Купить вторую батарею за 65 000 напасов? Лимит заряда станет 200%.'))return;
   if(d.v4){
     const val=id=>document.getElementById(id)?.value||'';
     let payload={action:'v4_'+d.v4};
@@ -909,7 +931,7 @@ document.addEventListener('click',async e=>{
     if(d.shell==='os'){S.shell='os';S.osView='home';await loadOs(true);render();return}
   }
   if(d.osView){
-    const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack',missions:'mission_hub',arena:'cyber_arena',games:'game_tools',exploit:'exploit_lab',ghost:'ghost_tools'};
+    const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack',missions:'mission_hub',arena:'cyber_arena',games:'game_tools',exploit:'exploit_lab',ghost:'ghost_tools',crypto:'crypto_tracker'};
     const appId=launchMap[d.osView];
     if(appId && S.os?.role!=='guest'){
       const launch=await act('os',{action:'v4_app_launch',app_id:appId});
@@ -1126,6 +1148,7 @@ function viewOs(){
   else if(v==='games') body=osV4Games(o);
   else if(v==='exploit') body=osV4Exploit(o);
   else if(v==='ghost') body=osV4Ghost(o);
+  else if(v==='crypto') body=osV4Crypto(o);
   else if(v==='missions') body=osV4Missions(o);
   else if(v==='arena') body=osV4Arena(o);
   else if(v==='vault') body=osV4Vault(o);
@@ -1147,8 +1170,9 @@ function viewOs(){
 function osHome(o){
   const apps=o.v4?.apps||[];
   const installed=(o.v4?.installed_apps||[]).map(id=>apps.find(a=>a.id===id)).filter(Boolean);
-  const route={settings:'settings',app_store:'store',defender:'defender',terminal:'terminal',vault:'vault',automations:'v4autos',theme_pack:'themes',mission_hub:'missions',cyber_arena:'arena',game_tools:'games',exploit_lab:'exploit',ghost_tools:'ghost'};
+  const route={settings:'settings',app_store:'store',defender:'defender',terminal:'terminal',vault:'vault',automations:'v4autos',theme_pack:'themes',mission_hub:'missions',cyber_arena:'arena',game_tools:'games',exploit_lab:'exploit',ghost_tools:'ghost',crypto_tracker:'crypto'};
   const battery=Math.round(o.v4?.battery??100);
+  const cap=o.v4?.battery_cap||100;
   const batteryColor=battery<=15?'#fb7185':battery<=35?'#fbbf24':'var(--lime)';
   return `
   <section class="os-welcome">
@@ -1157,7 +1181,7 @@ function osHome(o){
   ${osOnboardHtml()}
   <section class="os-card os-home-balance">
     <small class="os-muted">ТВОЙ БАЛАНС</small><div class="os-row" style="align-items:end"><strong style="font-size:30px;letter-spacing:-1px">${fmt(o.balance)} <small style="font-size:13px">🚬</small></strong><span class="os-muted">${esc(o.plan_label||o.plan||'FREE')}</span></div>
-    <div class="os-row" style="margin-top:12px"><span class="os-muted">Заряд устройства</span><b style="color:${batteryColor}">🔋 ${battery}%</b></div><div class="v4-progress"><i style="width:${battery}%;background:${batteryColor}"></i></div>
+    <div class="os-row" style="margin-top:12px"><span class="os-muted">Заряд устройства</span><b style="color:${batteryColor}">🔋 ${battery}% из ${cap}%</b></div><div class="v4-progress"><i style="width:${Math.min(100,battery*100/cap)}%;background:${batteryColor}"></i></div><div class="os-battery-actions"><button class="os-btn" data-v4="charge_full">⚡ Зарядить до 100% · 15 000</button>${o.v4?.battery_2?'<span class="os-badge on">ВТОРАЯ БАТАРЕЯ ✓ · ДО 200%</span>':'<button class="os-btn alt" data-v4="battery_upgrade">🔋 Вторая батарея · 65 000</button>'}</div>
     ${o.v4?.frozen?'<p class="os-muted">🔒 Доступ к системе временно ограничен.</p>':''}
   </section>
   <section class="os-card"><div class="os-row"><h3 style="margin:0">Мои приложения</h3><button class="os-btn alt" data-os-view="store">Открыть магазин</button></div>
@@ -1172,7 +1196,7 @@ function osHome(o){
   </div></section>
   <section class="os-card"><details><summary>Техническая информация</summary><div class="os-row"><span class="os-muted">CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div><div class="os-row"><span class="os-muted">Активные угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div><div class="os-row"><span class="os-muted">Режим защиты</span><b>${o.v4?.modes?.defense?'Включён':'Выключен'}</b></div><div class="os-row"><span class="os-muted">Версия</span><b>Kumar OS 4.1</b></div></details></section>`;
 }
-const OS_TITLES={home:'Твой рабочий стол',store:'Магазин приложений',terminal:'Терминал',games:'Игры',exploit:'Exploit Lab',ghost:'Ghost Tools',defender:'Kumar Defender',vault:'Сейф',missions:'Центр заданий',arena:'Кибер-арена',themes:'Темы оформления',v4autos:'Автоматизации',admin:'Админ-панель',modules:'Модули',ai:'ИИ',autos:'Сценарии',plan:'Тариф',stats:'Статистика',settings:'Настройки',history:'История',accounts:'Аккаунты',inbox:'Уведомления'};
+const OS_TITLES={home:'Твой рабочий стол',store:'Магазин приложений',terminal:'Терминал',games:'Игры',exploit:'Exploit Lab',ghost:'Ghost Tools',defender:'Kumar Defender',vault:'Сейф',missions:'Центр заданий',arena:'Кибер-арена',themes:'Темы оформления',v4autos:'Автоматизации',admin:'Админ-панель',modules:'Модули',ai:'ИИ',autos:'Сценарии',plan:'Тариф',stats:'Статистика',settings:'Настройки',history:'История',accounts:'Аккаунты',inbox:'Уведомления',crypto:'Крипто-трекер'};
 function osOnboardHtml(){
   let done=false;try{done=localStorage.getItem('kos_onboard_done')==='1'}catch(e){}
   if(done)return '';
@@ -1198,20 +1222,51 @@ function osV4Games(o){
   <pre class="game-out" id="game-out" aria-live="polite">${esc(out)}</pre></div>`;
 }
 function osV4Exploit(o){
-  const ultra=o.plan==='ultra';
-  const dis=ultra?'':'disabled';
-  return `${osV4Back()}<div class="os-card"><h3>🧪 EXPLOIT LAB</h3><p class="os-muted">Игровая атака на OS другого игрока. Срабатывает, если у цели не включён режим защиты. Перезарядка — 2 минуты, стоимость — 8% батареи.</p>
-  ${ultra?'':'<p><span class="os-badge lock">НУЖЕН ТАРИФ ULTRA</span></p>'}
-  <input id="exploit-target" maxlength="32" placeholder="@ник игрока" ${dis}>
-  <select id="exploit-type" ${dis} style="width:100%;margin-top:8px"><option value="adware">📢 Adware — реклама в системе цели</option><option value="miner">⛏ Miner — грузит процессор цели</option><option value="skimmer">💸 Skimmer — крадёт часть поступлений</option></select>
-  <button class="os-btn" data-game="inject" ${dis}>Запустить атаку</button>
+  const used=(o.v4?.daily_uses?.exploit_lab)||0;
+  const pro=['pro','ultra'].includes(o.plan);
+  const players=S.exploitPlayers;
+  const list=players?(players.length?players.map(p=>`<button class="os-mod-btn" data-pick-target="${esc(p.username)}"><b>${esc(p.name)}</b><small>@${esc(p.username)} · ${esc(p.plan)}${p.frozen?' · OS заморожена':''}</small></button>`).join(''):'<p class="os-muted">Пока нет игроков с публичным @username.</p>'):'';
+  return `${osV4Back()}<div class="os-card"><h3>🧪 EXPLOIT LAB</h3><p class="os-muted">Атака на OS другого игрока. Не сработает, если у цели включён режим защиты. Перезарядка 2 минуты, стоимость — 8% батареи.</p>
+  <p><span class="os-badge ${pro?'on':'dev'}">${pro?'PRO · БЕЗ ЛИМИТА':'FREE · '+used+'/2 СЕГОДНЯ'}</span></p>
+  <label class="os-muted">Цель</label>
+  <div class="os-row"><input id="exploit-target" maxlength="32" placeholder="@ник игрока" value="${esc(S.exploitTarget||'')}" style="flex:1;min-width:0"><button class="os-btn alt" data-game="targets">Список игроков</button></div>
+  <label class="os-muted" style="display:block;margin-top:10px">Тип атаки</label>
+  <select id="exploit-type" style="width:100%"><option value="adware">📢 Adware — реклама в системе цели</option><option value="miner">⛏ Miner — грузит процессор цели</option><option value="skimmer">💸 Skimmer — крадёт часть поступлений</option></select>
+  <button class="os-btn" data-game="inject">Запустить атаку</button>
+  ${list?`<h3 style="margin-top:14px">Игроки</h3>${list}`:''}
   <pre class="game-out" id="game-out" aria-live="polite">${esc(S.gameOut||'Здесь появится результат атаки.')}</pre></div>`;
 }
 function osV4Ghost(o){
   const on=!!o.v4?.modes?.stealth;
+  const used=(o.v4?.daily_uses?.ghost_tools)||0;
+  const pro=['pro','ultra'].includes(o.plan);
   return `${osV4Back()}<div class="os-card"><h3>👻 GHOST TOOLS</h3><p class="os-muted">Режим призрака: OS не отвечает на ping-запросы других игроков. Включение стоит 2% батареи, а пока режим работает, батарея заряжается медленнее.</p>
+  <p><span class="os-badge ${pro?'on':'dev'}">${pro?'PRO · БЕЗ ЛИМИТА':'FREE · '+used+'/2 ВКЛЮЧЕНИЙ СЕГОДНЯ'}</span></p>
   <div class="os-row"><span class="k">Статус</span><span class="os-badge ${on?'on':'off'}">${on?'ВКЛЮЧЁН':'ВЫКЛЮЧЕН'}</span></div>
   ${on?'<button class="os-btn alt" data-v4="mode" data-mode="stealth" data-value="0">Выключить режим призрака</button>':'<button class="os-btn" data-v4="mode" data-mode="stealth" data-value="1">Включить режим призрака · 2%</button>'}</div>`;
+}
+function sparkline(pts){
+  if(!pts||!pts.length)return '';
+  const w=320,h=90,min=Math.min(...pts),max=Math.max(...pts),span=(max-min)||1;
+  const xy=pts.map((p,i)=>`${(i*w/Math.max(1,pts.length-1)).toFixed(1)},${(h-6-((p-min)/span)*(h-12)).toFixed(1)}`).join(' ');
+  const up=pts[pts.length-1]>=pts[0];
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" style="margin:10px 0" aria-label="График курса за сутки"><polyline fill="none" stroke="${up?'var(--grn)':'var(--red)'}" stroke-width="2.5" points="${xy}"/></svg>`;
+}
+function osV4Crypto(o){
+  const c=o.v4?.crypto||{coins:[],holdings:{},fee_pct:2};
+  const pro=['pro','ultra'].includes(o.plan);
+  if(!pro)return `${osV4Back()}<div class="os-card"><h3>📈 КРИПТО-ТРЕКЕР</h3><p class="os-muted">Игровой рынок доступен на тарифе PRO.</p><span class="os-badge lock">ТАРИФ PRO</span></div>`;
+  const coin=c.coins.find(x=>x.id===(S.cryptoCoin||''))||c.coins[0];
+  const h=(coin&&c.holdings?.[coin.id])||{units:0,value:0};
+  const rows=c.coins.map(x=>`<button class="os-mod-btn" data-crypto-pick="${esc(x.id)}"><b>${esc(x.icon)} ${esc(x.name)} · ${esc(x.id)}</b><small>${x.price.toFixed(2)} 🚬 · ${x.change_pct>=0?'▲ +':'▼ '}${x.change_pct.toFixed(2)}% за сутки${coin&&x.id===coin.id?' · выбрана':''}</small></button>`).join('');
+  return `${osV4Back()}<div class="os-card"><h3>📈 КРИПТО-ТРЕКЕР</h3><p class="os-muted">Игровой рынок Kumar OS, это не реальные курсы. Одинаковый для всех игроков, меняется каждый час. Комиссия ${c.fee_pct}% при покупке и продаже.</p>${rows}</div>
+  ${coin?`<div class="os-card"><h3>${esc(coin.icon)} ${esc(coin.name)}</h3><div class="os-row"><span class="k">Курс</span><b>${coin.price.toFixed(2)} 🚬</b></div>${sparkline(coin.history)}
+  <div class="os-row"><span class="k">У тебя</span><b>${h.units} ${esc(coin.id)} · ≈ ${fmt(Math.floor(h.value))} 🚬</b></div>
+  <label class="os-muted" style="display:block;margin-top:12px">Купить на напасы</label>
+  <div class="os-row"><input id="crypto-amount" type="number" min="1" placeholder="Сумма, напасов" style="flex:1;min-width:0"><button class="os-btn" data-crypto="buy">Купить</button></div>
+  <label class="os-muted" style="display:block;margin-top:12px">Продать единицы</label>
+  <div class="os-row"><input id="crypto-units" type="number" min="0" step="0.000001" placeholder="Сколько единиц" style="flex:1;min-width:0"><button class="os-btn alt" data-crypto="sell">Продать</button></div>
+  <button class="os-btn alt" data-crypto="sell_all">Продать всё</button></div>`:''}`;
 }
 function osV4Back(){return '<button class="os-back" data-os-view="home">← OS</button>'}
 function osV4Store(o){
@@ -1245,7 +1300,7 @@ function osV4Defender(o){
   <button class="os-btn" data-v4="scan">Сканировать · 10% батареи${['pro','ultra'].includes(o.plan)?' · бесплатно':''}</button></div>
   <div class="os-card"><h3>Найденные угрозы</h3>${viruses.map(v=>`<div class="os-mod"><b>${esc(v.type)}</b><small>${new Date(v.created_at*1000).toLocaleString('ru-RU')}</small></div>`).join('')||'<p class="os-muted">Угроз не обнаружено.</p>'}</div>`;
 }
-function osV4Themes(o){return `${osV4Back()}<div class="os-card"><h3>🎨 ТЕМЫ</h3>${Object.entries(o.v4?.themes||{}).map(([id,t])=>`<div class="os-mod"><div class="grow"><b>${esc(t.title)}</b><small>Доступ: ${esc(t.min_plan).toUpperCase()}</small></div><button data-v4="theme" data-id="${id}">${o.v4?.theme===id?'Выбрана':'Применить'}</button></div>`).join('')}</div>`}
+function osV4Themes(o){return `${osV4Back()}<div class="os-card"><h3>🎨 ТЕМЫ</h3>${Object.entries(o.v4?.themes||{}).map(([id,t])=>`<div class="os-mod"><div class="grow"><b>${esc(t.title)}</b><small>Доступ: ${esc(t.min_plan).toUpperCase()}</small></div>${o.v4?.theme===id?'<span class="os-badge on">ВЫБРАНА</span>':`<button class="os-btn alt" style="width:auto;margin:0;padding:8px 14px" data-v4="theme" data-id="${id}">Применить</button>`}</div>`).join('')}</div>`}
 function osV4Autos(o){return `${osV4Back()}<div class="os-card"><h3>⚡ АВТОМАТИЗАЦИИ IF → THEN</h3><p class="os-muted">Лимит: FREE 1 · PRO 3 · ULTRA безлимит</p>${(o.v4?.rules||[]).map(r=>`<div class="os-mod"><div class="grow"><b>${esc(r.trigger)} → ${esc(r.action)}</b><small>${r.enabled?'Включено':'Выключено'} · ${esc(String(r.value))}</small></div><button data-v4="rule_toggle" data-id="${r.id}">Вкл/выкл</button><button data-v4="rule_delete" data-id="${r.id}">×</button></div>`).join('')}<button class="os-btn" data-v4="rule_new">+ Создать правило</button></div>`}
 function osV4Admin(o){
   const users=S.osAdminUsers||[];
