@@ -1466,7 +1466,7 @@ window.KumarRoulette=(()=>{
   function tick(){
     const host=document.getElementById('roulette-world');
     if(!host){running=false;return}
-    if(renderer.domElement.parentNode!==host)host.appendChild(renderer.domElement);
+    if(renderer.domElement.parentNode!==host){host.querySelectorAll('.roulette-fallback').forEach(n=>n.remove());host.appendChild(renderer.domElement)}
     resize(host);
     if(anim){
       const t=Math.min(1,(performance.now()-anim.t0)/anim.dur);
