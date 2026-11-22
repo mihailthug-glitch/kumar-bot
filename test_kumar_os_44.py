@@ -133,7 +133,7 @@ class KumarOS44Tests(unittest.TestCase):
         self.assertGreater(units, 0)
         self.assertEqual(econ["balance"], 9_000)
         sell(econ, "KUM", units, NOW)
-        self.assertEqual(snapshot(econ, NOW)["holdings"]["KUM"]["units"], 0)
+        self.assertNotIn("KUM", snapshot(econ, NOW)["holdings"])
         self.assertLess(econ["balance"], 10_000)   # two 2% fees, so a loss
         self.assertGreater(econ["balance"], 9_000)
 

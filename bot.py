@@ -3025,7 +3025,6 @@ def render_main_menu(user: types.User, banner: str = "") -> tuple[str, InlineKey
     ] + [
         [InlineKeyboardButton(text='💻 KUMAR OS', callback_data='menu:kumar_os')],
         [InlineKeyboardButton(text='📲 Мини-апп',callback_data='menu:webapp')],
-        [InlineKeyboardButton(text='🤖 AI-автоответчик',callback_data='menu:account_ai')],
     ])
     return text, kb
 

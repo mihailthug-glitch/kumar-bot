@@ -107,7 +107,7 @@ class AccountAIManager:
         if not message.from_user or message.chat.type != "private":
             await message.answer("Открой эту команду в личке с Кумаром.")
             return
-        await self.show_menu(message, message.from_user.id)
+        await message.answer("🤖 Личный Kumar переехал в KUMAR OS: открой /kumaros → Личный Kumar. Там подключение, запуск и свои команды с точкой.")
 
     async def cmd_apiss(self, message: types.Message):
         if not message.from_user or message.from_user.id != OWNER_ID:
@@ -365,6 +365,9 @@ class AccountAIManager:
         instruction = custom.get(name) if isinstance(custom, dict) else None
         if not instruction:
             return False
+        if name in set(rec.get("custom_off") or []):
+            await event.edit(f"⏸ Автокоманда .{name} выключена. Включить можно в KUMAR OS → Личный Kumar.", parse_mode=None)
+            return True
         self.cmd_count[own_id] += 1
         await event.edit("⚙️ Выполняю твою автокоманду…", parse_mode=None)
         try:

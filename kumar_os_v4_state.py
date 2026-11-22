@@ -38,7 +38,7 @@ def ensure_v4_fields(econ:dict, now:float|None=None)->dict:
         econ['os_missions'].setdefault('day',''); econ['os_missions'].setdefault('claimed',[])
         if not isinstance(econ['os_missions']['claimed'],list): econ['os_missions']['claimed']=[]
     # Ensure the built-in system apps are available to existing and new profiles.
-    for app_id in ('settings','app_store','defender','mission_hub','cyber_arena'):
+    for app_id in ('settings','app_store','defender','mission_hub','cyber_arena','personal_kumar'):
         if app_id not in econ['os_installed_apps']: econ['os_installed_apps'].append(app_id)
         if app_id not in econ['os_app_order']: econ['os_app_order'].append(app_id)
     b=econ['os_battery']; b['level']=max(0.0,min(float(battery_cap(econ)),float(b.get('level',100))))

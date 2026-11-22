@@ -477,6 +477,27 @@ class KumarWebApi:
                 if meta.get("battery_cost"): spend_battery(econ,float(meta["battery_cost"]))
                 record_event(econ,"app_launch",app_id);set_cpu_load(econ)
                 return {"msg":"Приложение запущено."}
+            if action in ("v4_personal_status", "v4_personal_start", "v4_personal_stop", "v4_personal_connect",
+                          "v4_personal_reconnect", "v4_personal_delete", "v4_personal_cmd_create",
+                          "v4_personal_cmd_delete", "v4_personal_cmd_toggle"):
+                from kumar_os_personal import (status as pk_status, start as pk_start, stop as pk_stop, connect as pk_connect,
+                                               reconnect as pk_reconnect, delete as pk_delete, create_command, delete_command, toggle_command)
+                if "personal_kumar" not in econ.get("os_installed_apps", []): raise ApiError("Личный Kumar не установлен.")
+                if action == "v4_personal_status":
+                    return {"personal": pk_status(self.B, uid)}
+                require_operational(econ, battery=0)
+                if action == "v4_personal_cmd_create":
+                    msg = await create_command(self.B, uid, body.get("name"), body.get("instruction"))
+                elif action == "v4_personal_cmd_delete":
+                    msg = await delete_command(self.B, uid, body.get("name"))
+                elif action == "v4_personal_cmd_toggle":
+                    msg = await toggle_command(self.B, uid, body.get("name"), bool(body.get("enabled")))
+                else:
+                    fn = {"v4_personal_start": pk_start, "v4_personal_stop": pk_stop, "v4_personal_connect": pk_connect,
+                          "v4_personal_reconnect": pk_reconnect, "v4_personal_delete": pk_delete}[action]
+                    ok, msg = await fn(self.B, uid)
+                    if not ok: raise ApiError(msg)
+                return {"msg": msg, "personal": pk_status(self.B, uid)}
             if action == "v4_charge_full":
                 from kumar_os_v4_state import charge_to_full
                 charge_to_full(econ)

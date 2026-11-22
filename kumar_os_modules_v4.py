@@ -7,6 +7,8 @@ because their feature is not built.
 from kumar_os_plans import PLAN_FREE,PLAN_PRO,PLAN_ULTRA,plan_rank
 
 APP_CATALOG={
+ 'personal_kumar':{'name':'Личный Kumar','icon':'🤖','category':'tools','price':0,'required_plan':PLAN_FREE,'battery_cost':0,'system':True,
+   'desc':'Твой личный аккаунт: подключение, запуск и свои команды с точкой, например .погода.'},
  'cyber_arena':{'name':'Кибер-арена','icon':'🧩','category':'games','price':0,'required_plan':PLAN_FREE,'battery_cost':0,'system':True,
    'desc':'Каждый день новая головоломка: угадай 4-значный код за 6 попыток. Победа приносит 100 000 напасов.'},
  'mission_hub':{'name':'Центр заданий','icon':'🎯','category':'games','price':0,'required_plan':PLAN_FREE,'battery_cost':0,'system':True,
