@@ -1,6 +1,6 @@
 """Allow-listed game terminal. Never executes shell, Python, SQL or filesystem commands."""
 import shlex,time,hashlib,secrets,random
-from kumar_os_v4_state import ensure_v4_fields,spend_battery,set_cpu_load,record_event
+from kumar_os_v4_state import ensure_v4_fields,spend_battery,set_cpu_load,record_event,battery_level
 from kumar_os_access_v4 import require_operational
 def _resolve_username(app, username):
     wanted=str(username).lstrip('@').casefold()
@@ -10,6 +10,103 @@ def _resolve_username(app, username):
             if actual and actual==wanted:return int(key)
     return None
 
+FUN_COMMANDS={'fortune','dice','coin','8ball','rps','joke','neofetch','top','echo','man'}
+FORTUNES=[
+ 'Сегодня лучше не ставить всё на один код. Сначала scan.',
+ 'Батарея любит тишину. Не спеши с атаками.',
+ 'Кто рано встаёт, тот первым находит сигнал.',
+ 'Звёзды советуют проверить Сейф. Ты кое-что забыл там.',
+ 'Твой главный враг сегодня — вирус в фоне. Запусти защиту.',
+ 'День подходит для ежедневных заданий. Они ждут.',
+ 'Удача улыбнётся тем, кто вводит help и читает подсказки.',
+ 'Не рискуй напасами там, где можно просто подождать.',
+ 'Тебя ждёт неожиданная награда. Возможно, это пятисотка из decrypt.',
+ 'Сегодня OS работает ровно так, как ты её настроил.',
+]
+JOKES=[
+ 'Почему компьютер простудился? Он подхватил вирус.',
+ 'Программист ушёл из дома без пароля — вернулся, а дом уже в облаке.',
+ 'Двоичная система: есть 10 типов людей — те, кто понимает её, и те, кто нет.',
+ 'Что сказал терминал на вечеринке? «Я тебя не понимаю, введи help».',
+ 'Батарея 1%: «Ну вот, опять я один на один с вашими вкладками».',
+ 'Почему Defender такой спокойный? Потому что у него всё под контролем.',
+]
+EIGHT_BALL=['Бесспорно.','Да.','Скорее да, чем нет.','Пока не ясно, спроси позже.','Лучше не сейчас.','Нет.','Даже не думай.','Звёзды говорят: да.']
+MAN={
+ 'help':'help — полная справка по командам, сгруппированная по разделам.',
+ 'about':'about — что такое Kumar OS.',
+ 'whoami':'whoami — твой ID, тариф и число приложений.',
+ 'sysinfo':'sysinfo — батарея, процессор, приложения и угрозы.',
+ 'neofetch':'neofetch — карточка системы с батареей и тарифом. Бесплатно.',
+ 'top':'top — какие процессы сейчас нагружают систему. Бесплатно.',
+ 'history':'history — последние 10 введённых команд.',
+ 'missions':'missions — ежедневные задания и прогресс. Награды забираются в Центре заданий.',
+ 'scan':'scan — ищет сигнал с 4-значным кодом и даёт небольшую награду. Тратит 5% батареи. Не чаще раза в минуту.',
+ 'decrypt':'decrypt <код> — пробует код из сигнала, например decrypt 1234. За взлом 500 напасов. 5 попыток.',
+ 'dice':'dice [граней] — бросок кубика, по умолчанию 6. Например: dice 20. Бесплатно.',
+ 'coin':'coin — подбрасывает монетку. Бесплатно.',
+ '8ball':'8ball <вопрос> — шар судьбы отвечает на вопрос. Например: 8ball идти ли спать. Бесплатно.',
+ 'rps':'rps <камень|ножницы|бумага> — игра с компьютером. Бесплатно.',
+ 'fortune':'fortune — предсказание дня. Одно и то же весь день, каждый день новое. Бесплатно.',
+ 'joke':'joke — случайная шутка. Бесплатно.',
+ 'echo':'echo <текст> — повторяет текст. Полезно для проверки.',
+ 'man':'man <команда> — объясняет любую команду.',
+ 'clear':'clear — очищает экран терминала.',
+ 'ping':'ping @ник — проверяет, онлайн ли OS другого игрока. Тратит 1% батареи.',
+ 'audit':'audit --me — последние 10 событий безопасности твоей OS.',
+ 'inject':'inject @ник adware|miner|skimmer — игровая атака. Только ULTRA, нужен Exploit Lab. Перезарядка 2 минуты.',
+ 'sudo':'sudo — админ-команды. Доступны только тем, у кого есть права.',
+}
+
+def _fun(cmd,args,uid,econ):
+ """Free mini-games and utilities. They never change balance and cost no battery."""
+ if cmd=='fortune':
+  idx=int(hashlib.sha256(f"{uid}:{time.strftime('%Y-%m-%d')}".encode()).hexdigest(),16)%len(FORTUNES)
+  return '🔮 Предсказание на сегодня:\n'+FORTUNES[idx]
+ if cmd=='dice':
+  sides=6
+  if len(args)>=2:
+   if not args[1].isdigit() or not 2<=int(args[1])<=1000:raise ValueError('Укажи число граней от 2 до 1000, например: dice 20')
+   sides=int(args[1])
+  return f'🎲 Кубик d{sides}: выпало {random.randint(1,sides)}'
+ if cmd=='coin':return '🪙 '+random.choice(['Орёл','Решка'])
+ if cmd=='8ball':
+  if len(args)<2:raise ValueError('Задай вопрос: 8ball идти ли спать')
+  return '🎱 '+random.choice(EIGHT_BALL)
+ if cmd=='rps':
+  names={'rock':'камень','scissors':'ножницы','paper':'бумага'}
+  aliases={'камень':'rock','rock':'rock','ножницы':'scissors','scissors':'scissors','бумага':'paper','paper':'paper'}
+  if len(args)<2 or args[1].lower() not in aliases:raise ValueError('Выбери: rps камень | ножницы | бумага')
+  you=aliases[args[1].lower()];me=random.choice(list(names))
+  beats={'rock':'scissors','scissors':'paper','paper':'rock'}
+  result='Ничья!' if you==me else ('Ты победил!' if beats[you]==me else 'Я победил!')
+  return f'Ты: {names[you]} · Я: {names[me]}\n{result}'
+ if cmd=='joke':return '😂 '+random.choice(JOKES)
+ if cmd=='echo':return ' '.join(args[1:])[:300]
+ if cmd=='man':
+  if len(args)<2:raise ValueError('Напиши команду, например: man scan')
+  key=args[1].lower()
+  if key not in MAN:raise ValueError(f'Справки для «{key}» нет. Введи help.')
+  return MAN[key]
+ if cmd=='neofetch':
+  bat=battery_level(econ);cpu=set_cpu_load(econ);plan=econ.get('os_plan','free').upper()
+  filled=max(0,min(10,round(bat/10)))
+  return ('  ╔════════════════════╗\n  ║   KUMAR OS 4.1     ║\n  ╚════════════════════╝\n\n'
+   f'Игрок     ID {uid}\n'
+   f'Тариф     {plan}\n'
+   f'Батарея   {bat:.0f}% [{"█"*filled}{"░"*(10-filled)}]\n'
+   f'Процессор {cpu:.0f}%\n'
+   f'Приложения {len(econ.get("os_installed_apps",[]))}\n'
+   f'Угрозы    {len(econ.get("os_viruses",[]))}')
+ if cmd=='top':
+  cpu=set_cpu_load(econ)
+  rows=[('kumar_os',max(0.5,round(cpu*0.4,1))),('terminal',0.3)]
+  if econ['os_modes'].get('defense'):rows.append(('defender',15.0))
+  if any(isinstance(v,dict) and v.get('type')=='miner' for v in econ.get('os_viruses',[])):rows.append(('miner.exe',30.0))
+  rows.sort(key=lambda r:-r[1])
+  return 'PID  ПРОЦЕСС      CPU\n'+'\n'.join(f'{i+100:<4} {name:<12} {load:>5}%' for i,(name,load) in enumerate(rows))
+ raise ValueError('Команда неизвестна. Введи help.')
+
 def execute(app,uid,raw):
  if not isinstance(raw,str) or len(raw)>300:raise ValueError('Команда слишком длинная.')
  econ=app.get_user_economy(uid);ensure_v4_fields(econ);require_operational(econ,battery=1)
@@ -17,21 +114,36 @@ def execute(app,uid,raw):
  except ValueError:raise ValueError('Проверь кавычки в команде.')
  if not args:return {'output':''}
  cmd=args[0].lower();out='';spend=0;event_target=None
- if cmd=='help':out=('KUMAR TERMINAL · ДОСТУПНЫЕ КОМАНДЫ\n\n'
-  'help                 — эта справка\n'
-  'about                — что такое Kumar OS\n'
-  'whoami               — твой профиль и тариф\n'
-  'sysinfo              — состояние устройства\n'
-  'ping @username       — проверить доступность игрока в OS\n'
-  'audit --me           — последние 10 событий безопасности\n'
-  'history              — последние команды\n'
-  'missions             — ежедневные задания и награды\n'
-  'scan                 — найти сигнал и получить код\n'
-  'decrypt <код>        — расшифровать сигнал и забрать награду\n'
-  'clear                — очистить экран\n'
-  'sudo status          — сводка администратора (если есть права)\n'
-  + ('inject @username adware|miner|skimmer — игровая атака (ULTRA)\n' if econ.get('os_plan')=='ultra' else '')
-  + 'Подсказка: начни с scan. В decrypt используй обратную связь по совпавшим цифрам.')
+ if cmd=='help':out=(
+  'KUMAR TERMINAL · СПРАВКА\n'
+  'Введи команду и нажми Enter. Подробно о любой команде: man <команда>\n\n'
+  'ИНФО\n'
+  '  help            — эта справка\n'
+  '  whoami          — твой профиль и тариф\n'
+  '  sysinfo         — батарея, процессор, приложения\n'
+  '  neofetch        — карточка системы\n'
+  '  top             — что сейчас грузит систему\n'
+  '  about           — что такое Kumar OS\n'
+  '  history         — последние команды\n\n'
+  'ЗАДАНИЯ И ВЗЛОМ\n'
+  '  missions        — ежедневные задания\n'
+  '  scan            — найти сигнал и получить награду\n'
+  '  decrypt <код>   — взломать 4-значный код\n\n'
+  'МИНИ-ИГРЫ (бесплатно, батарея не тратится)\n'
+  '  dice [граней]   — кубик, например dice 20\n'
+  '  coin            — монетка\n'
+  '  8ball <вопрос>  — шар судьбы\n'
+  '  rps <выбор>     — камень-ножницы-бумага\n'
+  '  fortune         — предсказание дня\n'
+  '  joke            — шутка\n\n'
+  'ПРОЧЕЕ\n'
+  '  man <команда>   — объяснение команды\n'
+  '  echo <текст>    — повторить текст\n'
+  '  ping @ник       — проверить OS игрока\n'
+  '  audit --me      — журнал безопасности\n'
+  '  clear           — очистить экран\n'
+  + ('  inject @ник <тип> — игровая атака (ULTRA)\n' if econ.get('os_plan')=='ultra' else '')
+  + '\nСовет: начни с scan, а для взлома используй подсказки после каждой попытки.')
  elif cmd=='clear':out='__CLEAR__'
  elif cmd=='about':out='Kumar OS — игровая операционная система внутри бота. Исследуй модули, выполняй задания, защищай систему и собирай награды.'
  elif cmd=='whoami':out=f"User ID: {uid}\nPlan: {econ.get('os_plan','free').upper()}\nInstalled apps: {len(econ['os_installed_apps'])}\nRole: {econ.get('os_role','user')}"
@@ -118,6 +230,7 @@ def execute(app,uid,raw):
    except PermissionError:
     out='Request blocked: Defense Mode';record_event(target,'attack_blocked',username)
   spend=8;record_event(econ,'terminal_inject',args[2]);event_target=target_id
+ elif cmd in FUN_COMMANDS:out=_fun(cmd,args,uid,econ)
  elif cmd=='sudo' and len(args)>1:raise PermissionError('Админ-команды доступны только через админ-панель.')
  else:raise ValueError('Команда неизвестна или недоступна. Введи help.')
  if spend:spend_battery(econ,spend)

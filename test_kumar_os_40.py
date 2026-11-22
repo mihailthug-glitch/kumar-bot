@@ -30,9 +30,16 @@ class KumarOS40Tests(unittest.TestCase):
   withdraw(self.e,200);self.assertEqual(self.e['os_vault']['balance'],300)
   with self.assertRaises(ValueError):set_pin(self.e,'12')
  def test_apps_and_plan_gate(self):
-  ok,msg=install(self.e,'crypto_tracker');self.assertTrue(ok,msg)
-  self.assertIn('crypto_tracker',self.e['os_installed_apps'])
-  self.assertTrue(uninstall(self.e,'crypto_tracker')[0])
+  # Crypto tracker is not built yet: it must be refused and must not charge anything.
+  balance_before=self.e.get('balance',0)
+  ok,msg=install(self.e,'crypto_tracker');self.assertFalse(ok)
+  self.assertIn('Скоро',msg)
+  self.assertNotIn('crypto_tracker',self.e['os_installed_apps'])
+  self.assertEqual(self.e.get('balance',0),balance_before)
+  # A finished app still installs and uninstalls normally.
+  self.assertTrue(install(self.e,'theme_pack')[0])
+  self.assertIn('theme_pack',self.e['os_installed_apps'])
+  self.assertTrue(uninstall(self.e,'theme_pack')[0])
   self.assertGreater(len(catalog_for(self.e)),5)
  def test_rule_validation_and_limits(self):
   rule=save_rule(self.e,{'trigger':'on_battery_low','action':'enable_power_save','enabled':True})
