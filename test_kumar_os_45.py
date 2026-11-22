@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from kumar_os_v4_state import ensure_v4_fields
+from kumar_os_v4_state import ensure_v4_fields, battery_level, spend_battery, charge_to_full, buy_second_battery, battery_cap
 from kumar_os_crypto import buy, sell, snapshot, price_at, COINS
 from kumar_os_personal import create_command, delete_command, toggle_command, status, MAX_COMMANDS
 from kumar_os_modules_v4 import APP_CATALOG
@@ -42,6 +42,26 @@ class KumarOS45Tests(unittest.TestCase):
         e = {"balance": balance, "os_plan": plan, "os_installed_apps": ["crypto_tracker"]}
         ensure_v4_fields(e, now=NOW)
         return e
+
+    # battery accounting regressions
+    def test_battery_spend_is_exact_and_second_battery_full_charge_works(self):
+        e = self.econ(balance=100_000)
+        e["os_battery"]["level"] = 73.5
+        e["os_battery"]["updated_at"] = NOW
+        self.assertAlmostEqual(spend_battery(e, 8, NOW), 65.5)
+        buy_second_battery(e, NOW)
+        self.assertEqual(battery_cap(e), 200)
+        e["os_battery"]["level"] = 61.25
+        e["os_battery"]["updated_at"] = NOW
+        charge_to_full(e, NOW)
+        self.assertEqual(battery_level(e, NOW), 200)
+        self.assertEqual(e["balance"], 20_000)
+
+    def test_apps_with_action_level_battery_cost_are_not_double_charged_on_launch(self):
+        from kumar_os_modules_v4 import APP_CATALOG
+        self.assertEqual(APP_CATALOG["terminal"]["battery_cost"], 0)
+        self.assertEqual(APP_CATALOG["defender"]["battery_cost"], 0)
+        self.assertEqual(APP_CATALOG["exploit_lab"]["battery_cost"], 0)
 
     # crypto P&L
     def test_profit_and_loss_follow_the_price(self):

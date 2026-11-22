@@ -501,7 +501,8 @@ class KumarWebApi:
             if action == "v4_charge_full":
                 from kumar_os_v4_state import charge_to_full
                 charge_to_full(econ)
-                return {"msg": f"Батарея заряжена до {battery_cap(econ)}%.", "battery": battery_level(econ)}
+                from kumar_os_v4_state import battery_cap
+                return {"msg": f"Батарея заряжена до {battery_cap(econ)}%.", "battery": battery_level(econ), "battery_cap": battery_cap(econ)}
             if action == "v4_battery_upgrade":
                 from kumar_os_v4_state import buy_second_battery
                 buy_second_battery(econ)
