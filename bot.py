@@ -9347,16 +9347,27 @@ async def kumar_donate_success(message: types.Message):
     user = users.setdefault(uid, {"total_stars": 0, "tier": 0, "name": message.from_user.full_name})
     user["name"] = message.from_user.full_name
     user["total_stars"] = int(user.get("total_stars", 0)) + stars
-    if tier > 1:
-        user["tier"] = max(int(user.get("tier", 0)), tier)
+    user["tier"] = max(int(user.get("tier", 0) or 0), tier)
     now = time.time()
     if days:
         user["support_until"] = max(now, float(user.get("support_until", 0))) + days * 86400
+    # Первый ежедневный бонус выдаём сразу после успешной оплаты; далее — один раз в день.
+    today = now_local().date().isoformat()
+    if user.get("last_daily_reward_day") != today:
+        daily = {1: (20000, 500), 2: (45000, 700), 3: (75000, 900), 4: (100000, 1500)}
+        gain_n, gain_a = daily[tier]
+        econ = get_user_economy(message.from_user.id, message.from_user.full_name)
+        econ["balance"] = int(econ.get("balance", 0) or 0) + gain_n
+        econ["authority"] = int(econ.get("authority", 0) or 0) + gain_a
+        user["last_daily_reward_day"] = today
+        user["last_daily_reward_ts"] = now
+        user["daily_rewards_claimed"] = int(user.get("daily_rewards_claimed", 0) or 0) + 1
     user["purchases"] = int(user.get("purchases", 0)) + 1
     data["payments"].append({"charge_id": charge_id, "user_id": int(uid), "product": product_id, "stars": stars, "ts": now})
     await save_memory_to_storage(reason="Оплата Kumar Donate Stars")
     labels = {"support": "Support на 7 дней", "mecenat": "Меценат", "vip": "VIP Supporter", "legend": "Legend"}
-    await message.answer(f"💎 Спасибо за поддержку Kumar!\n\nТвоя покупка: {labels[product_id]}\nНачислено: {stars} ⭐\nПривилегия сохранена в профиле.")
+    daily = {1: (20000, 500), 2: (45000, 700), 3: (75000, 900), 4: (100000, 1500)}[tier]
+    await message.answer(f"💎 Спасибо за поддержку Kumar!\n\nТвоя покупка: {labels[product_id]}\nНачислено: {stars} ⭐\nПервый ежедневный бонус: +{daily[0]:,} напасов и +{daily[1]:,} авторитета.\nСледующие бонусы будут начисляться ежедневно.")
     try:
         await bot.send_message(8647510533, f"💎 Новый донат Kumar!\nПокупатель: {message.from_user.full_name} (@{message.from_user.username or 'нет'})\nID: {uid}\nПакет: {labels[product_id]}\nСумма: {stars} ⭐")
     except Exception:
@@ -9429,6 +9440,41 @@ async def setup_bot_commands():
         print(f"[Не удалось обновить меню команд]: {e}")
 
 
+
+async def kumar_donor_daily_rewards_loop():
+    """Начисляет ежедневные бонусы активным донатерам ровно один раз за локальный день."""
+    rewards = {1: (20000, 500), 2: (45000, 700), 3: (75000, 900), 4: (100000, 1500)}
+    while True:
+        try:
+            now = now_local()
+            today = now.date().isoformat()
+            donations = get_global_data().get("donations", {})
+            donors = donations.get("users", {}) if isinstance(donations, dict) else {}
+            changed = False
+            for uid_text, donor in list(donors.items()):
+                try:
+                    uid = int(uid_text)
+                    tier = int(donor.get("tier", 0) or 0)
+                    if tier == 1 and float(donor.get("support_until", 0) or 0) <= now.timestamp():
+                        continue
+                    if tier not in rewards or donor.get("last_daily_reward_day") == today:
+                        continue
+                    econ = get_user_economy(uid)
+                    napas, authority = rewards[tier]
+                    econ["balance"] = int(econ.get("balance", 0) or 0) + napas
+                    econ["authority"] = int(econ.get("authority", 0) or 0) + authority
+                    donor["last_daily_reward_day"] = today
+                    donor["last_daily_reward_ts"] = now.timestamp()
+                    donor["daily_rewards_claimed"] = int(donor.get("daily_rewards_claimed", 0) or 0) + 1
+                    changed = True
+                except Exception as exc:
+                    print(f"[donate] daily reward failed for {uid_text}: {exc!r}")
+            if changed:
+                await save_memory_to_storage(reason="Ежедневные бонусы Kumar Donate")
+        except Exception as exc:
+            print(f"[donate] daily reward loop error: {exc!r}")
+        await asyncio.sleep(3600)
+
 async def start_web_server():
     app = web.Application()
     kumar_webapp.register(app, sys.modules[__name__])
@@ -9463,6 +9509,7 @@ async def main():
     await setup_bot_commands()
     await setup_webapp_menu()
     await bot.delete_webhook(drop_pending_updates=True)
+    asyncio.create_task(kumar_donor_daily_rewards_loop())
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
     asyncio.create_task(inactive_nudge_loop())

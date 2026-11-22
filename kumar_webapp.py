@@ -90,18 +90,20 @@ class KumarWebApi:
 
     # ---------- Kumar Donate / Telegram Stars ----------
     DONATE_PRODUCTS = {
-        "support": {"title": "Support · 7 дней", "stars": 25, "days": 7, "tier": 1},
-        "mecenat": {"title": "Меценат", "stars": 100, "days": 0, "tier": 2},
-        "vip": {"title": "VIP Supporter", "stars": 250, "days": 0, "tier": 3},
-        "legend": {"title": "Legend", "stars": 500, "days": 0, "tier": 4},
+        "support": {"title": "Support · 7 дней", "stars": 25, "days": 7, "tier": 1, "daily_napas": 20000, "daily_authority": 500},
+        "mecenat": {"title": "Меценат", "stars": 100, "days": 0, "tier": 2, "daily_napas": 45000, "daily_authority": 700},
+        "vip": {"title": "VIP Supporter", "stars": 250, "days": 0, "tier": 3, "daily_napas": 75000, "daily_authority": 900},
+        "legend": {"title": "Legend", "stars": 500, "days": 0, "tier": 4, "daily_napas": 100000, "daily_authority": 1500},
     }
 
     async def get_donate(self, tg, _):
         data = self.B.get_global_data().setdefault("donations", {"payments": [], "users": {}})
         uid = str(int(tg["id"]))
         user = data.setdefault("users", {}).get(uid, {})
-        top = sorted(data.get("users", {}).items(), key=lambda x: int(x[1].get("total_stars", 0)), reverse=True)[:10]
+        top = sorted(((k, v) for k, v in data.get("users", {}).items() if int(v.get("total_stars", 0) or 0) > 0), key=lambda x: int(x[1].get("total_stars", 0)), reverse=True)[:10]
         return {"products": [{"id": k, **v} for k, v in self.DONATE_PRODUCTS.items()],
+                "is_admin": bool(self.B.is_admin(int(tg["id"]))),
+                "is_owner": bool(self.B.is_owner(int(tg["id"]))),
                 "my": user, "top": [{"user_id": int(k), "name": str(v.get("name") or "Игрок"), "total_stars": int(v.get("total_stars", 0)), "tier": int(v.get("tier", 0))} for k,v in top]}
 
     async def get_admin_donations(self, tg, _):
@@ -112,6 +114,7 @@ class KumarWebApi:
         payments = list(data.get("payments", []))
         users = data.get("users", {})
         total = sum(int(x.get("stars", 0) or 0) for x in payments)
+        real_donors = {k: v for k, v in users.items() if int(v.get("total_stars", 0) or 0) > 0}
         products = {k: v["title"] for k, v in self.DONATE_PRODUCTS.items()}
         recent = []
         for item in reversed(payments[-50:]):
@@ -125,15 +128,48 @@ class KumarWebApi:
                 "ts": float(item.get("ts", 0) or 0),
                 "charge_id": str(item.get("charge_id", ""))[-12:],
             })
-        top = sorted(users.items(), key=lambda x: int(x[1].get("total_stars", 0) or 0), reverse=True)[:30]
+        top = sorted(real_donors.items(), key=lambda x: int(x[1].get("total_stars", 0) or 0), reverse=True)[:30]
         donors = [{"user_id": int(k), "name": str(v.get("name") or "Игрок")[:80],
                    "total_stars": int(v.get("total_stars", 0) or 0),
                    "tier": int(v.get("tier", 0) or 0), "purchases": int(v.get("purchases", 0) or 0),
-                   "support_until": float(v.get("support_until", 0) or 0)}
+                   "support_until": float(v.get("support_until", 0) or 0),
+                   "daily_rewards_claimed": int(v.get("daily_rewards_claimed", 0) or 0),
+                   "last_daily_reward_day": str(v.get("last_daily_reward_day", ""))}
                   for k, v in top if str(k).isdigit()]
         return {"total_stars": total, "payments_count": len(payments),
-                "donors_count": len(users), "recent": recent, "donors": donors,
+                "donors_count": len(real_donors), "recent": recent, "donors": donors,
                 "note": "Сумма подтверждённых платежей Kumar Donate; это не live-баланс Telegram Stars."}
+
+    async def act_donate_free(self, tg, body):
+        """Админская выдача донат-уровня без Stars и без фиктивного платежа."""
+        uid = int(tg["id"])
+        if not self.B.is_admin(uid):
+            raise ApiError("Бесплатная выдача доступна только администратору.", 403)
+        product_id = str(body.get("product") or "")
+        product = self.DONATE_PRODUCTS.get(product_id)
+        if not product:
+            raise ApiError("Такого доната нет.")
+        data = self.B.get_global_data().setdefault("donations", {"payments": [], "users": {}})
+        users = data.setdefault("users", {})
+        donor = users.setdefault(str(uid), {"total_stars": 0, "tier": 0, "name": str(tg.get("first_name") or "Администратор")})
+        donor["name"] = str(tg.get("first_name") or donor.get("name") or "Администратор")
+        tier = int(product["tier"])
+        donor["tier"] = max(int(donor.get("tier", 0) or 0), tier)
+        if int(product.get("days", 0)):
+            donor["support_until"] = max(time.time(), float(donor.get("support_until", 0) or 0)) + int(product["days"]) * 86400
+        donor["free_grants"] = int(donor.get("free_grants", 0) or 0) + 1
+        donor["last_free_grant_ts"] = time.time()
+        now = self.B.now_local()
+        today = now.date().isoformat()
+        if donor.get("last_daily_reward_day") != today:
+            econ = self.B.get_user_economy(uid, str(tg.get("first_name") or "Администратор"))
+            econ["balance"] = int(econ.get("balance", 0) or 0) + int(product["daily_napas"])
+            econ["authority"] = int(econ.get("authority", 0) or 0) + int(product["daily_authority"])
+            donor["last_daily_reward_day"] = today
+            donor["last_daily_reward_ts"] = now.timestamp()
+            donor["daily_rewards_claimed"] = int(donor.get("daily_rewards_claimed", 0) or 0) + 1
+        await self.B.save_memory_to_storage(reason="Админская бесплатная выдача Kumar Donate")
+        return {"msg": f"Выдано бесплатно: {product['title']}. Stars не списывались.", "free": True}
 
     async def act_donate_invoice(self, tg, body):
         product_id = str(body.get("product") or "")

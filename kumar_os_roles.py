@@ -53,28 +53,24 @@ def is_system_owner(user_id: int | str) -> bool:
 
 
 def resolve_os_role(user_id: int, econ: dict | None = None, app: Any = None) -> str:
-    """Return user | admin | owner for OS context."""
+    """Единый источник ролей для обычного Kumar и Kumar OS.
+
+    Сначала проверяется системный OWNER, затем канонический B.is_admin().
+    Это не позволяет двум интерфейсам расходиться из-за устаревшего os_role.
+    """
     if is_system_owner(user_id):
         return ROLE_OWNER
-    if econ is not None:
-        # KUMAR OS role is authoritative once explicitly written. This prevents
-        # a removed admin from being re-promoted by the legacy bot-wide admins list.
-        if "os_role" in econ:
-            role = str(econ.get("os_role") or ROLE_USER).lower()
-            return ROLE_ADMIN if role == ROLE_ADMIN else ROLE_USER
-        role = str((econ or {}).get("role") or ROLE_USER).lower()
-        if role == ROLE_ADMIN:
-            return ROLE_ADMIN
-        # A non-owner can never become OWNER through editable economy data.
-        if role == ROLE_OWNER:
-            return ROLE_USER
     if app is not None:
         try:
-            if app.is_admin(user_id):
-                return ROLE_ADMIN
+            return ROLE_ADMIN if app.is_admin(int(user_id)) else ROLE_USER
         except Exception:
             pass
-    return ROLE_USER
+    # Fallback для изолированных модульных тестов без полноценного bot.py.
+    role = str((econ or {}).get("role") or ROLE_USER).lower()
+    if role == ROLE_ADMIN:
+        return ROLE_ADMIN
+    os_role = str((econ or {}).get("os_role") or ROLE_USER).lower()
+    return ROLE_ADMIN if os_role == ROLE_ADMIN else ROLE_USER
 
 
 def get_admin_permissions(econ: dict) -> dict[str, bool]:
