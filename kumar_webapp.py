@@ -294,6 +294,186 @@ class KumarWebApi:
         result.update(Warehouse(self.B).view(int(tg["id"]), economy))
         return result
 
+    # ---------- Кумаргород (Kumar Evolution, этап 1) ----------
+    def _evo(self):
+        import kumar_evolution as E
+        import kumar_evolution_npc as NPC
+        now = self.B.now_local().timestamp()
+        st = E.ensure_state(self.B.get_global_data(), now)
+        return E, st, now
+
+    def _evo_accrue(self, E, st, now):
+        from kumar_tx import credit, credit_auth
+        def pay(uid, napas, auth, reason):
+            econ = self.B.get_user_economy(int(uid))
+            if napas:
+                credit(econ, napas, reason=reason, now=now)
+            if auth:
+                credit_auth(econ, auth)
+        return E.accrue(st, now, pay)
+
+    def _evo_name(self, uid):
+        # ник с титулом (VIP, Legend, Admin и т.д.) — как в остальном Kumar
+        try:
+            name = self.B.resolve_user_display_name(str(uid), with_prefix=True)
+        except TypeError:
+            name = self.B.resolve_user_display_name(str(uid))
+        return _html.escape(str(name))
+
+    def _evo_leaders(self, E, st):
+        lb = E.leaderboards(st)
+        for row in lb["investors"] + lb["owners"]:
+            row["name"] = self._evo_name(row["id"])
+        return lb
+
+    def _evo_weekly(self, E, st):
+        rows = E.weekly_top(st, self.B.now_local().timestamp())
+        for row in rows:
+            row["name"] = self._evo_name(row["id"])
+        return rows
+
+    def _evo_payload(self, E, st, uid):
+        import kumar_evolution_npc as NPC
+        lvl = E.city_level(st)
+        return {
+            "city_level": lvl, "city_name": E.city_name(lvl), "max_level": E.MAX_LEVEL,
+            "treasury": int(st.get("treasury", 0)),
+            "plan": E.next_city_plan(st),
+            "portfolio": E.portfolio(st, uid),
+            "event": E.event_view(st, uid, self.B.now_local().timestamp()),
+            "achievements": E.achievements(st, uid),
+            "weekly": self._evo_weekly(E, st),
+            "npcs": NPC.catalog(),
+            "npc_generic": [[m, t] for m, t in NPC.GENERIC_BY_LEVEL],
+            "leaders": self._evo_leaders(E, st),
+            "news": list(reversed(st.get("news", [])))[:30],
+            "buildings": [E.building_view(st, bid, uid) for bid in E.CATALOG],
+        }
+
+    async def get_evolution(self, tg, _):
+        E, st, now = self._evo()
+        uid = int(tg["id"])
+        acc = self._evo_accrue(E, st, now)
+        if acc["hours"]:
+            await self._save()
+        return {"ok": True, **self._evo_payload(E, st, uid)}
+
+    async def act_evolution(self, tg, body):
+        E, st, now = self._evo()
+        uid = int(tg["id"])
+        econ = self._econ(tg)
+        action = str(body.get("action") or "")
+        bid = str(body.get("building") or "")
+        req_id = str(body.get("req_id") or "")[:64]
+        self._evo_accrue(E, st, now)
+        lvl_before = E.city_level(st)
+
+        def debit_cb(amount):
+            from kumar_tx import debit
+            return debit(econ, amount, reason=f"Кумаргород: {bid}", now=now)
+        try:
+            if action == "invest":
+                r = E.invest(st, uid, bid, body.get("amount"), now, debit_cb, req_id)
+                if r.get("duplicate"):
+                    return {"ok": True, "msg": "Этот вклад уже учтён.", "kind": "ok", **self._evo_payload(E, st, uid)}
+                msg = (f"🏗️ Вложено {r['accepted']} напасов" +
+                       (f" · {E.CATALOG[bid]['name']} теперь уровень {r['level']}!" if r.get("completed") else ""))
+                if r.get("returned"):
+                    msg += f" · лишние {r['returned']} остались у тебя"
+            elif action == "buy":
+                r = E.buy(st, uid, bid, now, debit_cb, req_id)
+                msg = f"🔑 Ты купил: {E.CATALOG[bid]['name']} за {r['price']} напасов"
+            elif action == "claim_event":
+                pay = E.claim_event(st, uid, now)
+                from kumar_tx import credit
+                credit(econ, pay, reason="Кумаргород: событие", now=now)
+                msg = f"🎁 Награда события: +{pay} напасов из казны города"
+            elif action == "sell":
+                price = body.get("price")
+                r = E.list_for_sale(st, uid, bid, None if price in (None, "", 0) else price, now)
+                msg = ("🏷️ Выставлено на продажу за " + str(r["sale_price"]) + " напасов") if r["sale_price"] else "Снято с продажи"
+            elif action == "buy_listed":
+                def credit_cb(seller_uid, amount):
+                    from kumar_tx import credit
+                    credit(self.B.get_user_economy(int(seller_uid)), amount,
+                           reason=f"Кумаргород: продажа {bid}", now=now)
+                r = E.buy_from_owner(st, uid, bid, now, debit_cb, credit_cb, req_id)
+                if r.get("duplicate"):
+                    return {"ok": True, "msg": "Эта покупка уже учтена.", "kind": "ok", **self._evo_payload(E, st, uid)}
+                msg = f"🔑 Ты купил у игрока: {E.CATALOG[bid]['name']} за {r['price']} напасов"
+            else:
+                raise ApiError("Неизвестное действие города.")
+        except E.EvolutionError as e:
+            raise ApiError(str(e)) from e
+        except ValueError as e:               # TxError: не хватает напасов
+            raise ApiError(str(e)) from e
+        lvl_after = E.city_level(st)
+        if lvl_after > lvl_before:
+            await self._evo_announce(E, st, "evolution_level", f"🏙️ Город: {E.city_name(lvl_after)}",
+                                     f"Город поднялся до уровня {lvl_after}.", f"city:{lvl_after}", tg=True)
+        await self._save()
+        return {"ok": True, "msg": msg, "kind": "win", **self._evo_payload(E, st, uid)}
+
+    async def _evo_announce(self, E, st, kind, title, text, ref, tg=False):
+        """Уведомить участников города: инбокс в приложении и (опционально) Telegram.
+        Дедуп по kind|ref|title в kumar_notify не даёт повторной отправки при перезапуске."""
+        import asyncio
+        from kumar_notify import push
+        users = E.audience(st)[:500]
+        for uid in users:
+            try:
+                push(self.B, uid, kind=kind, title=title, text=text, ref=ref)
+            except Exception:
+                pass
+        if not tg or not getattr(self.B, "bot", None):
+            return
+        for uid in users[:100]:
+            try:
+                await asyncio.wait_for(self.B.bot.send_message(chat_id=uid, text=f"{title}\n{text}"), timeout=3)
+            except Exception:
+                pass
+            await asyncio.sleep(0.05)
+
+    async def get_evolution_admin(self, tg, _):
+        from kumar_evolution_admin import overview
+        from kumar_admin_hub import AdminError
+        E, st, now = self._evo()
+        try:
+            data = overview(self.B, int(tg["id"]), st, now)
+        except AdminError as e:
+            raise ApiError(str(e), getattr(e, "status", 403)) from e
+        return {"ok": True, **data}
+
+    async def act_evolution_admin(self, tg, body):
+        from kumar_evolution_admin import overview, set_cost, set_building_disabled, set_event
+        from kumar_admin_hub import AdminError
+        E, st, now = self._evo()
+        actor = int(tg["id"])
+        action = str(body.get("action") or "")
+        reason = str(body.get("reason") or "")[:200]
+        try:
+            if action == "cost":
+                set_cost(self.B, actor, st, str(body.get("building") or ""), body.get("mult"), reason)
+                msg = "Стоимость здания обновлена."
+            elif action == "disable":
+                set_building_disabled(self.B, actor, st, str(body.get("building") or ""),
+                                      bool(body.get("disabled")), now, reason)
+                msg = "Здание отключено." if body.get("disabled") else "Здание включено."
+            elif action == "event":
+                week = int(body.get("week") or 0) or int(now // E.WEEK)
+                r = set_event(self.B, actor, st, str(body.get("template_id") or ""), week, now, reason)
+                if week > int(now // E.WEEK):
+                    await self._evo_announce(E, st, "evolution_event", f"📅 Новое событие: {r['title']}",
+                                             "Оно пойдёт на следующей неделе. Загляни в город.",
+                                             f"plan:{week}:{r['template_id']}", tg=True)
+                msg = f"Событие назначено: {r['title']}"
+            else:
+                raise ApiError("Неизвестное действие админки города.")
+        except AdminError as e:
+            raise ApiError(str(e), getattr(e, "status", 400)) from e
+        await self._save()
+        return {"ok": True, "msg": msg, **overview(self.B, actor, st, now)}
+
     # ---------- чтение ----------
     async def get_kumreddit(self, tg, _):
         self._econ(tg)
@@ -1627,11 +1807,14 @@ class KumarWebApi:
         if not session:
             raise ApiError("Смена ещё не началась.")
 
-        if action == "move":
+        if action in ("move", "sync"):
             try:
                 session.move(uid, body.get("x"), body.get("y"))
             except LGRoomError as e:
-                raise ApiError(str(e)) from e
+                if action == "move":
+                    raise ApiError(str(e)) from e
+            if action == "sync":
+                return {"ok": True, "lg_room": self._lg_view(uid, room, session)}
             return {"ok": True}
 
         econ = self._econ(tg)
@@ -1718,11 +1901,14 @@ class KumarWebApi:
         if len(room.players) < 2:
             raise ApiError("Нужен второй игрок в комнате.")
         now = B.now_local().timestamp()
-        if action == "move":
+        if action in ("move", "sync"):
             try:
                 session.move(uid, body.get("x"), body.get("z"), now)
             except WarehouseError as e:
-                raise ApiError(str(e)) from e
+                if action == "move":
+                    raise ApiError(str(e)) from e
+            if action == "sync":
+                return {"ok": True, "wh_room": self._wh_view(uid, room, session)}
             return {"ok": True}
         if action not in ("take", "put"):
             raise ApiError("Неизвестное действие склада.")
@@ -2324,7 +2510,9 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     tg = validate_init_data(auth_header[4:] if auth_header.lower().startswith("tma ") else "", B.BOT_TOKEN)
     if not tg:
         return 401, {"ok": False, "msg": "Открой мини-апп из Telegram"}
-    if not limiter.allow(tg["id"]):
+    is_sync = isinstance(body, dict) and body.get("action") == "sync" and name in ("wh_room", "lg_room")
+    bucket = getattr(limiter, "sync", None) if is_sync else None
+    if not (bucket or limiter).allow(tg["id"]):
         try:
             from kumar_os_audit import audit
             from kumar_os_roles import resolve_os_role
@@ -2343,7 +2531,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
         if B.accrue_kebab_shops():
             await api._save()
         res = await fn(tg, body)
-        is_warehouse_move = (not is_get and name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') == 'move')
+        is_warehouse_move = (not is_get and name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') in ('move', 'sync'))
         if not is_warehouse_move and not is_get:
             # Sync ONLY the acting player — full-economy walk was O(n) on every click
             try:
@@ -2360,7 +2548,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     except Exception as e:  # не роняем бота из-за мини-аппа
         print(f"[webapp] {name}: {e!r}")
         res = {"ok": False, "msg": "Ошибка сервера, попробуй ещё раз."}
-    if not is_get and not (name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') == 'move'):
+    if not is_get and not (name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') in ('move', 'sync')):
         try:
             res["me"] = api.snapshot(tg)
         except Exception as e:
@@ -2373,6 +2561,7 @@ def register(app, B):
     from aiohttp import web
 
     api, limiter = KumarWebApi(B), RateLimiter()
+    limiter.sync = RateLimiter(limit=60, window=10.0)  # синхронизация смены: ~4 запроса/с
 
     def reply(data, status=200):
         return web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
@@ -2404,6 +2593,16 @@ def register(app, B):
         return web.Response(body=body, content_type="application/javascript", charset="utf-8",
                             headers={"Cache-Control": "no-store"})
 
+    async def city_map_js(request):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_city_map.js")
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except OSError:
+            return web.Response(status=404, text="city map not found")
+        return web.Response(body=body, content_type="application/javascript", charset="utf-8",
+                            headers={"Cache-Control": "no-store"})
+
     async def handle(request):
         body = {}
         if request.method != "GET":
@@ -2418,6 +2617,7 @@ def register(app, B):
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
     app.router.add_get("/warehouse.js", warehouse_js)
+    app.router.add_get("/city_map.js", city_map_js)
     app.router.add_get("/launcher-photo", launcher_photo)
     app.router.add_get("/api/{name}", handle)
     app.router.add_post("/api/{name}", handle)

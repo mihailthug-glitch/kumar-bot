@@ -194,7 +194,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt=n=>Number(n||0).toLocaleString('ru-RU');
 const S={skew:0,me:null,warehouse:null,warehouseScene:null,tab:'home',sub:{shop:'shop',city:'top',more:'',work:''},socialSearchOpen:false,data:{},z:null,c:{bet:50,rot:0,last:null,busy:false},busy:false,shell:'gate',os:null,osView:'home',playerSearch:'',searchPlayers:null,searchMode:'',searchLoading:false,gameProfile:null,gameProfileTarget:null,reduceMotion:false};try{S.reduceMotion=localStorage.getItem('kumar_reduce_motion')==='1'}catch(e){}if(S.reduceMotion)document.body.classList.add('reduce-motion');
 let osSwipeStartY=0;document.addEventListener('touchstart',e=>{if(e.target.closest('.os-v4-monitor')&&!e.target.closest('button,input,a'))osSwipeStartY=e.touches?.[0]?.clientY||0;},{passive:true});document.addEventListener('touchend',e=>{const y=e.changedTouches?.[0]?.clientY||0;if(osSwipeStartY&&y-osSwipeStartY>55&&S.shell==='os'){S.osView='inbox';render()}osSwipeStartY=0;},{passive:true});
-const TABS=[['home','🏠','Главная'],['work','💼','Работа'],['move','🎲','Движ'],['shop','🛒','Магазин'],['city','🏙','Район'],['kumreddit','🍊','Kumreddit'],['profile','👤','Профиль'],['contacts','📇','Контакты'],['more','⚙️','Ещё']];
+const TABS=[['home','🏠','Главная'],['work','💼','Работа'],['move','🎲','Движ'],['shop','🛒','Магазин'],['city','🏙','Район'],['evo','🌆','Город'],['kumreddit','🍊','Kumreddit'],['profile','👤','Профиль'],['contacts','📇','Контакты'],['more','⚙️','Ещё']];
 if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#0b0d10');tg.setBackgroundColor('#0b0d10')}catch(e){}}
 const hap=(t)=>{try{t==='err'?tg.HapticFeedback.notificationOccurred('error'):t==='win'||t==='jackpot'?tg.HapticFeedback.notificationOccurred('success'):tg.HapticFeedback.impactOccurred('light')}catch(e){}};
 
@@ -625,7 +625,7 @@ function viewManagement(){
     }
   }
 
-  return `<div class="card">${body}</div>${S.managementResult?`<div class="card" style="white-space:pre-wrap">${esc(S.managementResult)}</div>`:''}${back}`;
+  return `<div class="card">${body}</div>${s==='admin'&&(m.is_admin||m.is_owner)?cityAdminCard():''}${S.managementResult?`<div class="card" style="white-space:pre-wrap">${esc(S.managementResult)}</div>`:''}${back}`;
 }
 async function managementAction(d){
   if(d.api==='reload'){const r=await api('duels');if(r.ok)S.data.duels=r;return render()}
@@ -883,7 +883,7 @@ function viewWork(){
   return `<div class="card"><h2>💼 Работа</h2><p class="mu">Выбери работу. Каждая открывается в отдельном окне.</p></div>
   <div class="work-list">${WORK_JOBS.map(j=>`<button class="work-job" data-work="${j.id}"><div class="work-preview ${j.cls}">${j.art}<span class="pv-cap">Открыть</span></div><div class="work-body"><b>${j.icon} ${j.title}</b><div><span class="tag">${j.tag}</span></div><p class="mu">${j.desc}</p></div></button>`).join('')}</div>`;
 }
-const VIEWS={home:viewHome,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
+const VIEWS={home:viewHome,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
 function render(){
   if(!S.me)return;
   const app=$('#app');
@@ -912,12 +912,12 @@ function render(){
   ['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach((k,i)=>document.documentElement.style.removeProperty(k));document.documentElement.style.fontFamily='';
   $('#tabs').style.display='';
   $('#top').style.display='';
-  $('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
+  $('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.(S.evo),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
   if(S.tab==='city')need(S.sub.city,{top:'rating',district:'district',points:'territories',clans:'clans'}[S.sub.city]);
-  if(S.tab==='more'&&S.sub.more==='admin'&&(S.me.is_admin||S.me.is_owner)&&!S.data.adminHub){loadAdminHub().then(()=>render());if(!(S.adminPlayers&&S.adminPlayers.length))loadAdminPlayers().then(()=>render())}
+  if(S.tab==='more'&&S.sub.more==='admin'&&(S.me.is_admin||S.me.is_owner)&&!S.data.adminHub){loadAdminHub().then(()=>render());if(S.tab==='more'&&S.sub.more==='admin'&&(S.me.is_admin||S.me.is_owner)&&!S.evoAdmin)loadEvoAdmin().then(()=>render());if(!(S.adminPlayers&&S.adminPlayers.length))loadAdminPlayers().then(()=>render())}
 }
 async function need(key,path,force){
   if(S.data[key]&&!force)return;
@@ -971,9 +971,10 @@ async function warehouseAction(action){
  }else if(!r.ok){needWarehouse(true)}   // устаревший заказ / кончилась смена — подтягиваем свежее состояние
 }
 window.__KUMAR_WAREHOUSE_ACTION=warehouseAction;window.__KUMAR_WAREHOUSE_TOAST=(m)=>toast(m,'err');
-window.__KUMAR_WAREHOUSE_MOVE=async(x,z)=>{if(S.sub.mode==='multi'&&S.whRoom)await api('wh_room',{action:'move',x,z});else await api('warehouse',{action:'move',x,z})};
+window.__KUMAR_WAREHOUSE_MOVE=async(x,z)=>{if(S.sub.mode==='multi')return;await api('warehouse',{action:'move',x,z})};
 window.__KUMAR_WAREHOUSE_ROOM_ACTION=async(action)=>{const r=await act('wh_room',{action});if(r.ok&&r.wh_room)setWhRoom(r.wh_room)};
-function setWhRoom(v){S.whRoom=v||null;window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);const el=document.getElementById('wh-partner');if(el)el.innerHTML=partnerHtml(S.whRoom);const m=document.getElementById('wh-msg');if(m&&S.whRoom)m.textContent=whRoomMsg(S.whRoom)}   // ответ не трогает состояние: нет гонок с pick/deliver
+let whCardHtml='';
+function setWhRoom(v){S.whRoom=v||null;window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);const el=document.getElementById('wh-partner');const html=partnerHtml(S.whRoom);if(el&&html!==whCardHtml){whCardHtml=html;el.innerHTML=html}const m=document.getElementById('wh-msg');if(m&&S.whRoom)m.textContent=whRoomMsg(S.whRoom)}   // ответ не трогает состояние: нет гонок с pick/deliver
 setInterval(()=>{const w=S.warehouse?.warehouse;if(inWarehouse()&&w?.shift_active&&Date.now()/1000+S.skew>w.shift_end+1)needWarehouse(true)},3000);
 
 async function need(key,path,force){
@@ -1295,6 +1296,18 @@ document.addEventListener('click',async e=>{
   if(d.npcAction)return contactAction(d);
   if(d.contact!==undefined){S.contact=d.contact;S.contactResult='';if(!d.tab)return render()}
   if(d.contactsRefresh){await need('contacts','contacts',true);return}
+  if(d.evoSel!==undefined){S.evoSel=d.evoSel;S.evoAmt='';return render()}
+  if(d.evoAmt!==undefined){const x=S.evo?.buildings.find(b=>b.id===S.evoSel);S.evoAmt=d.evoAmt==='rest'?(x?x.stage_remaining:''):+d.evoAmt;return render()}
+  if(d.cadmPick!==undefined){S.cadmBid=d.cadmPick;return render()}
+  if(d.cityAdm)return cityAdmAct(d);
+  if(d.evoInvest!==undefined)return evoAct('invest',d.evoInvest);
+  if(d.evoBuy!==undefined)return evoAct('buy',d.evoBuy);
+  if(d.evoTab!==undefined){S.evoTab=d.evoTab;return render()}
+  if(d.evoSell!==undefined){const v=document.getElementById('sell-'+d.evoSell)?.value.replace(/\s/g,'');return evoCall('sell',d.evoSell,{price:parseInt(v,10)||null})}
+  if(d.evoUnlist!==undefined)return evoCall('sell',d.evoUnlist,{price:null});
+  if(d.evoBuylisted!==undefined)return evoCall('buy_listed',d.evoBuylisted);
+  if(d.evoClaimEvent!==undefined)return evoCall('claim_event','-');
+  if(d.evoOpen!==undefined){S.evoTab='city';S.evoSel=d.evoOpen;S.evoAmt='';return render()}
   if(d.back!==undefined){const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:'home';S.prevTab='home';S.tab=t;scrollTo(0,0);hap();return render()}
   if(d.moveGame!==undefined){S.sub.move=d.moveGame;S.sub.mode='';scrollTo(0,0);hap();return render()}
   if(d.modeSet!==undefined){S.sub.mode=d.modeSet;scrollTo(0,0);hap();if(d.modeSet==='multi')await loadRooms();return render()}
@@ -1312,7 +1325,7 @@ document.addEventListener('click',async e=>{
   if(d.roomSearch!==undefined){await roomSearch();return render()}
   if(d.roomInvite!==undefined){await roomAct('invite',{target:d.roomInvite});return render()}
   if(d.work!==undefined){S.sub.work=d.work;S.sub.mode='';if(d.work==='warehouse')S.warehouse=null;scrollTo(0,0);hap();return render()}
-  if(d.tab){if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;scrollTo(0,0);hap();return render()}
+  if(d.tab){if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
   if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;hap();return render()}
@@ -1566,6 +1579,218 @@ function viewMultiplayer(g){
       <button class="btn" data-room-join="1">Войти</button></div>
   </div>`;
 }
+/* ========== КУМАРГОРОД (этап 2: карта, здания, вложения, покупка) ========== */
+const EVO_STATUS={ruined:['Разрушено','#7a7f87'],in_progress:['Восстанавливается','#e0a030'],restored:['Восстановлено','#2fbf71'],max:['Максимум','#f0c419']};
+const rid=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+window.__KUMAR_EVO_SELECT=id=>{S.evoSel=id;S.evoAmt='';S.evoNpc=null;render()};
+window.__KUMAR_EVO_NPC=id=>{S.evoNpc=id;render()};
+// ---------- Админка Кумаргорода (этап 7b): доступ у всех админов и owner ----------
+async function loadEvoAdmin(){
+  const r=await api('evolution_admin');
+  if(r.ok)S.evoAdmin=r;
+}
+async function cityAdmAct(d){
+  const reason=(document.getElementById('cadm-reason')?.value||'').trim();
+  const bid=S.cadmBid;
+  const body={action:d.cityAdm,reason};
+  if(d.cityAdm==='cost'){
+    body.building=bid;
+    body.mult=parseFloat(String(document.getElementById('cadm-mult')?.value||'').replace(',','.'));
+  }else if(d.cityAdm==='disable'){
+    body.building=bid; body.disabled=d.disabled==='1';
+  }else if(d.cityAdm==='event'){
+    const w=+d.week;
+    body.week=w; body.template_id=document.getElementById('cadm-tpl-'+w)?.value||'';
+  }else return;
+  const r=await act('evolution_admin',body);
+  if(r.ok){S.evoAdmin=r;render()}
+}
+function cityAdminCard(){
+  const a=S.evoAdmin;
+  if(!a)return '<div class="card"><p class="mu">Загружаем админку города…</p></div>';
+  if(!S.cadmBid||!a.buildings.find(b=>b.id===S.cadmBid))S.cadmBid=a.buildings[0].id;
+  const b=a.buildings.find(x=>x.id===S.cadmBid);
+  const picks=a.buildings.map(x=>`<button class="btn ${x.id===b.id?'':'alt'} sm" style="margin:2px;${x.disabled?'opacity:.5':''}" data-cadm-pick="${esc(x.id)}">${esc(x.emoji)}</button>`).join('');
+  const evRows=a.events.map((e,i)=>`<div class="item"><div class="grow"><b>${i===0?'Эта неделя':'Следующая неделя'}</b><div class="mu">${esc(e.title)}${e.planned?' · назначено админом':''}${e.has_participants?' · уже есть участники':''}</div></div>${e.can_change?`<select id="cadm-tpl-${e.week}">${a.templates.map(t=>`<option value="${esc(t.id)}" ${t.id===e.template_id?'selected':''}>${esc(t.title)}</option>`).join('')}</select><button class="btn alt sm" data-city-adm="event" data-week="${e.week}">Назначить</button>`:'<span class="tag">менять нельзя</span>'}</div>`).join('');
+  const hist=(a.history||[]).map(h=>`<div class="item"><div class="grow"><b>${esc(h.title)}</b><div class="mu">участников ${h.participants} · вкладов ${fmt(h.total_progress)}${h.goal?' из цели '+fmt(h.goal):''} · выплат ${h.claims}</div></div></div>`).join('')||'<p class="mu">Истории пока нет.</p>';
+  const ts=a.treasury_stats||{};
+  const tlog=(a.treasury_log||[]).map(r=>`<div class="item"><div class="grow"><b style="color:${r.delta>0?'#22C55E':'#EF4444'}">${r.delta>0?'+':''}${fmt(r.delta)}</b> <span class="mu">→ ${fmt(r.balance)}</span><div class="mu">${esc(r.reason)} · ${new Date(r.ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div></div></div>`).join('')||'<p class="mu">Движений пока нет.</p>';
+  const cy=a.city||{};
+  const nxt=cy.next||{};
+  const miss=(nxt.missing||[]).map(m=>`<div class="item"><div class="grow">${esc(m.emoji)} ${esc(m.name)}<div class="mu">уровень ${m.level} → ${m.need} · осталось ${fmt(m.remaining)}</div></div></div>`).join('')||'<p class="mu">Все обязательные здания на нужном уровне.</p>';
+  const cityLevels=(cy.names||[]).map((n,i)=>`<span class="tag" style="${i===cy.level?'background:#22C55E;color:#000':''}">${i} ${esc(n)}</span>`).join(' ');
+  const acts=(a.actions||[]).map(x=>`<div class="item"><div class="grow"><b>${esc(x.action||'')}</b><div class="mu">${esc(x.actor_role||'')} #${x.actor_id||''} · ${esc(JSON.stringify(x.new||x.old||'')).slice(0,160)}${x.reason?' · '+esc(x.reason):''}</div></div></div>`).join('')||'<p class="mu">Действий админов пока нет.</p>';
+  const news=(a.news||[]).map(n=>`<div class="item"><div class="grow">${esc(n.text)}<div class="mu">${new Date(n.ts*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div></div></div>`).join('')||'<p class="mu">Новостей пока нет.</p>';
+  const treasurySec=`<h3 style="margin-top:12px">💰 Казна</h3>
+    <div class="row" style="flex-wrap:wrap;gap:6px"><span class="tag">Баланс ${fmt(ts.balance)}</span><span class="tag">24ч: +${fmt(ts.in_24h)} / −${fmt(ts.out_24h)}</span><span class="tag">7д: +${fmt(ts.in_7d)} / −${fmt(ts.out_7d)}</span></div>
+    ${ts.log_truncated?'<p class="mu">Журнал обрезан до последних записей, суммы за 7 дней могут быть неполными.</p>':''}
+    <div style="max-height:260px;overflow:auto">${tlog}</div>`;
+  const citySec=`<h3 style="margin-top:12px">🏙️ Город</h3>
+    <p><b>${esc(cy.name||'')}</b> · уровень ${cy.level??0}/${cy.max_level??10}</p>
+    <div style="margin:6px 0;line-height:2">${cityLevels}</div>
+    ${nxt.target?`<p class="mu">До уровня ${nxt.target} (${esc(nxt.target_name||'')}) осталось ${fmt(nxt.remaining)} напасов по обязательным зданиям:</p>${miss}`:'<p class="mu">Город на максимальном уровне.</p>'}`;
+  const histSec=`<h3 style="margin-top:12px">🏁 Завершённые события</h3>${hist}
+    <h3 style="margin-top:12px">🛡️ Действия админов</h3><div style="max-height:260px;overflow:auto">${acts}</div>
+    <h3 style="margin-top:12px">📰 Новости города</h3><div style="max-height:260px;overflow:auto">${news}</div>`;
+  return `<div class="card" style="margin-top:10px;border-color:#22C55E55">
+    <div class="row between"><h3>🌆 Админка Кумаргорода</h3><span class="tag">${esc(a.city_name)} · ${a.city_level}</span></div>
+    <p class="mu">Казна: <b>${fmt(a.treasury)}</b> 🚬 · участников: ${fmt(a.audience)} · 15% дохода зданий идёт в казну.</p>
+    <p class="mu">Здание:</p><div class="row" style="flex-wrap:wrap">${picks}</div>
+    <div class="item" style="margin-top:8px"><div class="grow"><b>${esc(b.emoji)} ${esc(b.name)}</b>
+      <div class="mu">Уровень ${b.level}${b.owner_id?' · есть владелец':''} · стоимость ×${b.cost_mult} · восстановление ${fmt(b.restore_cost)}${b.disabled?' · ОТКЛЮЧЕНО':''}</div></div></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">
+      <input id="cadm-mult" inputmode="decimal" placeholder="Множитель ${a.cost_mult_min}–${a.cost_mult_max}" value="${b.cost_mult}" style="width:150px">
+      <button class="btn sm" data-city-adm="cost">Сохранить стоимость</button>
+      ${b.mandatory?'<span class="tag">обязательное здание</span>':`<button class="btn alt sm" data-city-adm="disable" data-disabled="${b.disabled?'0':'1'}">${b.disabled?'Включить':'Отключить'}</button>`}
+    </div>
+    <input id="cadm-reason" maxlength="200" placeholder="Причина (попадёт в журнал)" style="width:100%;margin:6px 0">
+    <h3 style="margin-top:12px">📅 События недель</h3>${evRows}
+    ${treasurySec}
+    ${citySec}
+    ${histSec}
+  </div>`;
+}
+async function loadEvo(){
+  const r=await api('evolution');
+  if(!r.ok)return render();
+  const first=!S.evo;
+  S.evo=r;
+  const newest=(r.news||[])[0]?.ts||0;
+  if(first)S.evoSeen=newest;                       // при первом открытии старую историю не пересказываем
+  else if(newest>(S.evoSeen||0)){
+    const fresh=(r.news||[]).filter(n=>n.ts>(S.evoSeen||0)).reverse();
+    S.evoSeen=newest;
+    fresh.slice(-3).forEach(n=>toast(n.text,'win'));
+  }
+  render();
+}
+async function evoCall(action,bid,extra){
+  const r=await act('evolution',Object.assign({action,building:bid,req_id:rid()},extra||{}));
+  if(r.ok){S.evo=r;S.evoAmt='';render()}
+}
+async function evoAct(action,bid){
+  const raw=(document.getElementById('evo-amount')?.value||String(S.evoAmt||'')).replace(/\s/g,'');
+  const body={action,building:bid,req_id:rid()};
+  if(action==='invest'){
+    const amount=parseInt(raw,10);
+    if(!(amount>=10))return toast('Минимальный вклад — 10 напасов','err');
+    body.amount=amount;
+  }
+  const r=await act('evolution',body);
+  if(r.ok){S.evo=r;S.evoAmt='';render()}
+}
+function evoCard(){
+  const x=S.evo.buildings.find(b=>b.id===S.evoSel);
+  if(!x)return '<p class="mu" style="margin:8px 0">Нажми на здание на карте, чтобы открыть его.</p>';
+  const [lab,col]=EVO_STATUS[x.status];
+  const pct=x.stage_cost?Math.min(100,100*x.stage_progress/x.stage_cost):100;
+  const canInvest=x.level<S.evo.max_level, canBuy=x.level>=1&&!x.owner_id;
+  const h=x.hourly;
+  const invSum=h?Object.values(h.investor_napas).reduce((a,b)=>a+b,0):0;
+  return `<div class="card" id="evo-card">
+    <div class="row between"><b>${x.emoji} ${esc(x.name)}</b><span class="tag" style="color:${col}">${lab}</span></div>
+    <p class="mu" style="font-size:12px;margin:6px 0">Уровень ${x.level}/${x.max_level} · класс: ${esc(x.tier)}${x.mandatory?' · обязательное для города':''}</p>
+    ${canInvest?`<div class="bar"><div style="width:${pct}%"></div></div>
+      <p class="mu" style="font-size:12px">Этап: ${fmt(x.stage_progress)} / ${fmt(x.stage_cost)} 🚬 · осталось ${fmt(x.stage_remaining)}</p>`
+      :'<p class="mu" style="font-size:12px">Максимальный уровень достигнут.</p>'}
+    <p class="mu" style="font-size:12px">Инвесторов: ${x.investors_count} · всего вложено: ${fmt(x.total_invested)} · твоя доля: ${(x.my_share*100).toFixed(1)}% (твои вложения: ${fmt(x.my_invested)})</p>
+    <p class="mu" style="font-size:12px">Владелец: ${x.owner_id?'игрок '+esc(x.owner_id):'нет'}${x.level>=1?` · цена покупки ${fmt(x.purchase_price)} 🚬`:''}</p>
+    ${h?`<p class="mu" style="font-size:12px">Доход в час: ${fmt(h.napas)} 🚬 и ${fmt(h.authority)} ⭐ · владельцу ${fmt(h.owner_napas)} · инвесторам ${fmt(invSum)} · казне ${fmt(h.treasury_napas)}</p>`:''}
+    ${canInvest?`<div class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0 6px">
+        ${[100,1000,10000].map(a=>`<button class="btn alt sm" data-evo-amt="${a}">${fmt(a)}</button>`).join('')}
+        <button class="btn alt sm" data-evo-amt="rest">Остаток</button></div>
+      <div class="row" style="gap:8px"><input id="evo-amount" inputmode="numeric" placeholder="Сумма" value="${S.evoAmt||''}" class="grow">
+        <button class="btn" data-evo-invest="${esc(x.id)}">Вложить напасы</button></div>`:''}
+    ${canBuy?`<button class="btn alt" data-evo-buy="${esc(x.id)}" style="margin-top:8px">Купить за ${fmt(x.purchase_price)} 🚬</button>`:''}
+    ${x.sale_price&&x.owner_id&&x.owner_id!==String(S.me?.id)?`<button class="btn" data-evo-buylisted="${esc(x.id)}" style="margin-top:8px">Купить у игрока за ${fmt(x.sale_price)} 🚬</button>`:''}
+    ${x.level>=1&&x.owner_id===String(S.me?.id)?`<p class="mu" style="font-size:12px;margin-top:8px">👑 Это твоё здание${x.sale_price?` · выставлено за ${fmt(x.sale_price)} 🚬`:''}. Управлять продажей — во вкладке «💰 Инвестиции».</p>`:''}
+  </div>`;
+}
+function evoTabs(){
+  const t=S.evoTab||'city';
+  return `<div class="row" style="gap:6px;margin:10px 0;flex-wrap:wrap"><button class="btn ${t==='city'?'':'alt'} sm" data-evo-tab="city">🗺️ Карта</button><button class="btn ${t==='build'?'':'alt'} sm" data-evo-tab="build">🏗️ Стройка</button><button class="btn ${t==='cabinet'?'':'alt'} sm" data-evo-tab="cabinet">💰 Инвестиции</button></div>`;
+}
+function evoPhase(h){return h>=6&&h<11?['🌅','утро','morning']:h>=11&&h<17?['☀️','день','day']:h>=17&&h<21?['🌇','вечер','evening']:['🌙','ночь','night']}
+function evoNpcCard(){
+  const n=(S.evo.npcs||[]).find(x=>x.id===S.evoNpc);
+  if(!n)return '<p class="mu" style="font-size:12px;margin:6px 0">Нажми на жителя на карте, чтобы услышать, что он говорит.</p>';
+  if(S.evo.city_level<n.min_level)return '';
+  const now=new Date(),h=now.getHours(),[,, ph]=evoPhase(h);
+  const pool=[...(n.lines[ph]||[])];
+  (S.evo.npc_generic||[]).forEach(([m,t])=>{if(S.evo.city_level>=m)pool.push(t)});
+  const line=pool[Math.floor(Date.now()/600000)%pool.length];
+  return `<div class="card" style="margin-top:8px"><b>${n.emoji} ${esc(n.name)}</b> <span class="mu" style="font-size:12px">· ${esc(n.profession)}</span>
+    <p style="margin:8px 0 0;font-size:14px">«${esc(line)}»</p></div>`;
+}
+function evoEventBlock(){
+  const ev=S.evo.event; if(!ev)return '';
+  const left=Math.max(0,Math.ceil((ev.end_ts*1000-Date.now())/3600000));
+  const pct=ev.kind==='quest'&&ev.goal?Math.min(100,100*ev.progress/ev.goal):100;
+  const btn=ev.claimed?'<span class="mu" style="font-size:12px">✅ Награда получена</span>'
+    :ev.claimable?`<button class="btn sm" data-evo-claim-event="1">Забрать ${fmt(ev.reward)} 🚬</button>`:'';
+  return `<div class="card" style="margin:8px 0"><div class="row between"><b>${ev.title}</b><span class="mu" style="font-size:12px">ещё ${left} ч</span></div>
+    <p class="mu" style="font-size:12px;margin:6px 0">${esc(ev.desc)}</p>
+    ${ev.kind==='quest'?`<div class="bar"><div style="width:${pct}%"></div></div><p class="mu" style="font-size:12px">${fmt(ev.progress)} / ${fmt(ev.goal)} 🚬</p>`:''}
+    <div class="row between" style="margin-top:6px"><span class="mu" style="font-size:12px">Казна: ${fmt(ev.treasury)} 🚬</span>${btn}</div></div>`;
+}
+function evoCityView(){
+  const legend=Object.entries(EVO_STATUS).map(([k,[l,c]])=>`<span style="color:${c};margin-right:10px;font-size:12px">● ${l}</span>`).join('');
+  const [icon,label]=evoPhase(new Date().getHours());
+  return `${evoEventBlock()}<div style="margin:6px 0">${legend}<span class="mu" style="font-size:12px;margin-left:6px">${icon} ${label}</span></div>
+    <div id="city-map" style="width:100%;height:380px;border-radius:16px;overflow:hidden;background:#1a1f24"></div>
+    ${evoNpcCard()}
+    <div style="margin-top:12px">${evoCard()}</div>`;
+}
+function evoBuildView(){
+  const e=S.evo,p=e.plan||{};
+  const cur=e.city_level,next=p.target;
+  const head=next?`<p style="margin:6px 0"><b>Следующий уровень: ${next} — ${esc(p.target_name||'')}</b></p>
+      <p class="mu" style="font-size:13px">Чтобы город поднялся, каждое обязательное здание должно достичь уровня ${next}.
+      Осталось вложить всего: <b>${fmt(p.remaining)}</b> 🚬</p>`
+      :'<p class="mu">Город достиг максимального уровня. Поздравляем!</p>';
+  const rows=(p.missing||[]).map(m=>`<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--bd)">
+      <div class="grow"><b>${m.emoji} ${esc(m.name)}</b><div class="mu" style="font-size:12px">уровень ${m.level}/${m.need} · осталось ${fmt(m.remaining)} 🚬</div></div>
+      <button class="btn sm" data-evo-open="${esc(m.id)}">Вложить</button></div>`).join('');
+  const news=(e.news||[]).slice(0,15).map(n=>`<div class="mu" style="font-size:12px;padding:4px 0">${new Date(n.ts*1000).toLocaleString('ru',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${esc(n.text)}</div>`).join('');
+  return `<p class="mu" style="font-size:12px">Уровень города: <b>${cur}</b> из ${e.max_level}</p>${head}
+    ${rows?`<h3 style="margin:12px 0 4px;font-size:14px">Обязательные здания</h3>${rows}`:''}
+    <h3 style="margin:14px 0 4px;font-size:14px">Новости города</h3>${news||'<p class="mu" style="font-size:12px">Пока тихо. Вложи первые напасы, и новости появятся здесь.</p>'}`;
+}
+function evoSellBlock(i){
+  return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><input id="sell-${esc(i.id)}" inputmode="numeric" placeholder="Цена" value="${i.sale_price||''}" style="max-width:150px;flex:1">
+    <button class="btn sm" data-evo-sell="${esc(i.id)}">${i.sale_price?'Обновить цену':'Выставить на продажу'}</button>${i.sale_price?`<button class="btn alt sm" data-evo-unlist="${esc(i.id)}">Снять</button>`:''}</div>`;
+}
+function evoCabinetView(){
+  const pf=S.evo.portfolio||{items:[],total_invested:0,owned:0,hour_napas:0,hour_authority:0,day_napas:0,day_authority:0};
+  const L=S.evo.leaders||{investors:[],owners:[]};
+  const cards=`<div class="g2"><div class="card"><small class="mu">Вложено всего</small><h2>${fmt(pf.total_invested)}</h2></div>
+    <div class="card"><small class="mu">Владею зданиями</small><h2>${pf.owned}</h2></div>
+    <div class="card"><small class="mu">Доход в час</small><h2>${fmt(pf.hour_napas)} 🚬</h2><small class="mu">⭐ ${fmt(pf.hour_authority)}</small></div>
+    <div class="card"><small class="mu">Доход в сутки</small><h2>${fmt(pf.day_napas)} 🚬</h2><small class="mu">⭐ ${fmt(pf.day_authority)}</small></div></div>`;
+  const items=pf.items.length?pf.items.map(i=>`<div style="padding:8px 0;border-bottom:1px solid var(--bd)">
+      <b>${i.emoji} ${esc(i.name)}</b>${i.is_owner?' · 👑 владелец':''}
+      <div class="mu" style="font-size:12px">уровень ${i.level} · вложено ${fmt(i.invested)} · доля ${(i.share*100).toFixed(1)}% · ${fmt(i.hour_napas)} 🚬/ч${i.hour_authority?` · ⭐ ${fmt(i.hour_authority)}/ч`:''}</div>
+      ${i.is_owner?evoSellBlock(i):''}</div>`).join('')
+    :'<p class="mu" style="font-size:12px">Ты ещё не вкладывался. Вложи напасы в здание на карте или на вкладке «Стройка».</p>';
+  const rowsInv=L.investors.map((x,k)=>`<div class="row between" style="font-size:13px;padding:4px 0"><span>${k+1}. ${x.name}</span><b>${fmt(x.invested)} 🚬</b></div>`).join('')||'<p class="mu" style="font-size:12px">Пока никого.</p>';
+  const rowsOwn=L.owners.map((x,k)=>`<div class="row between" style="font-size:13px;padding:4px 0"><span>${k+1}. ${x.name}</span><b>${x.buildings} зд.</b></div>`).join('')||'<p class="mu" style="font-size:12px">Пока никого.</p>';
+  const ach=(S.evo.achievements||[]).map(a=>`<div class="row" style="font-size:13px;padding:3px 0"><span>${a.done?'🏅':'⬜'} ${esc(a.title)}</span></div>`).join('');
+  const wk=(S.evo.weekly||[]).map((x,k)=>`<div class="row between" style="font-size:13px;padding:4px 0"><span>${k+1}. ${x.name}</span><b>${fmt(x.invested)} 🚬</b></div>`).join('')||'<p class="mu" style="font-size:12px">На этой неделе пока тихо.</p>';
+  return `${cards}<h3 style="margin:14px 0 4px;font-size:14px">Достижения</h3>${ach}
+    <h3 style="margin:14px 0 4px;font-size:14px">Мои вложения и владения</h3>${items}
+    <h3 style="margin:14px 0 4px;font-size:14px">Топ недели</h3>${wk}
+    <h3 style="margin:14px 0 4px;font-size:14px">Топ инвесторов города</h3>${rowsInv}
+    <h3 style="margin:14px 0 4px;font-size:14px">Топ владельцев недвижимости</h3>${rowsOwn}`;
+}
+function viewEvo(){
+  if(!S.evo)return '<div class="card"><p class="mu">Загружаем Кумаргород…</p></div>';
+  const e=S.evo;
+  return `<div class="card"><div class="row between"><h2>🌆 Кумаргород</h2><span class="tag">${esc(e.city_name)} · ${e.city_level}/${e.max_level}</span></div>
+    <p class="mu" style="font-size:12px">Казна города: <b>${fmt(e.treasury)}</b> 🚬 · Твой баланс: <b>${fmt(S.me?.balance||0)}</b> 🚬</p>
+    ${evoTabs()}${S.evoTab==='build'?evoBuildView():S.evoTab==='cabinet'?evoCabinetView():evoCityView()}</div>`;
+}
+setInterval(()=>{if(!document.hidden&&S.tab==='evo'&&!S.busy)loadEvo()},30000);
+
 /* ========== LG И СКЛАД В МУЛЬТИПЛЕЕРЕ ========== */
 function whBoxTxt(b){return {pickup:'на приёмке',carried_pick:'несут на погрузку',staged:'на погрузке, ждёт загрузки',carried_load:'грузят в грузовик'}[b]||b}
 function partnerHtml(v){
@@ -1708,6 +1933,29 @@ setInterval(async()=>{
     const m=document.getElementById('wh-msg');if(m&&S.whRoom)m.textContent=whRoomMsg(S.whRoom);
   }
 },1500);
+
+/* Синхронизация смены на двоих: раз в 250 мс один запрос = моя позиция + позиция напарника */
+let syncInFlight=false;
+async function syncRoom(){
+  if(syncInFlight||document.hidden||S.tab!=='work'||S.sub.mode!=='multi')return;
+  if(S.sub.work==='warehouse'&&S.room&&S.room.players.length>=2){
+    const p=window.KumarWarehouse?.pos?.();if(!p)return;
+    syncInFlight=true;
+    try{const r=await api('wh_room',{action:'sync',x:p.x,z:p.z});if(r.ok&&r.wh_room)setWhRoom(r.wh_room)}
+    finally{syncInFlight=false}
+  }else if(S.sub.work==='lg'&&S.lgRoom&&S.lgRoom.started){
+    const p=window.KumarLG?.pos?.();if(!p)return;
+    syncInFlight=true;
+    try{const r=await api('lg_room',{action:'sync',x:p.x,y:p.y});if(r.ok&&r.lg_room)applyLgRoom(r.lg_room)}
+    finally{syncInFlight=false}
+  }
+}
+setInterval(syncRoom,250);
+function applyLgRoom(v){
+  const was=!!(S.lgRoom&&S.lgRoom.started);S.lgRoom=v||null;const now=!!(S.lgRoom&&S.lgRoom.started);
+  if(was!==now){render();return}
+  const el=document.getElementById('lg-mp-score');if(el)el.outerHTML=mpLgHeader();
+}
 
 /* Опрос партии и комнаты, пока открыты нарды в мультиплеере */
 setInterval(async()=>{
@@ -2352,7 +2600,8 @@ window.KumarLG=(()=>{
       const P=S.lgRoom.partner;
       if(P){
         if(!partnerDraw)partnerDraw={x:P.x,y:P.y,face:1,moving:false};
-        const dx=P.x-partnerDraw.x,dy=P.y-partnerDraw.y;
+        let dx=P.x-partnerDraw.x,dy=P.y-partnerDraw.y;
+        if(Math.hypot(dx,dy)>80){partnerDraw.x=P.x;partnerDraw.y=P.y;dx=0;dy=0}
         partnerDraw.moving=Math.hypot(dx,dy)>1;
         partnerDraw.x+=dx*0.25;partnerDraw.y+=dy*0.25;
         if(Math.abs(dx)>0.5)partnerDraw.face=dx>0?1:-1;
@@ -2409,7 +2658,6 @@ window.KumarLG=(()=>{
       }
     }
     if(masterT&&Date.now()>masterT){masterT=0;const el=document.getElementById('lg-master');if(el)el.style.opacity='0'}
-    if(multi)sendPos();
   }
   function sendPos(){
     const now=Date.now();
@@ -2499,6 +2747,6 @@ window.KumarLG=(()=>{
     if(sc)sc.textContent=score;if(er)er.textContent=earned;
   }
   function unmount(){running=false;cancelAnimationFrame(raf);raf=0}
-  return{mount,unmount,setSpots};
+  return{mount,unmount,setSpots,pos:()=>({x:px,y:py})};
 })();
-</script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="this.onerror=null;var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';f.onload=function(){window.KumarWarehouse&&window.KumarWarehouse.mount()};document.head.appendChild(f)"></script><script src="/warehouse.js"></script></body></html>
+</script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="this.onerror=null;var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';f.onload=function(){window.KumarWarehouse&&window.KumarWarehouse.mount()};document.head.appendChild(f)"></script><script src="/warehouse.js"></script><script src="/city_map.js"></script></body></html>

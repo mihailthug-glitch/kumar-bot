@@ -1,0 +1,216 @@
+/* Kumar City Map — карта Кумаргорода.
+   Этап 3: объёмные здания, руины, стадии и уровни. Этап 6: жители по расписанию,
+   день и ночь по локальным часам устройства (чисто визуально, на экономику не влияет).
+   Перерисовка по запросу; при показе жителей — лёгкий тик 5 кадров/с. */
+(()=>{
+ 'use strict';
+ const W=1000,H=800,MIN_S=.35,MAX_S=2.6;
+ const SIZE={small:40,medium:50,large:64,central:78,unique:72};
+ const HEIGHT={small:18,medium:30,large:44,central:60,unique:52};
+ const C={ground:'#1d2a22',grass:'#24402c',park:'#2a6a3a',water:'#183a58',road:'#2d3238',roadEdge:'#40464f',line:'#c9b458'};
+ let host=null,cv=null,ctx=null,dpr=1,view={s:0,x:0,y:0},data=null,raf=0,fitted=false,tick=0;
+ let bgCache={key:'',cv:null},pointers=new Map(),gesture=null,moved=0,ro=null,npcTimer=0,npcPos={},nightAmt=0;
+ let lampList=null;
+ const hash=str=>{let h=7;for(const c of str)h=(h*31+c.charCodeAt(0))|0;return Math.abs(h)};
+ const rnd=n=>{const x=Math.sin(n*12.9898)*43758.5453;return x-Math.floor(x)};
+ function shade(hex,k){const n=parseInt(hex.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;const f=k<0?0:255,p=Math.abs(k);r=Math.round((f-r)*p+r);g=Math.round((f-g)*p+g);b=Math.round((f-b)*p+b);return '#'+((1<<24)|(r<<16)|(g<<8)|b).toString(16).slice(1)}
+
+  /* ---- день и ночь по локальным часам устройства ---- */
+ function ambientNight(){
+  const d=new Date(),h=d.getHours()+d.getMinutes()/60;
+  const sun=Math.max(0,Math.cos((h-13)/24*Math.PI*2));       // 1 в полдень, 0 ночью
+  const t=Math.min(1,Math.max(0,(sun-.15)/.45));
+  return .7*(1-t*t*(3-2*t));                                  // плавный переход
+ }
+ function lamps(){
+  if(lampList)return lampList;
+  lampList=[];for(let i=0;i<40;i++)lampList.push([rnd(i+700)*W,rnd(i+800)*H]);
+  return lampList;
+ }
+
+ /* Фон: земля, река, парки, дороги. Кешируется по уровню города. */
+ function buildBackground(level){
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+  g.fillStyle=C.ground;g.fillRect(0,0,W,H);
+  for(let i=0;i<40;i++){const x=rnd(i)*W,y=rnd(i+99)*H;g.fillStyle=level>=3?C.grass:'#2a2f25';g.globalAlpha=.5;g.fillRect(x,y,60+rnd(i+7)*60,40+rnd(i+3)*50);}
+  g.globalAlpha=1;
+  g.fillStyle=C.water;g.beginPath();g.moveTo(0,700);g.quadraticCurveTo(250,650,480,720);g.quadraticCurveTo(740,790,1000,690);g.lineTo(1000,800);g.lineTo(0,800);g.fill();
+  g.fillStyle=level>=2?C.park:'#2b3a2c';g.fillRect(440,500,150,100);
+  for(let i=0;i<14;i++){const x=450+rnd(i+30)*130,y=510+rnd(i+60)*80;g.fillStyle=level>=2?'#1f5a2c':'#33422f';g.beginPath();g.arc(x,y,9+rnd(i)*5,0,7);g.fill();}
+  const roads=[[0,420,1000,420],[500,0,500,800],[120,0,200,800],[860,0,900,800]];
+  roads.forEach(([x1,y1,x2,y2])=>{g.strokeStyle=C.roadEdge;g.lineWidth=36;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();
+    g.strokeStyle=C.road;g.lineWidth=30;g.stroke();});
+  if(level>=2){g.strokeStyle=C.line;g.lineWidth=2;g.setLineDash([12,10]);roads.forEach(([x1,y1,x2,y2])=>{g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()});g.setLineDash([])}
+  else{
+   for(let i=0;i<70;i++){const x=rnd(i+200)*W,y=rnd(i+300)*H;g.strokeStyle='#15181c';g.lineWidth=1.5;g.beginPath();g.moveTo(x,y);g.lineTo(x+rnd(i)*24-12,y+rnd(i+1)*24-12);g.stroke();}
+   for(let i=0;i<10;i++){g.fillStyle='#1a1d21';g.beginPath();g.ellipse(rnd(i+500)*W,rnd(i+600)*H,6+rnd(i)*6,4+rnd(i)*3,0,0,7);g.fill();}
+  }
+  if(level>=2){g.fillStyle='#ffd36a';lamps().forEach(([x,y])=>{g.beginPath();g.arc(x,y,2.2,0,7);g.fill()});}
+  if(level<2){for(let i=0;i<8;i++){const x=120+rnd(i+900)*760,y=410+rnd(i+950)*20;g.fillStyle=['#5a2b2b','#3a3f47','#4b4a2a'][i%3];g.fillRect(x,y,18,9);}}
+  return c;
+ }
+
+ function drawBuilding(b){
+  const sz=SIZE[b.tier]||50,hh=HEIGHT[b.tier]||30,seed=hash(b.id);
+  const w=sz,x=b.x-w/2,yBase=b.y+w/2,ruined=b.status==='ruined';
+  const h=ruined?Math.round(hh*.45):hh+(b.level>=7?8:0);
+  const top=ruined?'#5a5e66':b.level>=10?'#d4a82f':b.level>=7?'#5f8fa8':b.level>=4?'#8f7450':'#6e5d48';
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(x+5,b.y-w/2+5,w,w);
+  ctx.fillStyle=ruined?'#3a3d43':shade(top,-.3);
+  ctx.fillRect(x,yBase-h,w,h);
+  const rows=Math.max(1,Math.floor(h/9)),cols=Math.max(2,Math.floor(w/11));
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+   if(ruined&&rnd(seed+r*7+c)<.45)continue;
+   const lit=!ruined&&(b.level>=4||nightAmt>.3)&&rnd(seed+r*3+c)<.8;
+   ctx.fillStyle=lit?'#ffcf7a':ruined?'#22252a':'#2b3a4a';
+   ctx.fillRect(x+4+c*(w-8)/cols,yBase-h+4+r*(h-8)/rows,(w-8)/cols-4,(h-8)/rows-4);
+  }
+  const yTop=b.y-w/2-h;
+  ctx.fillStyle=top;ctx.fillRect(x,yTop,w,w);
+  if(ruined){
+   ctx.fillStyle='#1d2a22';
+   for(let i=0;i<6;i++){ctx.beginPath();ctx.moveTo(x+rnd(seed+i)*w,yTop);ctx.lineTo(x+(i+.5)*(w/6),yTop+6+rnd(seed+i+9)*10);ctx.lineTo(x+(i+1)*(w/6),yTop);ctx.fill()}
+  }else{
+   ctx.fillStyle=shade(top,.2);ctx.fillRect(x+w*.15,yTop+w*.15,w*.7,w*.7);
+   if(b.level>=10){ctx.fillStyle='#ffe27a';ctx.fillRect(x+w/2-1,yTop-16,2,16);ctx.beginPath();ctx.moveTo(x+w/2+1,yTop-16);ctx.lineTo(x+w/2+12,yTop-12);ctx.lineTo(x+w/2+1,yTop-8);ctx.fill();}
+  }
+  if(ruined){ctx.fillStyle='#4a4d54';for(let i=0;i<5;i++){const rx=x+rnd(seed+i*5)*w,ry=yBase+2+rnd(seed+i*9)*8;ctx.beginPath();ctx.ellipse(rx,ry,3+rnd(i)*3,2+rnd(i)*2,0,0,7);ctx.fill();}}
+  if(b.status==='in_progress'&&b.stage_cost){
+   const p=Math.min(1,b.stage_progress/b.stage_cost);
+   ctx.strokeStyle='#e0a030';ctx.lineWidth=4;ctx.beginPath();ctx.arc(b.x,b.y,w*.62,-Math.PI/2,-Math.PI/2+p*Math.PI*2);ctx.stroke();
+  }
+  ctx.font=`${Math.round(w*.42)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.globalAlpha=ruined?.45:1;ctx.fillStyle='#fff';ctx.fillText(b.emoji,b.x,b.y-h);ctx.globalAlpha=1;
+  if(!ruined){ctx.font='bold 11px system-ui';ctx.fillStyle='#0b0d10cc';ctx.fillRect(b.x-14,yBase+4,28,14);ctx.fillStyle='#fff';ctx.fillText(b.level+'/10',b.x,yBase+11)}
+ }
+
+ /* Жители: кружок-фигурка в цвете профессии, плавно идут к зданию из расписания */
+ function npcTargets(){
+  const out=[];
+  if(!data||!data.npcs)return out;
+  const hour=new Date().getHours()+new Date().getMinutes()/60;
+  const byId={};data.buildings.forEach(b=>byId[b.id]=b);
+  data.npcs.forEach((n,idx)=>{
+   if(data.city_level<n.min_level)return;
+   let loc=n.home;
+   for(const [s,e,l] of n.schedule){
+    const inR=s<e?(hour>=s&&hour<e):(hour>=s||hour<e);
+    if(inR){loc=l==='home'?n.home:l==='work'?n.work:l;break}
+   }
+   const b=byId[loc];if(!b)return;
+   const ang=idx*2.1,r=38;
+   out.push({id:n.id,name:n.name,emoji:n.emoji,tx:b.x+Math.cos(ang)*r,ty:b.y+Math.sin(ang)*r*.6+SIZE_OFF(b)});
+  });
+  return out;
+ }
+ function SIZE_OFF(b){return (SIZE[b.tier]||50)/2+8}
+ function stepNpcs(targets){
+  for(const t of targets){
+   const p=npcPos[t.id]||(npcPos[t.id]={x:t.tx,y:t.ty});
+   p.x+=(t.tx-p.x)*.12;p.y+=(t.ty-p.y)*.12;p.name=t.name;p.emoji=t.emoji;p.target=true;
+  }
+  Object.keys(npcPos).forEach(k=>{if(!targets.find(t=>t.id===k))delete npcPos[k]});
+ }
+ function drawNpcs(){
+  const sel=window.__KUMAR_EVO_NPC_SEL;
+  Object.keys(npcPos).forEach(id=>{
+   const p=npcPos[id];
+   ctx.fillStyle='rgba(0,0,0,.4)';ctx.beginPath();ctx.ellipse(p.x,p.y+6,6,2.5,0,0,7);ctx.fill();
+   ctx.fillStyle=sel===id?'#ffc83d':'#f0d8b0';ctx.beginPath();ctx.arc(p.x,p.y-5,4.2,0,7);ctx.fill();
+   ctx.fillStyle=sel===id?'#ffc83d':'#4a7fb8';ctx.fillRect(p.x-3.5,p.y,7,8);
+  });
+ }
+ function drawNight(){
+  if(nightAmt<.02)return;
+  ctx.fillStyle=`rgba(4,8,28,${nightAmt})`;ctx.fillRect(0,0,W,H);
+  if(data.city_level>=2){
+   ctx.globalCompositeOperation='lighter';
+   lamps().forEach(([x,y])=>{const g=ctx.createRadialGradient(x,y,0,x,y,22);g.addColorStop(0,`rgba(255,200,110,${.55*nightAmt})`);g.addColorStop(1,'rgba(255,200,110,0)');ctx.fillStyle=g;ctx.fillRect(x-22,y-22,44,44)});
+   ctx.globalCompositeOperation='source-over';
+  }
+ }
+
+ function draw(){
+  raf=0;if(!ctx||!data)return;
+  nightAmt=ambientNight();
+  const key=String(data.city_level);
+  if(bgCache.key!==key)bgCache={key,cv:buildBackground(data.city_level)};
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.setTransform(dpr*view.s,0,0,dpr*view.s,dpr*view.x,dpr*view.y);
+  ctx.drawImage(bgCache.cv,0,0,W,H);
+  const sel=window.__KUMAR_EVO_SEL;
+  data.buildings.slice().sort((a,b)=>a.y-b.y).forEach(b=>{
+   drawBuilding(b);
+   if(b.id===sel){const sz=SIZE[b.tier]||50,hh=HEIGHT[b.tier]||30;ctx.strokeStyle='#ffc83d';ctx.lineWidth=3;ctx.strokeRect(b.x-sz/2-4,b.y-sz/2-4-hh,sz+8,sz+hh+8)}
+  });
+  drawNight();
+  stepNpcs(npcTargets());
+  drawNpcs();
+ }
+ function requestDraw(){if(!raf)raf=requestAnimationFrame(draw)}
+ function clampView(){
+  const vw=cv.clientWidth,vh=cv.clientHeight;
+  view.s=Math.max(MIN_S,Math.min(MAX_S,view.s));
+  const mw=W*view.s,mh=H*view.s;
+  view.x=mw<vw?(vw-mw)/2:Math.max(vw-mw-40,Math.min(40,view.x));
+  view.y=mh<vh?(vh-mh)/2:Math.max(vh-mh-40,Math.min(40,view.y));
+ }
+ function fit(){const vw=cv.clientWidth,vh=cv.clientHeight;view.s=Math.min(vw/W,vh/H)*.98;view.x=0;view.y=0;clampView()}
+ function toWorld(px,py){return {x:(px-view.x)/view.s,y:(py-view.y)/view.s}}
+ function hitNpc(p){
+  let best=null;
+  Object.keys(npcPos).forEach(id=>{const q=npcPos[id];if(Math.hypot(q.x-p.x,q.y-p.y)<16){best=id}});
+  return best;
+ }
+ function hit(px,py){
+  const p=toWorld(px,py);
+  const npc=hitNpc(p);if(npc)return {npc};
+  let best=null;
+  for(const b of data.buildings){
+   const sz=SIZE[b.tier]||50,hh=HEIGHT[b.tier]||30;
+   if(p.x>=b.x-sz/2&&p.x<=b.x+sz/2&&p.y>=b.y-sz/2-hh&&p.y<=b.y+sz/2){if(!best||b.y>best.y)best=b}
+  }
+  return best?{building:best}:null;
+ }
+ function local(e){const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+
+ function bind(){
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pointers.set(e.pointerId,local(e));moved=0;
+    if(pointers.size===2){const [a,b]=[...pointers.values()];gesture={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s}}});
+  cv.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;const p=local(e),prev=pointers.get(e.pointerId);
+    pointers.set(e.pointerId,p);
+    if(pointers.size===1){view.x+=p.x-prev.x;view.y+=p.y-prev.y;moved+=Math.abs(p.x-prev.x)+Math.abs(p.y-prev.y);clampView();requestDraw()}
+    else if(pointers.size===2&&gesture){const [a,b]=[...pointers.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);
+      const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,w0=toWorld(mx,my);view.s=gesture.s*(d/gesture.d);clampView();
+      view.x=mx-w0.x*view.s;view.y=my-w0.y*view.s;clampView();moved=99;requestDraw()}});
+  const end=e=>{const was=pointers.size;pointers.delete(e.pointerId);
+    if(was===1&&moved<8){const p=local(e);const h=hit(p.x,p.y);
+      if(h&&h.npc&&window.__KUMAR_EVO_NPC)window.__KUMAR_EVO_NPC(h.npc);
+      else if(h&&h.building&&window.__KUMAR_EVO_SELECT)window.__KUMAR_EVO_SELECT(h.building.id)}
+    if(pointers.size<2)gesture=null};
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);gesture=null});
+  cv.addEventListener('wheel',e=>{e.preventDefault();const p=local(e),w0=toWorld(p.x,p.y);view.s*=e.deltaY<0?1.12:1/1.12;clampView();view.x=p.x-w0.x*view.s;view.y=p.y-w0.y*view.s;clampView();requestDraw()},{passive:false});
+ }
+
+ function mount(d){
+  host=document.getElementById('city-map');if(!host)return;
+  data=d;
+  if(!cv){
+   cv=document.createElement('canvas');cv.style.cssText='width:100%;height:100%;display:block;touch-action:none;cursor:pointer';
+   host.appendChild(cv);ctx=cv.getContext('2d');bind();
+   try{ro=new ResizeObserver(()=>{resize();requestDraw()});ro.observe(host)}catch(_){}
+  }else if(!host.contains(cv)){host.appendChild(cv)}
+  resize();
+  if(!fitted){fit();fitted=true}else clampView();
+  requestDraw();
+  // лёгкий тик: жители ходят и день сменяется, без постоянного цикла анимации
+  if(!npcTimer)npcTimer=setInterval(()=>{if(!host||!host.isConnected)return;if(!document.hidden)requestDraw()},200);
+ }
+ function resize(){
+  if(!host||!cv)return;
+  dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=host.clientWidth||320,h=host.clientHeight||380;
+  cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+ }
+ window.KumarCity={mount,fit:()=>{fit();requestDraw()}};
+})();

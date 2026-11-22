@@ -314,7 +314,8 @@
   player.position.set(position.x,0,position.z);
   // напарник плавно догоняет последнюю присланную позицию
   if(partner&&partnerTarget){
-   const k=Math.min(1,dt*6);
+   if(Math.hypot(partnerTarget.x-partner.pos.x,partnerTarget.z-partner.pos.z)>3){partner.pos.x=partnerTarget.x;partner.pos.z=partnerTarget.z}
+   const k=Math.min(1,dt*12);
    partner.pos.x+=(partnerTarget.x-partner.pos.x)*k;
    partner.pos.z+=(partnerTarget.z-partner.pos.z)*k;
    const pdx=partnerTarget.x-partner.pos.x,pdz=partnerTarget.z-partner.pos.z;

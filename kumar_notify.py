@@ -39,6 +39,8 @@ KIND_CATEGORY = {
     "achievement": "achievements",
     "district": "system",
     "reward": "economy",
+    "evolution_level": "economy",
+    "evolution_event": "economy",
 }
 
 
