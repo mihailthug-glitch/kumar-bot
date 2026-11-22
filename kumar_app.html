@@ -19,6 +19,7 @@ body{padding-bottom:calc(var(--tabs-h,76px) + 20px);background:radial-gradient(6
 @keyframes fl{to{transform:translateY(-14px);opacity:0}}
 .card{background:linear-gradient(145deg,#192124 0%,#151a20 58%,#1c1c22 100%);border:1px solid rgba(157,192,168,.12);border-radius:var(--r);padding:14px;margin-bottom:12px;animation:in .3s both}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}
+#view.no-anim .card,#view.no-anim .item{animation:none!important}
 .hero{background:linear-gradient(135deg,#1d2a12,#14181d 55%,#2a1a12);display:flex;flex-direction:column;gap:12px}
 .row{display:flex;align-items:center;gap:12px}.between{justify-content:space-between}.grow{flex:1;min-width:0}
 .ava{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;font-size:24px;font-weight:800;color:#0b0d10;background:conic-gradient(var(--lime),var(--or),var(--lime))}
@@ -912,7 +913,7 @@ function render(){
   ['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach((k,i)=>document.documentElement.style.removeProperty(k));document.documentElement.style.fontFamily='';
   $('#tabs').style.display='';
   $('#top').style.display='';
-  $('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.(S.evo),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
+  $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.(S.evo),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
@@ -1654,7 +1655,12 @@ async function loadEvo(){
   const r=await api('evolution');
   if(!r.ok)return render();
   const first=!S.evo;
+  const sig=JSON.stringify(r);
+  if(!first&&sig===S.evoSig)return;                   // данные не изменились — ничего не перерисовываем
+  S.evoSig=sig;
   S.evo=r;
+  if(!first&&document.activeElement?.id==='evo-amount'){S.evoAmt=document.getElementById('evo-amount').value;return}  // не сбиваем ввод суммы
+  S.evoQuiet=!first;                                  // фоновое обновление — без анимации появления
   const newest=(r.news||[])[0]?.ts||0;
   if(first)S.evoSeen=newest;                       // при первом открытии старую историю не пересказываем
   else if(newest>(S.evoSeen||0)){
