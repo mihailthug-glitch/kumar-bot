@@ -198,10 +198,17 @@ def public_user(
         title = ""
 
     avatar = "👤"
-    avatar_photo = econ.get("social_avatar")
-    if isinstance(avatar_photo, str) and avatar_photo.strip():
-        avatar_photo = avatar_photo.strip()[:500]
-    else:
+    # social_avatar is either None, emoji-less photo dict {"mime","data"}, or legacy string
+    raw_av = econ.get("social_avatar")
+    avatar_photo = None
+    if isinstance(raw_av, dict):
+        mime = str(raw_av.get("mime") or "").strip()[:80]
+        data = str(raw_av.get("data") or "").strip()
+        # keep full base64 — truncating breaks images
+        if mime.startswith("image/") and data and len(data) < 800_000:
+            avatar_photo = {"mime": mime, "data": data}
+    elif isinstance(raw_av, str) and raw_av.strip():
+        # legacy plain string — not used by current UI img path
         avatar_photo = None
 
     card: dict[str, Any] = {
