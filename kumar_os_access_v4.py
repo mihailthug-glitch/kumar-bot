@@ -1,5 +1,6 @@
 """Shared server-side policy gates for Kumar OS 4."""
 from kumar_os_v4_state import ensure_v4_fields,battery_level
+from kumar_os_roles import resolve_os_role
 def require_operational(econ,battery=0,allow_frozen=False,allow_power_save=False):
  ensure_v4_fields(econ)
  if econ.get('os_frozen') and not allow_frozen:raise PermissionError('KUMAR OS заморожена администрацией.')
