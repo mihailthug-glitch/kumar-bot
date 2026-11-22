@@ -26,3 +26,18 @@
 
 ## Безопасность
 Не добавляйте Bot Token или Upstash credentials в HTML/JavaScript. Не выдавайте привилегии по ответу Mini App: источником истины является обработчик `successful_payment`.
+
+
+## Финальная сборка Donate
+- Исправлена причина ошибки сервера при покупке: модуль API использует `uuid` для уникального invoice payload, импорт добавлен.
+- Если пользователь ещё не запускал бота, API теперь возвращает понятную подсказку открыть @KNapasovich_bot и нажать `/start`.
+- Кнопки магазина вынесены в отдельную адаптивную сетку, чтобы цена не перекрывала описание.
+- Добавлены уровневые цвета интерфейса, рамки и свечение аватара; статус отображается в профиле и в Donate.
+- Добавлены команды `/terms` и `/paysupport`; запрос поддержки пересылается администратору.
+- Telegram Stars — реальные платежи. Не проверяй покупку на основном боте, пока не готов оплатить реальные Stars.
+
+## Admin finance panel (added 2026-11-22)
+
+Open the Kumar OS Mini App as an account with the existing ADMIN/OWNER role, then open **Ещё → Админ-панель**. The **Kumar Donate — финансы** card shows the sum of confirmed Stars payments recorded by the bot, payment and donor counts, the latest 12 payments, and the top 10 donors. The endpoint `GET /api/admin_donations` checks `B.is_admin()` on the server; regular users cannot access this data.
+
+Important: this is a ledger of successful Kumar Donate payments, not the live Stars wallet balance in Telegram. Check the bot's actual Stars balance and withdrawal options in Telegram's bot revenue/Stars interface. Free/admin-granted perks are not counted as paid donations.

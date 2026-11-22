@@ -11,6 +11,7 @@ import os
 import random
 import re
 import time
+import uuid
 from collections import defaultdict, deque
 from kumar_social import Kumreddit, generate_hour
 from kumar_gameplay import Gameplay, RuleError
@@ -103,6 +104,37 @@ class KumarWebApi:
         return {"products": [{"id": k, **v} for k, v in self.DONATE_PRODUCTS.items()],
                 "my": user, "top": [{"user_id": int(k), "name": str(v.get("name") or "Игрок"), "total_stars": int(v.get("total_stars", 0)), "tier": int(v.get("tier", 0))} for k,v in top]}
 
+    async def get_admin_donations(self, tg, _):
+        uid = int(tg["id"])
+        if not self.B.is_admin(uid):
+            raise ApiError("Доступ только администратору.", 403)
+        data = self.B.get_global_data().get("donations", {})
+        payments = list(data.get("payments", []))
+        users = data.get("users", {})
+        total = sum(int(x.get("stars", 0) or 0) for x in payments)
+        products = {k: v["title"] for k, v in self.DONATE_PRODUCTS.items()}
+        recent = []
+        for item in reversed(payments[-50:]):
+            user_id = str(item.get("user_id", ""))
+            donor = users.get(user_id, {})
+            recent.append({
+                "user_id": int(user_id) if user_id.isdigit() else 0,
+                "name": str(donor.get("name") or "Игрок")[:80],
+                "product": products.get(str(item.get("product")), str(item.get("product", "?"))),
+                "stars": int(item.get("stars", 0) or 0),
+                "ts": float(item.get("ts", 0) or 0),
+                "charge_id": str(item.get("charge_id", ""))[-12:],
+            })
+        top = sorted(users.items(), key=lambda x: int(x[1].get("total_stars", 0) or 0), reverse=True)[:30]
+        donors = [{"user_id": int(k), "name": str(v.get("name") or "Игрок")[:80],
+                   "total_stars": int(v.get("total_stars", 0) or 0),
+                   "tier": int(v.get("tier", 0) or 0), "purchases": int(v.get("purchases", 0) or 0),
+                   "support_until": float(v.get("support_until", 0) or 0)}
+                  for k, v in top if str(k).isdigit()]
+        return {"total_stars": total, "payments_count": len(payments),
+                "donors_count": len(users), "recent": recent, "donors": donors,
+                "note": "Сумма подтверждённых платежей Kumar Donate; это не live-баланс Telegram Stars."}
+
     async def act_donate_invoice(self, tg, body):
         product_id = str(body.get("product") or "")
         product = self.DONATE_PRODUCTS.get(product_id)
@@ -110,11 +142,15 @@ class KumarWebApi:
             raise ApiError("Такого доната нет.")
         uid = int(tg["id"])
         payload = f"kumar_donate:{product_id}:{uid}:{uuid.uuid4().hex[:16]}"
-        await self.B.bot.send_invoice(
-            chat_id=uid, title=product["title"],
-            description="Поддержка разработки Kumar и эксклюзивные привилегии.",
-            payload=payload, currency="XTR", prices=[__import__("aiogram.types", fromlist=["LabeledPrice"]).LabeledPrice(label=product["title"], amount=product["stars"])],
-            provider_token="")
+        try:
+            await self.B.bot.send_invoice(
+                chat_id=uid, title=product["title"],
+                description="Поддержка разработки Kumar и эксклюзивные привилегии.",
+                payload=payload, currency="XTR", prices=[__import__("aiogram.types", fromlist=["LabeledPrice"]).LabeledPrice(label=product["title"], amount=product["stars"])],
+                provider_token="")
+        except Exception as exc:
+            print(f"[donate] invoice error for {uid}: {exc!r}")
+            raise ApiError("Не удалось отправить счёт. Сначала открой @KNapasovich_bot и нажми /start, затем повтори покупку.")
         return {"msg": "Счёт отправлен в личный чат с ботом. Оплати его там."}
 
     # ---------- общее ----------
@@ -153,6 +189,8 @@ class KumarWebApi:
     def snapshot(self, tg) -> dict:
         B = self.B
         uid, econ = int(tg["id"]), self._econ(tg)
+        donor_data = B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {})
+        donor_tier = max(int(donor_data.get("tier", 0)), 1 if float(donor_data.get("support_until", 0)) > time.time() else 0)
         Contacts(B).settle(uid)
         now = B.now_local().timestamp()
         econ["last_active_ts"] = now
@@ -182,6 +220,7 @@ class KumarWebApi:
             "ledger": econ.get("ledger",[])[-100:][::-1], "profile_theme":econ.get("profile_theme","default"), "themes":THEMES, "earned_badges":[BADGES[i] for i,(t,_) in enumerate(B.TITLE_THRESHOLDS[1:]) if t in econ.get("title_claims",[])], "is_admin": B.is_admin(uid), "is_owner": B.is_owner(uid), "id": uid, "name": B.get_player_name(self._user(tg)), "username": str(tg.get("username") or ""), "nickname": str(econ.get("nickname") or ""),
             "donor_tier": max(int(B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {}).get("tier", 0)), 1 if float(B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {}).get("support_until", 0)) > time.time() else 0),
             "donor_support_until": float(B.get_global_data().get("donations", {}).get("users", {}).get(str(uid), {}).get("support_until", 0)),
+            "donor_theme": {0:"default",1:"support_green",2:"diamond",3:"royal",4:"legendary"}.get(donor_tier, "default"),
             "status": str(econ.get("status") or "none"), "role": str(econ.get("role") or "user"),
             "custom_title": str(econ.get("custom_title") or "")[:20], "temp_debuff": str(econ.get("temp_debuff") or ""),
             "god_mode": bool(econ.get("god_mode")), "wanted": int(econ.get("wanted", 0) or 0),

@@ -9363,6 +9363,20 @@ async def kumar_donate_success(message: types.Message):
         pass
 
 
+@dp.message(Command("terms"))
+async def kumar_donate_terms(message: types.Message):
+    await message.answer("Условия Kumar Donate\n\nОплата производится добровольно через Telegram Stars. После успешной оплаты выбранный пакет и привилегии закрепляются за аккаунтом Telegram, с которого выполнена покупка. Support действует 7 дней; Меценат, VIP Supporter и Legend — постоянные уровни. Перед оплатой проверь название и сумму счёта. По вопросам оплаты используй /paysupport.")
+
+
+@dp.message(Command("paysupport"))
+async def kumar_donate_support(message: types.Message):
+    await message.answer("Поддержка платежей Kumar Donate\n\nЕсли оплата прошла, но привилегия не появилась, отправь сюда скриншот квитанции Telegram Stars и укажи пакет. Запрос передан администратору. Не отправляй никому коды входа или пароли.")
+    try:
+        await bot.send_message(8647510533, f"🆘 Вопрос по Kumar Donate\nОт: {message.from_user.full_name} (ID {message.from_user.id})\nUsername: @{message.from_user.username or 'нет'}\nСообщение: {message.text or '/paysupport'}")
+    except Exception as exc:
+        print(f"[donate] support notify error: {exc!r}")
+
+
 async def setup_bot_commands():
     commands = [
         BotCommand(command="contacts", description="Пять персонажей, переписка и гараж"),
@@ -9373,6 +9387,8 @@ async def setup_bot_commands():
         BotCommand(command="information", description="Подробная инфа о механике, бизнесе и плюшках"),
         BotCommand(command="help", description="Список всех команд"),
         BotCommand(command="free", description="Забрать ежедневный бонус напасов"),
+        BotCommand(command="terms", description="Условия оплаты Kumar Donate"),
+        BotCommand(command="paysupport", description="Помощь по оплате Kumar Donate"),
         BotCommand(command="quest", description="Ежедневный квест от Кумара"),
         BotCommand(command="title", description="Твой титул по авторитету"),
         BotCommand(command="clan", description="Бригады: создать, вступить, список"),

@@ -165,6 +165,9 @@ button.os-mod,.os-admin-user-list button{background:var(--s2);color:var(--tx);bo
 .game-grid button small{display:block;color:var(--mu);font-weight:400;font-size:11px;margin-top:3px}
 .game-out{white-space:pre-wrap;overflow-wrap:anywhere;background:#050b12;color:#8ef7b0;padding:14px;border-radius:12px;min-height:90px;font:13px/1.5 ui-monospace,monospace;border:1px solid rgba(142,247,176,.18);margin:12px 0 0}
 .os-term-group{margin-top:10px}.os-term-group>small{display:block;color:var(--mu);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+
+.donate-product{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid var(--bd)}.donate-product:last-child{border-bottom:0}.donate-product .btn{width:auto;min-width:88px;max-width:112px;white-space:nowrap;padding:10px 12px;flex:none}.donate-product .donate-copy{min-width:0;overflow-wrap:anywhere}.donate-product .donate-copy b{display:block;line-height:1.25}.donate-product .donate-copy small{display:block;color:var(--mu);line-height:1.35;margin-top:4px}.donate-product .donate-icon{font-size:27px;text-align:center}.donate-perk{padding:10px 12px;border:1px solid var(--bd);border-radius:12px;background:var(--s2);margin:7px 0;font-size:13px}.donate-top{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--bd)}.donate-top:last-child{border:0}.donate-top .grow{min-width:0;overflow-wrap:anywhere}.donate-top .stars{white-space:nowrap;font-weight:800}.donate-buy-note{font-size:12px;color:var(--mu);line-height:1.4;margin-top:10px}.ava.donor-1{box-shadow:0 0 0 3px #39d98a,0 0 16px #39d98a88}.ava.donor-2{box-shadow:0 0 0 3px #63c8ff,0 0 18px #63c8ff99}.ava.donor-3{box-shadow:0 0 0 3px #b58aff,0 0 22px #b58affaa}.ava.donor-4{box-shadow:0 0 0 3px #ffd45c,0 0 26px #ff9d3d}
+
 </style></head><body>
 <div id="app"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs"><div></div></nav><div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
@@ -209,7 +212,7 @@ async function loadAdminPlayers(append=false){
 
 function setMe(me,draw=true){
   if(S.me&&me.now<S.me.now)return;
-  const o=S.me;S.me=me;document.documentElement.style.setProperty('--lime',me.themes?.[me.profile_theme]?.[1]||'#b8f23c');header(o);
+  const o=S.me;S.me=me;const donorPalette={0:['#b8f23c','#ff7a3d','#ffc83d'],1:['#39d98a','#65f0b0','#8cf5cb'],2:['#63c8ff','#4b9cff','#b5e7ff'],3:['#b58aff','#8d65df','#d8c2ff'],4:['#ffd45c','#ff9d3d','#fff0a8']};const dp=donorPalette[Math.min(4,Number(me.donor_tier)||0)]||donorPalette[0];document.documentElement.style.setProperty('--lime',dp[0]);document.documentElement.style.setProperty('--or',dp[1]);document.documentElement.style.setProperty('--gold',dp[2]);header(o);
   window._goldRain=me.gold_rain||null;
   if(me.police&&S.tab!=='move'&&!S.policeShown){S.policeShown=1;S.tab='move'}
   if(draw)render();
@@ -233,7 +236,7 @@ function viewHome(){
   const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,ev=m.event,p=m.pet;
   const stBadge=m.role==='owner'?'👑 OWNER':m.role==='admin'?'🛡️ ADMIN':m.status==='premium'?'💎 PREMIUM':m.status==='vip'?'👑 VIP':'';
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
-  return `<div class="card hero ${frameCls}"><div class="row"><div class="ava">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h3 style="font-size:19px">${renderPlayerName(m)} ${(m.earned_badges||[]).join(" ")}</h3>${stBadge?`<span class="tag" style="margin-top:4px">${stBadge}</span>`:''}
+  return `<div class="card hero ${frameCls}"><div class="row"><div class="ava ${m.donor_tier?`donor-${Math.min(4,Number(m.donor_tier))}`:''}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h3 style="font-size:19px">${renderPlayerName(m)} ${(m.earned_badges||[]).join(" ")}</h3>${stBadge?`<span class="tag" style="margin-top:4px">${stBadge}</span>`:''}
   <span class="tag">🏆 ${esc(m.title)}</span>${m.clan?`<span class="tag">${esc(m.clan.emoji)} ${esc(m.clan.name)}</span>`:''}</div></div>
   <div><div class="row between mu" style="margin-bottom:6px"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} pts`:'Максимальный титул'}</span><span>${m.title_pct}%</span></div><div class="bar"><div style="width:${m.title_pct}%"></div></div></div>
   <div>${m.badges.map(b=>`<span class="tag">${esc(b)}</span>`).join('')||'<span class="mu">Инвентарь пуст — загляни в магазин</span>'}</div>${(m.garage||[]).map(c=>`<p>🚘 ${esc(c.name)} · ${esc(c.rarity)} · ${c.wait} сек. · +${c.auth} 🔥 · +${c.chance}% шанс · +${c.profit}% выплата ${c.broken?'🔧 сломана':''}</p>`).join('')}</div>
@@ -488,7 +491,12 @@ function viewManagement(){
           <div class="grow"><b>${esc(pl.name)}</b> <span class="mu">${pl.role!=='user'?pl.role:''} ${pl.status!=='none'?pl.status:''}</span>
           <div class="mu"><code>${pl.id}</code> · 🚬 ${fmt(pl.balance)} · 🔥 ${fmt(pl.authority)}</div></div>
         </div>`).join('') || '<p class="mu">Никого не найдено</p>';
+      const da=S.data.donateAdmin||{};
+      const recentDonations=(da.recent||[]).slice(0,12).map(x=>`<div class="item"><div class="grow"><b>${esc(x.name)}</b><div class="mu">${esc(x.product)} · ID ${esc(x.user_id)}</div></div><b>${fmt(x.stars)} ⭐</b></div>`).join('')||'<p class="mu">Платежей пока нет.</p>';
+      const donorRows=(da.donors||[]).slice(0,10).map((x,i)=>`<div class="item"><div class="grow">${i+1}. <b>${esc(x.name)}</b><div class="mu">ID ${esc(x.user_id)} · покупок: ${fmt(x.purchases)}</div></div><b>${fmt(x.total_stars)} ⭐</b></div>`).join('')||'<p class="mu">Донатеров пока нет.</p>';
+      const donateAdminCard=`<div class="card" style="border-color:rgba(245,197,75,.45)"><h3>💎 Kumar Donate — финансы</h3><div class="row between"><div><div class="mu">Подтверждено платежами</div><h2>${fmt(da.total_stars)} ⭐</h2></div><div><div class="mu">Платежей / донатеров</div><b>${fmt(da.payments_count)} / ${fmt(da.donors_count)}</b></div></div><p class="mu">${esc(da.note||'Загрузка данных...')}</p><h4>🧾 Последние платежи</h4>${recentDonations}<h4>🏆 Топ донатеров</h4>${donorRows}</div>`;
       body=`<h2>${m.is_owner?'👑 Панель Owner / Admin':'🛡️ Админ-панель'}</h2>
+        ${donateAdminCard}
         <div class="card"><b>God Mode</b> (x10 фарм, 0 кулдаун, бесплатный склад)
           <button class="btn ${m.god_mode?'':'alt'}" data-admin-role="toggle_god">${m.god_mode?'🟢 ВКЛ — выключить':'⚪ ВЫКЛ — включить'}</button>
         </div>
@@ -852,7 +860,7 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-donate-buy],[data-donate-back]');if(!b)return;const d=b.dataset;
   if(d.donateOpen){await openDonate();return}
   if(d.donateBack){S.shell='gate';render();return}
-  if(d.donateBuy){const r=await api('donate_invoice',{product:d.donateBuy});if(r.ok){toast(r.msg||'Счёт отправлен в чат');}else toast(r.msg||'Не удалось создать счёт','err');return}
+  if(d.donateBuy){b.disabled=true;b.textContent='...';const r=await api('donate_invoice',{product:d.donateBuy});b.disabled=false;b.textContent=d.donateBuy==='support'?'25 ⭐':d.donateBuy==='mecenat'?'100 ⭐':d.donateBuy==='vip'?'250 ⭐':'500 ⭐';if(r.ok){toast(r.msg||'Счёт отправлен в чат');}else toast(r.msg||'Не удалось создать счёт','err');return}
   if(d.osAdminPick){
     const selected=(S.osAdminUsers||[]).find(u=>String(u.id)===String(d.osAdminPick));
     if(selected){S.osAdminTarget=selected;const target=document.getElementById('v4-admin-target');if(target)target.value=selected.id;render();toast(`Выбран: ${selected.name} · ${selected.id}`)}
@@ -1040,7 +1048,7 @@ document.addEventListener('click',async e=>{
   if(d.contactsRefresh){await need('contacts','contacts',true);return}
   if(d.tab){if(d.tab==='warehouse'){S.warehouse=null;await needWarehouse(true)}if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
-  if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
+  if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;hap();return render()}
   if(d.spin)return spin(d.spin);
   if(d.pol){const r=await act('police',{enc:S.me.police,action:d.pol});if(r.ok){S.policeShown=0;S.z=null;render()}return}
@@ -1150,9 +1158,17 @@ function viewGate(){
   </div>`;
 }
 function viewDonate(data){
- const products=[['support','💚','Support','7 дней · титул Support',25],['mecenat','💎','Меценат','Алмазная тема и рамка',100],['vip','👑','VIP Supporter','VIP-тема, значок и эффекты',250],['legend','🚀','Legend','Легендарная тема и эффекты',500]];
- const top=(data?.top||[]).map((u,i)=>`<div class="item"><div class="em">${['🥇','🥈','🥉'][i]||'⭐'}</div><div class="grow"><b>${esc(u.name)}</b><div class="mu">${fmt(u.total_stars)} ⭐</div></div></div>`).join('')||'<p class="mu">Пока нет донатеров. Стань первым!</p>';
- return `<div class="card" style="background:linear-gradient(135deg,#17142b,#17263a);color:#fff;border:1px solid rgba(245,197,75,.3)"><h2>💎 Kumar Donate</h2><p style="color:#c5c8d8">Поддержи развитие Kumar и получи эксклюзивные привилегии.</p></div><div class="card"><h3>⭐ Магазин поддержки</h3>${products.map(p=>`<div class="item"><div class="em">${p[1]}</div><div class="grow"><b>${p[2]}</b><div class="mu">${p[3]}</div></div><button class="btn" data-donate-buy="${p[0]}">${p[4]} ⭐</button></div>`).join('')}</div><div class="card"><h3>🏆 Топ донатеров</h3>${top}</div><p class="mu">Покупки оплачиваются Telegram Stars. После оплаты вернись в чат с ботом, чтобы получить подтверждение.</p><button class="btn alt" data-donate-back="1">← Назад</button>`;
+ const products=[
+  ['support','💚','Support','7 дней · титул Support · зелёная рамка и лёгкое свечение',25],
+  ['mecenat','💎','Меценат','Навсегда · алмазная тема · голубая рамка · бриллиантовый значок',100],
+  ['vip','👑','VIP Supporter','Навсегда · королевская тема · фиолетовая рамка · VIP-эффект',250],
+  ['legend','🚀','Legend','Навсегда · легендарная тема · золотая рамка · максимальное свечение',500]
+ ];
+ const top=(data?.top||[]).map((u,i)=>`<div class="donate-top"><div class="em">${['🥇','🥈','🥉'][i]||'⭐'}</div><div class="grow"><b>${esc(u.name)}</b><div class="mu">${['','💚 Support','💎 Меценат','👑 VIP Supporter','🚀 Legend'][Math.min(4,Number(u.tier)||0)]||'Донатер'}</div></div><span class="stars">${fmt(u.total_stars)} ⭐</span></div>`).join('')||'<p class="mu">Пока нет донатеров. Стань первым!</p>';
+ const my=data?.my||{}, tier=Number(my.tier||0), active= tier>1 || Number(my.support_until||0)>Date.now()/1000;
+ const current= tier>=4?'🚀 Legend':tier===3?'👑 VIP Supporter':tier===2?'💎 Меценат':active?'💚 Support':'Пока нет активного статуса';
+ const until= tier<=1&&Number(my.support_until||0)>Date.now()/1000?` · до ${new Date(Number(my.support_until)*1000).toLocaleDateString('ru-RU')}`:'';
+ return `<div class="card" style="background:linear-gradient(135deg,#17142b,#17263a);color:#fff;border:1px solid rgba(245,197,75,.3)"><h2>💎 Kumar Donate</h2><p style="color:#c5c8d8">Поддержи развитие Kumar и открой эксклюзивный внешний вид профиля.</p><div style="font-size:13px;color:#f6d98b">Твой статус: <b>${current}${until}</b></div></div><div class="card"><h3>⭐ Выбери уровень поддержки</h3>${products.map(p=>`<div class="donate-product"><div class="donate-icon">${p[1]}</div><div class="donate-copy"><b>${p[2]}</b><small>${p[3]}</small></div><button class="btn" data-donate-buy="${p[0]}">${p[4]} ⭐</button></div>`).join('')}<p class="donate-buy-note">Нажми «Купить» — бот пришлёт счёт в личный чат. Оплата проходит через Telegram Stars. Support действует 7 дней, остальные уровни постоянные.</p></div><div class="card"><h3>✨ Привилегии донатеров</h3><div class="donate-perk">💚 <b>Support:</b> титул, зелёная рамка аватара и мягкое свечение на 7 дней.</div><div class="donate-perk">💎 <b>Меценат:</b> алмазная тема, голубая рамка и постоянный значок.</div><div class="donate-perk">👑 <b>VIP Supporter:</b> королевская тема, фиолетовая рамка и усиленный эффект.</div><div class="donate-perk">🚀 <b>Legend:</b> легендарная тема, золотая рамка и максимальное свечение.</div><p class="mu">Уровень и рамка отображаются в твоём профиле; постоянный статус сохраняется после перезапуска.</p></div><div class="card"><h3>🏆 Топ донатеров</h3>${top}</div><button class="btn alt" data-donate-back="1">← Назад</button>`;
 }
 async function openDonate(){S.donate=await api('donate');S.shell='donate';render()}
 function planBadge(plan){
