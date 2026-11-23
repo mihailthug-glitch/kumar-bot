@@ -73,6 +73,9 @@ EDGE_TTS_PITCH = os.environ.get("EDGE_TTS_PITCH", "-5Hz").strip()
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
 
+from kumar_storage import build_storage
+STORAGE = build_storage(os.environ)
+
 
 def _detect_webapp_url() -> str:
     """Публичный https-адрес бота: WEBAPP_URL или автоопределение на Render / Koyeb / Railway."""
@@ -1318,20 +1321,14 @@ def parse_alarm_datetime(raw: str) -> datetime | None:
 # ==================== СИСТЕМА БЭКАПОВ В UPSTASH ====================
 
 async def load_backups_list() -> list[dict]:
-    if UPSTASH_URL and UPSTASH_TOKEN:
+    raw, _src = await STORAGE.load("kumar_backups_v1") if STORAGE.enabled else (None, None)
+    if raw:
         try:
-            async with aiohttp.ClientSession() as session:
-                headers = {"Authorization": f"Bearer {UPSTASH_TOKEN}"}
-                async with session.get(f"{UPSTASH_URL}/get/kumar_backups_v1", headers=headers, timeout=10) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        raw = data.get("result")
-                        if raw:
-                            parsed = json.loads(raw)
-                            if isinstance(parsed, list):
-                                return parsed
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
         except Exception as e:
-            print(f"[Ошибка загрузки бэкапов из Upstash]: {e}")
+            print(f"[Ошибка разбора бэкапов]: {e}")
 
     if os.path.exists(BACKUP_FILE):
         try:
@@ -1352,19 +1349,8 @@ async def save_backups_list(backups: list[dict]):
             f.write(raw_json)
     except Exception:
         pass
-
-    if UPSTASH_URL and UPSTASH_TOKEN:
-        try:
-            async with aiohttp.ClientSession() as session:
-                headers = {"Authorization": f"Bearer {UPSTASH_TOKEN}"}
-                await session.post(
-                    f"{UPSTASH_URL}/set/kumar_backups_v1",
-                    headers=headers,
-                    data=raw_json.encode("utf-8"),
-                    timeout=12,
-                )
-        except Exception as e:
-            print(f"[Ошибка сохранения бэкапов в Upstash]: {e}")
+    if STORAGE.enabled:
+        await STORAGE.save("kumar_backups_v1", raw_json, force=True)
 
 
 async def create_memory_backup(reason: str = "Авто-бэкап при обновлении") -> tuple[bool, str]:
@@ -1568,20 +1554,14 @@ def update_chat_meta(message: types.Message):
 async def load_memory_from_storage():
     global LONG_TERM_MEMORY
     loaded = False
-    if UPSTASH_URL and UPSTASH_TOKEN:
+    raw, src = await STORAGE.load("kumar_memory_v1") if STORAGE.enabled else (None, None)
+    if raw:
         try:
-            async with aiohttp.ClientSession() as session:
-                headers = {"Authorization": f"Bearer {UPSTASH_TOKEN}"}
-                async with session.get(f"{UPSTASH_URL}/get/kumar_memory_v1", headers=headers, timeout=10) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        raw = data.get("result")
-                        if raw:
-                            LONG_TERM_MEMORY = json.loads(raw)
-                            loaded = True
-                            print("Долгосрочная память Кумара загружена из Upstash!")
+            LONG_TERM_MEMORY = json.loads(raw)
+            loaded = True
+            print(f"Долгосрочная память Кумара загружена из {'основной базы' if src == 'primary' else 'зеркала Upstash'}!")
         except Exception as e:
-            print(f"[Ошибка загрузки памяти из Upstash]: {e}")
+            print(f"[Ошибка разбора памяти из хранилища]: {e}")
 
     if not loaded and os.path.exists(MEMORY_FILE):
         try:
@@ -1653,20 +1633,13 @@ async def save_memory_to_storage(force: bool = False, reason: str | None = None)
             except OSError:
                 pass
 
-        if UPSTASH_URL and UPSTASH_TOKEN:
+        if STORAGE.enabled:
             try:
-                async with aiohttp.ClientSession() as session:
-                    headers = {"Authorization": f"Bearer {UPSTASH_TOKEN}"}
-                    async with session.post(
-                        f"{UPSTASH_URL}/set/kumar_memory_v1",
-                        headers=headers,
-                        data=raw_json.encode("utf-8"),
-                        timeout=12,
-                    ) as resp:
-                        resp.raise_for_status()
-                        saved_anywhere = True
+                if await STORAGE.save("kumar_memory_v1", raw_json, force=force):
+                    saved_anywhere = True
             except Exception as exc:
-                print(f"[Ошибка сохранения памяти в Upstash]: {exc}")
+                print(f"[Ошибка сохранения памяти в хранилище]: {exc}")
+
         if saved_anywhere:
             _LAST_SAVED_HASH = digest
             globals()["LAST_SAVE_TS"] = time.time()
