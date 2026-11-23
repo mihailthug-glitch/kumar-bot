@@ -11,6 +11,7 @@ import json
 import os
 import random
 import re
+import signal
 import sys
 import time
 import urllib.parse
@@ -9530,9 +9531,23 @@ async def main():
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     try:
+        # SIGTERM (деплой Render) отменяет главную задачу, finally ниже успевает сохранить
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    except (NotImplementedError, RuntimeError):
+        pass
+    try:
         await dp.start_polling(bot)
     finally:
+        await _graceful_stop()
         await ACCOUNT_AI.shutdown()
+
+
+async def _graceful_stop():
+    """Штатная остановка: сохранить накопленное без дебаунса, даже если бот выключают на деплое."""
+    try:
+        await save_memory_to_storage(force=True, reason="Остановка бота")
+    except Exception as exc:
+        print(f"[stop] сохранение при остановке не удалось: {exc!r}")
 
 
 CHAT_ASSISTANT = kumar_chat.register(dp, sys.modules[__name__])

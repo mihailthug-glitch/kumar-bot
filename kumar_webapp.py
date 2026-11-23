@@ -25,6 +25,13 @@ from kumar_rooms import GAMES as ROOM_GAMES, MAX_PLAYERS as ROOM_MAX_PLAYERS
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 import kumar_moves as KM
 import kumar_slots as SL
+import kumar_city_life as CL
+
+CRASH_WAIT_MAX = 20              # сек: долгий запрос Crash не дольше (Render режет около 25 с)
+import kumar_fire as FR
+import kumar_fair as FA
+import kumar_notify as NTF
+from kumar_tx import debit as _tx_debit, TxError
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
 from types import SimpleNamespace
@@ -350,6 +357,7 @@ class KumarWebApi:
         lb = E.leaderboards(st)
         for row in lb["investors"] + lb["owners"]:
             row["name"] = self._evo_name(row["id"])
+        lb["mayor"] = CL.mayor_row(st, self.B.now_local().timestamp(), self._evo_name)
         return lb
 
     def _evo_weekly(self, E, st):
@@ -2036,13 +2044,13 @@ class KumarWebApi:
         action = str(b.get("action") or "")
         try:
             if action == "wait":
-                # Долгий запрос: держим его до момента взрыва на сервере (не дольше 25 с),
+                # Долгий запрос: держим его до момента взрыва на сервере (не дольше 20 с),
                 # чтобы клиент получил результат в момент взрыва, а не на следующем опросе.
                 rnd = econ.get("crash_round")
                 if rnd and str(b.get("id") or "") == rnd["id"]:
                     due = KM.crash_due(rnd) - now
                     if due > 0:
-                        await asyncio.sleep(min(due + 0.05, 25))
+                        await asyncio.sleep(min(due + 0.05, CRASH_WAIT_MAX))
                     now = self._move_now()
                 res = {"ok": True, "kind": "ok", "crash": KM.crash_view(econ, now)}
             elif action == "start":
@@ -2127,6 +2135,87 @@ class KumarWebApi:
         await self._move_push(econ, uid, titles)
         return {"ok": True, "kind": kind, "msg": msg, "spin": row, "picks": out["picks"],
                 "free_left": out["free_left"], "slots": SL.view(econ), "ach": titles}
+
+    # ---------------- Жизнь Кумаргорода: голосование, мэр дня, слух дня ----------------
+    def _cl_name(self, uid):
+        try:
+            return self.B.resolve_user_display_name(str(uid), with_prefix=True)
+        except Exception:
+            return str(uid)
+
+    def _cl_tick(self, E, st, now):
+        """Закрыть завершённые голосования и выдать слух/мэра дня. Возвращает True, если что-то изменилось."""
+        news = (CL.resolve(st, now) + CL.daily(st, now, self._cl_name) + CL.world_tick(st, now)
+                + FR.tick(st, now, self._cl_push))
+        for text in news:
+            E._news(st, now, text)
+        return bool(news)
+
+    def _cl_push(self, uids, title, text, ref):
+        """Пуши пожара участникам города (через инбокс, с учётом настроек уведомлений)."""
+        for uid in uids:
+            try:
+                NTF.push(self.B, uid, kind="evolution_event", title=title, text=text, ref=ref)
+            except Exception:
+                pass
+
+    async def act_fire(self, tg, b):
+        E, st, now = self._evo()
+        uid = int(tg["id"])
+        self._evo_accrue(E, st, now)
+        econ = self._econ(tg)
+        if str(b.get("action") or "") != "rescue":
+            raise ApiError("Неизвестное действие.")
+
+        def debit_cb(amount):
+            return _tx_debit(econ, amount, reason="Пожар: спасение", now=now)
+        try:
+            r = FR.rescue(st, uid, b.get("amount"), now, debit_cb, str(b.get("req_id") or "")[:64])
+        except (FR.FireError, E.EvolutionError, TxError) as e:
+            raise ApiError(str(e)) from e
+        if r.get("duplicate"):
+            msg = "Это спасение уже учтено."
+        elif r.get("out"):
+            msg = "🔥 Пожар потушен! Значок «Спасатель» получают участники."
+        else:
+            msg = "Спасение засчитано."
+        self._cl_tick(E, st, now)
+        return {"ok": True, "msg": msg, "life": CL.view(st, now, uid, self._cl_name)}
+
+    async def act_fair(self, tg, b):
+        E, st, now = self._evo()
+        uid = int(tg["id"])
+        self._evo_accrue(E, st, now)
+        econ = self._econ(tg)
+        if str(b.get("action") or "") != "buy":
+            raise ApiError("Неизвестное действие.")
+
+        def debit_cb(amount):
+            return _tx_debit(econ, amount, reason="Ярмарка", now=now)
+        try:
+            r = FA.buy(st, uid, str(b.get("item") or ""), now, debit_cb)
+        except (FA.FairError, E.EvolutionError, TxError) as e:
+            raise ApiError(str(e)) from e
+        title = FA._BY_ID[r["item"]]["title"]
+        return {"ok": True, "msg": f"Куплено: {title} за {r['price']} напасов.",
+                "life": CL.view(st, now, uid, self._cl_name)}
+
+    async def get_city_life(self, tg, _):
+        E, st, now = self._evo()
+        if self._cl_tick(E, st, now):
+            await self._save()
+        return {"ok": True, "life": CL.view(st, now, int(tg["id"]), self._cl_name)}
+
+    async def act_city_life(self, tg, b):
+        E, st, now = self._evo()
+        if str(b.get("action") or "") != "vote":
+            raise ApiError("Неизвестное действие.")
+        try:
+            CL.cast_vote(st, int(tg["id"]), str(b.get("option") or ""), now)
+        except CL.LifeError as e:
+            raise ApiError(str(e)) from e
+        self._cl_tick(E, st, now)
+        return {"ok": True, "msg": "Голос учтён.", "life": CL.view(st, now, int(tg["id"]), self._cl_name)}
 
     async def act_pet_feed(self, tg, _):
         ok, msg = self.B._pet_feed(self._econ(tg))

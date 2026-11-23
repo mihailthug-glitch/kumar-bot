@@ -54,14 +54,14 @@
   const sz=SIZE[b.tier]||50,hh=HEIGHT[b.tier]||30,seed=hash(b.id);
   const w=sz,x=b.x-w/2,yBase=b.y+w/2,ruined=b.status==='ruined';
   const h=ruined?Math.round(hh*.45):hh+(b.level>=7?8:0);
-  const top=ruined?'#5a5e66':b.level>=10?'#d4a82f':b.level>=7?'#5f8fa8':b.level>=4?'#8f7450':'#6e5d48';
+  const top=topColor(b);
   ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(x+5,b.y-w/2+5,w,w);
   ctx.fillStyle=ruined?'#3a3d43':shade(top,-.3);
   ctx.fillRect(x,yBase-h,w,h);
   const rows=Math.max(1,Math.floor(h/9)),cols=Math.max(2,Math.floor(w/11));
   for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
    if(ruined&&rnd(seed+r*7+c)<.45)continue;
-   const lit=!ruined&&(b.level>=4||nightAmt>.3)&&rnd(seed+r*3+c)<.8;
+   const lit=!ruined&&(b.level>=3||nightAmt>.3)&&rnd(seed+r*3+c)<.8;
    ctx.fillStyle=lit?'#ffcf7a':ruined?'#22252a':'#2b3a4a';
    ctx.fillRect(x+4+c*(w-8)/cols,yBase-h+4+r*(h-8)/rows,(w-8)/cols-4,(h-8)/rows-4);
   }
@@ -130,6 +130,56 @@
   }
  }
 
+ /* ---- этап 2: стадии, подсветка избранного, одноразовая анимация, погода ---- */
+ const STAGE_TOP={ruined:'#5a5e66',s1:'#6e5d48',s3:'#8f7450',s5:'#5f8fa8',s10:'#d4a82f'};
+ function stageOf(level){const l=+level||0;return l<=0?'ruined':l<3?'s1':l<5?'s3':l<10?'s5':'s10'}
+ function topColor(b){return STAGE_TOP[stageOf(b.level)]}
+ let prevLevels=null,anims={};
+ // анимация только при росте уровня с прошлого показа карты; первый показ — без анимации
+ function noteLevels(d){
+  const cur={};(d.buildings||[]).forEach(b=>cur[b.id]=b.level);
+  if(prevLevels){for(const id in cur){if(prevLevels[id]!==undefined&&cur[id]>prevLevels[id])anims[id]=performance.now()}}
+  prevLevels=cur;
+ }
+ function drawFeatured(b){
+  const f=data.cl&&data.cl.map&&data.cl.map.featured;
+  if(f!==b.id)return;
+  const sz=SIZE[b.tier]||50;
+  ctx.strokeStyle='rgba(255,200,90,.9)';ctx.lineWidth=3;ctx.setLineDash([6,5]);
+  ctx.strokeRect(b.x-sz/2-8,b.y-sz/2-8,sz+16,sz+16);ctx.setLineDash([]);
+ }
+ function drawLevelUp(b,now){
+  const a=anims[b.id];if(a===undefined)return;
+  const t=(now-a)/1100;
+  if(t>=1){delete anims[b.id];return}
+  const sz=SIZE[b.tier]||50;
+  ctx.strokeStyle=`rgba(255,215,90,${(1-t).toFixed(3)})`;ctx.lineWidth=4;
+  ctx.beginPath();ctx.ellipse(b.x,b.y,sz*(.6+t*.8),sz*(.4+t*.5),0,0,7);ctx.stroke();
+ }
+ // погода: косметика в экранных координатах, без постоянного цикла анимации
+ function drawWeather(){
+  const w=data.cl&&data.cl.weather;if(!w)return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(w.kind==='rain'){
+   ctx.fillStyle='rgba(40,70,110,.18)';ctx.fillRect(0,0,cv.width,cv.height);
+   ctx.strokeStyle='rgba(180,210,255,.35)';ctx.lineWidth=1;ctx.beginPath();
+   for(let i=0;i<70;i++){const x=rnd(i+3000)*cv.width,y=rnd(i+3100)*cv.height;ctx.moveTo(x,y);ctx.lineTo(x-5*dpr,y+12*dpr)}
+   ctx.stroke();
+  }else if(nightAmt<.3){ctx.fillStyle='rgba(255,200,80,.06)';ctx.fillRect(0,0,cv.width,cv.height)}
+  ctx.setTransform(dpr*view.s,0,0,dpr*view.s,dpr*view.x,dpr*view.y);
+ }
+
+ // горящее здание: красная рамка и значок огня (статично, без анимации)
+ function drawFire(b){
+  const f=data.cl&&data.cl.fire&&data.cl.fire.active;
+  if(!f||f.bid!==b.id)return;
+  const sz=SIZE[b.tier]||50;
+  ctx.strokeStyle='rgba(255,90,40,.95)';ctx.lineWidth=3;
+  ctx.strokeRect(b.x-sz/2-10,b.y-sz/2-10,sz+20,sz+20);
+  ctx.font=`${Math.round(sz*.4)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('🔥',b.x+sz/2,b.y-sz/2-10);
+ }
+
  function draw(){
   raf=0;if(!ctx||!data)return;
   nightAmt=ambientNight();
@@ -138,14 +188,19 @@
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
   ctx.setTransform(dpr*view.s,0,0,dpr*view.s,dpr*view.x,dpr*view.y);
   ctx.drawImage(bgCache.cv,0,0,W,H);
-  const sel=window.__KUMAR_EVO_SEL;
+  const sel=window.__KUMAR_EVO_SEL,tnow=performance.now();
   data.buildings.slice().sort((a,b)=>a.y-b.y).forEach(b=>{
    drawBuilding(b);
+   drawFeatured(b);
+   drawFire(b);
+   drawLevelUp(b,tnow);
    if(b.id===sel){const sz=SIZE[b.tier]||50,hh=HEIGHT[b.tier]||30;ctx.strokeStyle='#ffc83d';ctx.lineWidth=3;ctx.strokeRect(b.x-sz/2-4,b.y-sz/2-4-hh,sz+8,sz+hh+8)}
   });
   drawNight();
+  drawWeather();
   stepNpcs(npcTargets());
   drawNpcs();
+  if(Object.keys(anims).length)requestDraw();
  }
  function requestDraw(){if(!raf)raf=requestAnimationFrame(draw)}
  function clampView(){
@@ -194,7 +249,7 @@
 
  function mount(d){
   host=document.getElementById('city-map');if(!host)return;
-  data=d;
+  data=d;noteLevels(d);
   if(!cv){
    cv=document.createElement('canvas');cv.style.cssText='width:100%;height:100%;display:block;touch-action:none;cursor:pointer';
    host.appendChild(cv);ctx=cv.getContext('2d');bind();
