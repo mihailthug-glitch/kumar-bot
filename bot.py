@@ -40,6 +40,7 @@ from kumar_sushnyak import (
 from kumar_social import kumreddit_loop
 import kumar_webapp
 import kumar_chat
+import kumar_welcome
 import kumar_account_ai
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
@@ -4604,7 +4605,13 @@ async def menu_callback_handler(callback: types.CallbackQuery):
 async def cmd_start(message: types.Message):
     update_chat_meta(message)
     if message.from_user:
-        get_user_economy(message.from_user.id, message.from_user.first_name)
+        econ = get_user_economy(message.from_user.id, message.from_user.first_name)
+        if message.chat.type == "private" and kumar_welcome.needs_welcome(econ):
+            kumar_welcome.mark_welcomed(econ)
+            await save_memory_to_storage(force=True, reason="Приветствие нового игрока")
+            kb = webapp_open_kb()
+            await message.answer(kumar_welcome.welcome_text(miniapp_on=kb is not None), reply_markup=kb)
+            return
     await message.answer(
         "Здарова, пацанчики! Кумар Напасович на связи. "
         "Жми /menu чтобы открыть общее меню (Дом, Бизнесы, Инвентарь, Чёрный рынок, Территории, Питомец, Казино, Статистика), "

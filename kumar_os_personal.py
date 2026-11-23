@@ -5,6 +5,7 @@ so start, stop, connect and delete behave exactly like the old /menu panel.
 """
 import re
 from kumar_os_local_account import linked, configured
+import kumar_personal_qr as QR
 
 MAX_COMMANDS = 20
 MAX_INSTRUCTION = 1200
@@ -43,6 +44,7 @@ def status(B, uid):
     return {
         "connected": linked(rec),
         "configured": configured(uid),
+        "can_qr": QR.has_credentials(),
         "running": uid in mgr.clients and bool(rec.get("enabled")),
         "phone": phone,
         "commands": commands,
@@ -69,6 +71,53 @@ async def connect(B, uid):
         mgr._records().pop(str(uid), None)
         await B.save_memory_to_storage(reason="os_connect_failed")
     return ok, detail
+
+async def _bot_send(B, uid, text):
+    bot = getattr(B, "bot", None)
+    if bot is None:
+        raise QR.QrError("Бот сейчас недоступен, попробуй позже.")
+    await bot.send_message(chat_id=int(uid), text=text)
+
+
+async def _complete(B, uid):
+    """Вход подтверждён: сохранить зашифрованную сессию и запустить личный режим."""
+    mgr = _mgr(B)
+    await QR.finish(uid, records=mgr._records(), seal=mgr._seal)
+    ok, msg = await mgr._start_account(uid)
+    await B.save_memory_to_storage(force=True, reason="Подключение личного аккаунта (QR)")
+    return {"state": "done" if ok else "error", "msg": msg}
+
+
+async def qr_start(B, uid):
+    mgr = _mgr(B)
+    if linked(_record(mgr, uid)):
+        raise ValueError("Аккаунт уже подключён.")
+    res = await QR.start(uid)
+    await _bot_send(B, uid,
+        "🔐 Подтверждение входа для Личного Кумара.\n"
+        "Открой эту ссылку на телефоне, где открыт твой Telegram, и подтверди вход.\n"
+        f"{res['url']}\n\n"
+        "Ссылка одноразовая и живёт около пяти минут. Никому её не отправляй. "
+        "Если это был не ты, ничего не подтверждай.")
+    return {"state": "waiting", "msg": "Ссылка для входа отправлена тебе в личку с ботом."}
+
+
+async def qr_poll(B, uid):
+    res = await QR.poll(uid)
+    if res["state"] == "confirmed":
+        return await _complete(B, uid)
+    return res
+
+
+async def qr_password(B, uid, password):
+    await QR.password(uid, password)
+    return await _complete(B, uid)
+
+
+async def qr_cancel(B, uid):
+    await QR.cancel(uid)
+    return {"state": "none", "msg": "Подключение отменено."}
+
 
 async def reconnect(B, uid):
     if not B.kumar_os_module_enabled(uid, "account_manager"):

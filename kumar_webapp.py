@@ -551,9 +551,11 @@ class KumarWebApi:
         return {'msg': msg, 'npc': Contacts(self.B).view(uid)}
 
     async def get_me(self, tg, _):
-        self.B.accrue_kebab_shops()
+        # Открытие приложения не должно каждый раз запускать полное сохранение базы:
+        # сохраняем только если начисления реально что-то поменяли.
+        if self.B.accrue_kebab_shops():
+            await self._save()
         me = self.snapshot(tg)
-        await self._save()
         return {"me": me}
 
     async def get_os(self, tg, _):
@@ -800,13 +802,28 @@ class KumarWebApi:
                 return {"msg":"Приложение запущено."}
             if action in ("v4_personal_status", "v4_personal_start", "v4_personal_stop", "v4_personal_connect",
                           "v4_personal_reconnect", "v4_personal_delete", "v4_personal_cmd_create",
-                          "v4_personal_cmd_delete", "v4_personal_cmd_toggle"):
+                          "v4_personal_cmd_delete", "v4_personal_cmd_toggle", "v4_personal_qr_start",
+                          "v4_personal_qr_poll", "v4_personal_qr_password", "v4_personal_qr_cancel"):
                 from kumar_os_personal import (status as pk_status, start as pk_start, stop as pk_stop, connect as pk_connect,
                                                reconnect as pk_reconnect, delete as pk_delete, create_command, delete_command, toggle_command)
                 if "personal_kumar" not in econ.get("os_installed_apps", []): raise ApiError("Личный Kumar не установлен.")
                 if action == "v4_personal_status":
                     return {"personal": pk_status(self.B, uid)}
                 require_operational(econ, battery=0)
+                if action.startswith("v4_personal_qr_"):
+                    from kumar_os_personal import qr_start, qr_poll, qr_password, qr_cancel
+                    try:
+                        if action == "v4_personal_qr_start":
+                            qr = await qr_start(self.B, uid)
+                        elif action == "v4_personal_qr_poll":
+                            qr = await qr_poll(self.B, uid)
+                        elif action == "v4_personal_qr_password":
+                            qr = await qr_password(self.B, uid, str(body.get("password") or ""))
+                        else:
+                            qr = await qr_cancel(self.B, uid)
+                    except (ValueError, RuntimeError, ImportError) as e:
+                        raise ApiError(str(e)) from e
+                    return {"msg": qr.get("msg") or "", "qr": qr, "personal": pk_status(self.B, uid)}
                 if action == "v4_personal_cmd_create":
                     msg = await create_command(self.B, uid, body.get("name"), body.get("instruction"))
                 elif action == "v4_personal_cmd_delete":

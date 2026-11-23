@@ -285,12 +285,15 @@ const hap=(t)=>{try{t==='err'?tg.HapticFeedback.notificationOccurred('error'):t=
 async function api(path,body){
   const o={method:body===undefined?'GET':'POST',headers:{'Authorization':'tma '+(tg?tg.initData:''),'Content-Type':'application/json'}};
   if(body!==undefined)o.body=JSON.stringify(body);
+  // Таймаут, чтобы зависший запрос не держал экран вечно. Долгий wait в Crash ждёт до 20 с на сервере.
+  const ac=new AbortController();const timer=setTimeout(()=>ac.abort(),25000);o.signal=ac.signal;
   try{
     const r=await fetch('/api/'+path,o);const j=await r.json();
     // Любой ответ сервера с снимком игрока обновляет напасы (в т.ч. долгий wait в Crash и автовывод)
     if(j&&j.me&&typeof j.me==='object'&&j.me.balance!==undefined)setMe(j.me,false);
     return j;
-  }catch(e){return{ok:false,msg:'Нет связи с сервером'}}
+  }catch(e){return{ok:false,msg:e&&e.name==='AbortError'?'Сервер долго не отвечает. Попробуй ещё раз.':'Нет связи с сервером'}}
+  finally{clearTimeout(timer)}
 }
 function toast(msg,kind){const t=$('#toast');t.textContent=msg;t.className='show '+(kind||'');clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',2800)}
 async function act(path,body){
@@ -1158,6 +1161,17 @@ document.addEventListener('click',async e=>{
     S.gameOut=r.ok?(r.terminal?.output||'Готово'):('⚠ '+(r.msg||'Не получилось'));
     if(d.go)S.osView=d.go;
     if(r.ok)await loadOs(true);
+    render();return;
+  }
+  if(d.pk&&d.pk.startsWith('qr_')){
+    const map={qr_start:'v4_personal_qr_start',qr_poll:'v4_personal_qr_poll',qr_password:'v4_personal_qr_password',qr_cancel:'v4_personal_qr_cancel'};
+    const payload={action:map[d.pk]};
+    if(d.pk==='qr_password')payload.password=document.getElementById('pk-2fa')?.value||'';
+    const r=await act('os',payload);
+    if(r&&r.personal)S.personal=r.personal;
+    const st=r&&r.qr?r.qr.state:null;
+    if(st==='waiting'||st==='need_password')S.pkQr={state:st};
+    else if(st==='none'||st==='done'||st==='error'||st==='expired'||st==='saved')S.pkQr=null;
     render();return;
   }
   if(d.pk){
@@ -2469,8 +2483,14 @@ async function handleDeepRoom(){
 (async function(){
   $('#view').innerHTML='<div class="skel"></div><div class="skel"></div>';
   if(!tg||!tg.initData){$('#view').innerHTML='<div class="card"><h2>Открой из Telegram</h2><p class="mu">Мини-апп бота. Кнопка «Открыть» или /app.</p></div>';return}
-  const r=await api('me');
-  if(!r.ok){$('#view').innerHTML=`<div class="card"><h2>Не получилось войти</h2><p class="mu">${esc(r.msg||'Ошибка')}</p></div>`;return}
+  // Первый запрос после простоя сервера может идти долго: несколько попыток с понятным текстом
+  let r=null;
+  for(let i=0;i<4;i++){
+    r=await api('me');
+    if(r&&r.ok)break;
+    if(i<3)$('#view').innerHTML=`<div class="card"><h2>Сервер просыпается…</h2><p class="mu">Первый запуск бывает долгим. Пробую ещё раз (${i+2}/4).</p></div>`;
+  }
+  if(!r||!r.ok){$('#view').innerHTML=`<div class="card"><h2>Не получилось войти</h2><p class="mu">${esc((r&&r.msg)||'Ошибка')}</p><button class="btn" onclick="location.reload()">Повторить</button></div>`;return}
   S.skew=r.me.now-Date.now()/1000;S.me=r.me;S.shell='gate';await handleDeepRoom();header();render();
 })();
 
@@ -2683,13 +2703,22 @@ function osV4Crypto(o){
   <div class="os-row"><input id="crypto-units" type="number" min="0" step="0.000001" placeholder="Сколько единиц" style="flex:1;min-width:0"><button class="os-btn alt" data-crypto="sell">Продать</button></div>
   <button class="os-btn alt" data-crypto="sell_all">Продать всё</button></div>`:''}`;
 }
+function pkConnectBlock(p){
+  const q=S.pkQr||{};
+  const box=c=>`<div style="border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0;background:var(--s2)"><h3 style="margin:0 0 8px">🔐 Подключение аккаунта</h3>${c}</div>`;
+  if(q.state==='waiting')return box(`<p class="os-muted">Ссылку для входа я отправил тебе в личку с ботом. Открой её на телефоне, где открыт твой Telegram, и подтверди вход. Ссылка одноразовая, живёт пару минут.</p><button class="os-btn" data-pk="qr_poll">✅ Я подтвердил, проверить</button><button class="os-btn alt" data-pk="qr_cancel">Отмена</button>`);
+  if(q.state==='need_password')return box(`<p class="os-muted">На аккаунте включена двухфакторная защита. Введи пароль здесь: он уходит на сервер и не попадает в чат.</p><input id="pk-2fa" type="password" autocomplete="off" placeholder="Пароль 2FA" style="margin-bottom:8px"><button class="os-btn" data-pk="qr_password">Отправить пароль</button><button class="os-btn alt" data-pk="qr_cancel">Отмена</button>`);
+  const local=p.configured?'<button class="os-btn alt" data-pk="connect">🔗 Подключить на этом сервере</button>':'';
+  const main=p.can_qr?'<button class="os-btn" data-pk="qr_start">🔐 Подключить аккаунт</button>':'<p class="os-muted">Подключение пока не настроено администратором.</p>';
+  return box(`<p class="os-muted">Личный Kumar работает с твоим Telegram-аккаунтом. Вход подтверждается в твоём Telegram: SMS-код в бот не отправляешь.</p>${main}${local}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button>`);
+}
 function osV4Personal(o){
   const p=S.personal;
   if(!p)return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><p class="os-muted">Не удалось загрузить состояние. Обнови экран.</p><button class="os-btn" data-pk="status">Обновить</button></div>`;
   const badge=p.connected?(p.running?'<span class="os-badge on">РАБОТАЕТ</span>':'<span class="os-badge dev">ОСТАНОВЛЕН</span>'):'<span class="os-badge off">НЕ ПОДКЛЮЧЁН</span>';
   const conn=p.connected
     ?`<div class="os-row"><span class="k">Аккаунт</span><b>${esc(p.phone)}</b></div><button class="os-btn" data-pk="${p.running?'stop':'start'}">${p.running?'⏹ Остановить':'▶️ Запустить'}</button><button class="os-btn alt" data-pk="reconnect">🔄 Переподключить</button><button class="os-btn danger" data-pk="delete">🗑 Удалить подключение</button>`
-    :`<div style="border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0;background:var(--s2)"><h3 style="margin:0 0 8px">🔐 Подключение аккаунта</h3><p class="os-muted">Аккаунт ещё не авторизован. Личный Kumar использует защищённую Telegram-сессию. Не отправляй коды входа и пароль в чат.</p>${p.configured?'<button class="os-btn" data-pk="connect">🔗 Подключить аккаунт</button>':'<p class="os-muted">На этом сервере не настроена локальная авторизация для твоего профиля. Открой /menu → ИИ автоответчик в личном чате с ботом и проверь доступные способы подключения.</p>'}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button></div>`;
+    :pkConnectBlock(p);
   const cmds=p.commands.length?p.commands.map(c=>`<div class="os-mod"><div class="grow"><b>.${esc(c.name)}</b><small>${esc(c.instruction)}</small></div><button class="btn alt sm" style="width:auto" data-pk="cmd_toggle" data-name="${esc(c.name)}" data-enabled="${c.enabled?'0':'1'}">${c.enabled?'Выкл':'Вкл'}</button><button class="btn alt sm" style="width:auto" data-pk="cmd_delete" data-name="${esc(c.name)}">×</button></div>`).join(''):'<p class="os-muted">Своих команд пока нет.</p>';
   return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><div class="os-row"><span class="k">Статус</span>${badge}</div><p class="os-muted">Автоответов нет. Аккаунт реагирует только на команды с точкой.</p>${conn}</div>
   <div class="os-card"><h3>Мои команды с точкой</h3><p class="os-muted">Команда пишется в Telegram с точкой в начале. Ты задаёшь, что она делает, и Кумар выполняет эту инструкцию. Лимит — ${p.limit} команд.</p>${cmds}
