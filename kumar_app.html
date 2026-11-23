@@ -213,7 +213,8 @@ body.reduce-motion .premium-frame{animation:none!important}
 .mn-cell:not(:disabled):active{transform:translateY(2px) scale(.96)}
 .mn-cell:disabled{cursor:default}
 .mn-cell.idle{opacity:.55}
-.mn-cell svg{width:72%;height:72%;animation:mnPop .35s cubic-bezier(.2,1.4,.4,1) both}
+.mn-cell svg{width:72%;height:72%}
+.mn-cell.fresh svg{animation:mnPop .35s cubic-bezier(.2,1.4,.4,1) both}
 .mn-cell.bomb{background:radial-gradient(circle,#5b0d17 0%,#2a0508 80%);border-color:rgba(239,68,68,.45)}
 .mn-cell.bomb.hit{animation:mnFlash .6s ease-out}
 @keyframes mnPop{from{transform:scale(.3) rotate(-12deg);opacity:0}}
@@ -277,7 +278,12 @@ const hap=(t)=>{try{t==='err'?tg.HapticFeedback.notificationOccurred('error'):t=
 async function api(path,body){
   const o={method:body===undefined?'GET':'POST',headers:{'Authorization':'tma '+(tg?tg.initData:''),'Content-Type':'application/json'}};
   if(body!==undefined)o.body=JSON.stringify(body);
-  try{const r=await fetch('/api/'+path,o);return await r.json()}catch(e){return{ok:false,msg:'Нет связи с сервером'}}
+  try{
+    const r=await fetch('/api/'+path,o);const j=await r.json();
+    // Любой ответ сервера с снимком игрока обновляет напасы (в т.ч. долгий wait в Crash и автовывод)
+    if(j&&j.me&&typeof j.me==='object'&&j.me.balance!==undefined)setMe(j.me,false);
+    return j;
+  }catch(e){return{ok:false,msg:'Нет связи с сервером'}}
 }
 function toast(msg,kind){const t=$('#toast');t.textContent=msg;t.className='show '+(kind||'');clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',2800)}
 async function act(path,body){
@@ -1720,7 +1726,7 @@ async function minesAct(action){
   if(action==='start'){body.bet=+(document.getElementById('mines-bet')?.value)||S.gmBet||50;body.count=S.gmCount||3}
   else if(S.mn&&S.mn.id)body.id=S.mn.id;
   else return;
-  S.mnHit=null;
+  S.mnHit=null;S.mnNew=null;
   const r=await act('mines',body);
   if(r.mines)S.mn=r.mines;
   if(r.ok&&r.kind==='win')fx();
@@ -1729,6 +1735,7 @@ async function minesAct(action){
 }
 async function minesOpen(cell){
   if(!S.mn||!S.mn.active||S.busy)return;
+  S.mnNew=cell;
   const r=await act('mines',{action:'open',id:S.mn.id,cell});
   if(r.mines)S.mn=r.mines;
   if(r.ok&&!(r.mines&&r.mines.active))S.mnHit=(r.kind==='err')?cell:null;
@@ -1804,7 +1811,7 @@ function viewMinesPage(back){
   const mines=new Set(!active&&m.last?(m.last.mines||[]):[]);
   const hit=S.mnHit;
   const cells=Array.from({length:25},(_,i)=>{
-    if(opened.has(i))return `<button class="mn-cell" disabled style="background:linear-gradient(160deg,#0e3b35,#0a1f1c);border-color:rgba(34,211,238,.35);box-shadow:0 0 16px rgba(34,211,238,.25)">${MN_GEM}</button>`;
+    if(opened.has(i))return `<button class="mn-cell ${i===S.mnNew?'fresh':''}" disabled style="background:linear-gradient(160deg,#0e3b35,#0a1f1c);border-color:rgba(34,211,238,.35);box-shadow:0 0 16px rgba(34,211,238,.25)">${MN_GEM}</button>`;
     if(mines.has(i)||(i===hit))return `<button class="mn-cell bomb ${i===hit?'hit':''}" disabled>${MN_BOMB}</button>`;
     return `<button class="mn-cell ${active?'':'idle'}" ${active?`data-mines-cell="${i}"`:'disabled'}></button>`;
   }).join('');
