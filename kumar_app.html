@@ -2723,9 +2723,9 @@ function pkConnectBlock(p){
   if(q.state==='need_password')return box(`<p class="os-muted">На аккаунте включена облачная защита паролем. Введи пароль здесь: он уходит на сервер и не попадает в чат.</p><input id="pk-2fa" type="password" autocomplete="off" placeholder="Пароль 2FA" style="margin-bottom:8px"><button class="os-btn" data-pk="phone_password">Отправить пароль</button><button class="os-btn alt" data-pk="phone_cancel">Отмена</button>`);
   const local=p.configured?'<button class="os-btn alt" data-pk="connect">🔗 Подключить на этом сервере</button>':'';
   const main=p.can_qr
-    ?`<input id="pk-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" style="margin-bottom:8px"><button class="os-btn" data-pk="phone_start">📱 Получить код</button>`
+    ?`<input id="pk-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+48 123 456 789" style="margin-bottom:8px"><button class="os-btn" data-pk="phone_start">📱 Получить код</button>`
     :'<p class="os-muted">Подключение пока не настроено администратором.</p>';
-  return box(`<p class="os-muted">Введи номер телефона, на котором открыт твой Telegram. Код придёт в сам Telegram.</p>${main}${local}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button>`);
+  return box(`<p class="os-muted">Введи номер телефона с кодом страны, на котором открыт твой Telegram.</p>${main}${local}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button>`);
 }
 function osV4Personal(o){
   const p=S.personal;

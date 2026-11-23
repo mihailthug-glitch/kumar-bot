@@ -12,8 +12,11 @@
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
+
+log = logging.getLogger("kumar.personal_sms")
 
 import kumar_personal_qr as QR
 
@@ -56,13 +59,25 @@ async def start(uid: int, phone: str, *, factory=None, now: float | None = None,
     except err["flood"] as e:
         await client.disconnect()
         raise QR.QrError(f"Слишком много попыток. Подожди {getattr(e, 'seconds', 60)} сек.")
-    except Exception:
+    except Exception as e:
+        log.exception("send_code_request failed: %s", type(e).__name__)
         await client.disconnect()
-        raise QR.QrError("Не получилось отправить код. Попробуй позже.")
+        raise QR.QrError(f"Telegram не отправил код ({type(e).__name__}). Попробуй позже.")
     QR._PENDING[uid] = {"client": client, "api_id": api_id, "api_hash": api_hash,
                         "t": now, "refreshed": now, "phone": phone,
                         "phone_code_hash": sent.phone_code_hash, "password": False}
-    return {"state": "code", "msg": "Код отправлен. Он придёт в твой Telegram."}
+    return {"state": "code", "msg": "Код отправлен: " + _delivery(sent)}
+
+
+def _delivery(sent) -> str:
+    kind = type(getattr(sent, "type", None)).__name__
+    if "Sms" in kind:
+        return "SMS на номер."
+    if "App" in kind:
+        return "в приложение Telegram на твоём действующем устройстве (сообщение от «Telegram» в чатах)."
+    if "Call" in kind:
+        return "голосовым звонком."
+    return "в Telegram или по SMS, проверь сообщения от «Telegram»."
 
 
 async def code(uid: int, code_value: str, *, now: float | None = None, errors=None) -> dict:
