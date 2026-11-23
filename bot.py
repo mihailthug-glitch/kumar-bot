@@ -1561,6 +1561,7 @@ async def load_memory_from_storage():
             loaded = True
             print(f"Долгосрочная память Кумара загружена из {'основной базы' if src == 'primary' else 'зеркала Upstash'}!")
         except Exception as e:
+            STORAGE.read_ok = False  # повреждённые данные: не стартуем поверх них
             print(f"[Ошибка разбора памяти из хранилища]: {e}")
 
     if not loaded and os.path.exists(MEMORY_FILE):
@@ -9492,6 +9493,10 @@ async def main():
     global BOT_INFO
     await discover_working_models()
     await load_memory_from_storage()
+    if STORAGE.enabled and not STORAGE.read_ok:
+        # Основная база не ответила при старте. Не запускаемся с пустой памятью:
+        # первое сохранение перезаписало бы настоящие данные. Render перезапустит сервис.
+        raise SystemExit("Хранилище недоступно при старте (Neon/Upstash). Запуск остановлен, чтобы не затереть данные.")
     await ACCOUNT_AI.restore_active()
     await save_memory_to_storage(reason="Начисления при запуске")
     await create_memory_backup(reason="Авто-бэкап при запуске после обновы")

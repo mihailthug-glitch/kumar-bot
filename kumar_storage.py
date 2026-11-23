@@ -99,23 +99,42 @@ class Storage:
         self.mirror_interval = mirror_interval
         self.clock = clock
         self._last_mirror = None  # время последней успешной записи в зеркало
+        self.read_ok = False      # результат последнего load(), см. docstring
 
     @property
     def enabled(self) -> bool:
         return self.primary is not None or self.mirror is not None
 
     async def load(self, key: str) -> tuple[str | None, str | None]:
-        """Вернуть (значение, источник) или (None, None)."""
-        for name, backend in (("primary", self.primary), ("mirror", self.mirror)):
-            if backend is None:
-                continue
+        """Вернуть (значение, источник) или (None, None).
+
+        После вызова self.read_ok говорит, можно ли доверять результату:
+        True — основная база ответила (с данными или пустая, и зеркало не нужно/пусто);
+        False — база недоступна, и мы не знаем, есть ли там данные. В этом случае
+        запускать бота с пустой памятью нельзя: первое сохранение затрёт настоящие данные.
+        """
+        self.read_ok = False
+        if self.primary is not None:
             try:
-                value = await backend.get(key)
+                value = await self.primary.get(key)
             except Exception as e:
-                log.warning("storage load %s from %s failed: %s", key, name, type(e).__name__)
-                continue
+                log.error("storage load %s from primary failed: %s", key, type(e).__name__)
+                return None, None
             if value:
-                return value, name
+                self.read_ok = True
+                return value, "primary"
+        # Основная база пуста или её нет: проверяем зеркало (миграция с Upstash).
+        if self.mirror is not None:
+            try:
+                value = await self.mirror.get(key)
+            except Exception as e:
+                log.error("storage load %s from mirror failed: %s", key, type(e).__name__)
+                return None, None
+            if value:
+                self.read_ok = True
+                return value, "mirror"
+        # Обе базы ответили и пусты (или их нет): это новый запуск.
+        self.read_ok = True
         return None, None
 
     async def save(self, key: str, raw: str, force: bool = False) -> bool:

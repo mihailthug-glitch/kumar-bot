@@ -49,15 +49,35 @@ class StorageTests(unittest.TestCase):
         st = Storage(primary=p, mirror=m)
         self.assertEqual(run(st.load("k")), ("M", "mirror"))
 
-    def test_load_falls_back_when_primary_errors(self):
+    def test_primary_error_refuses_to_start_empty(self):
+        # основная база не ответила: зеркало не используем, помечаем чтение недоверенным
         p, m = Fake(fail_get=True), Fake()
         m.data["k"] = "M"
         st = Storage(primary=p, mirror=m)
-        self.assertEqual(run(st.load("k")), ("M", "mirror"))
+        self.assertEqual(run(st.load("k")), (None, None))
+        self.assertFalse(st.read_ok)
+
+    def test_mirror_error_on_empty_primary_is_untrusted(self):
+        # Neon пуст, Upstash не ответил: не знаем, есть ли данные для миграции
+        st = Storage(primary=Fake(), mirror=Fake(fail_get=True))
+        self.assertEqual(run(st.load("k")), (None, None))
+        self.assertFalse(st.read_ok)
+
+    def test_fresh_install_is_trusted(self):
+        st = Storage(primary=Fake(), mirror=Fake())
+        run(st.load("k"))
+        self.assertTrue(st.read_ok)
+
+    def test_primary_data_is_trusted(self):
+        p = Fake(); p.data["k"] = "P"
+        st = Storage(primary=p, mirror=Fake(fail_get=True))
+        self.assertEqual(run(st.load("k")), ("P", "primary"))
+        self.assertTrue(st.read_ok)
 
     def test_load_nothing(self):
         st = Storage(primary=Fake(), mirror=Fake())
         self.assertEqual(run(st.load("k")), (None, None))
+        self.assertTrue(st.read_ok)
 
     def test_mirror_is_throttled(self):
         clock = Clock()
