@@ -6,6 +6,7 @@ so start, stop, connect and delete behave exactly like the old /menu panel.
 import re
 from kumar_os_local_account import linked, configured
 import kumar_personal_qr as QR
+import kumar_personal_sms as SMS
 
 MAX_COMMANDS = 20
 MAX_INSTRUCTION = 1200
@@ -82,7 +83,10 @@ async def _bot_send(B, uid, text):
 async def _complete(B, uid):
     """Вход подтверждён: сохранить зашифрованную сессию и запустить личный режим."""
     mgr = _mgr(B)
+    phone = SMS.phone_of(uid)
     await QR.finish(uid, records=mgr._records(), seal=mgr._seal)
+    if phone:
+        mgr._records()[str(uid)]["phone_enc"] = mgr._seal(phone)
     ok, msg = await mgr._start_account(uid)
     await B.save_memory_to_storage(force=True, reason="Подключение личного аккаунта (QR)")
     return {"state": "done" if ok else "error", "msg": msg}
@@ -112,6 +116,31 @@ async def qr_poll(B, uid):
 async def qr_password(B, uid, password):
     await QR.password(uid, password)
     return await _complete(B, uid)
+
+
+async def phone_start(B, uid, phone):
+    mgr = _mgr(B)
+    if linked(_record(mgr, uid)):
+        raise ValueError("Аккаунт уже подключён.")
+    res = await SMS.start(uid, phone)
+    return {"state": res["state"], "msg": res["msg"]}
+
+
+async def phone_code(B, uid, code):
+    res = await SMS.code(uid, code)
+    if res["state"] == "confirmed":
+        return await _complete(B, uid)
+    return res
+
+
+async def phone_password(B, uid, password):
+    await SMS.password(uid, password)
+    return await _complete(B, uid)
+
+
+async def phone_cancel(B, uid):
+    await QR.cancel(uid)
+    return {"state": "none", "msg": "Подключение отменено."}
 
 
 async def qr_cancel(B, uid):

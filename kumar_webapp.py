@@ -803,13 +803,30 @@ class KumarWebApi:
             if action in ("v4_personal_status", "v4_personal_start", "v4_personal_stop", "v4_personal_connect",
                           "v4_personal_reconnect", "v4_personal_delete", "v4_personal_cmd_create",
                           "v4_personal_cmd_delete", "v4_personal_cmd_toggle", "v4_personal_qr_start",
-                          "v4_personal_qr_poll", "v4_personal_qr_password", "v4_personal_qr_cancel"):
+                          "v4_personal_qr_poll", "v4_personal_qr_password", "v4_personal_qr_cancel",
+                          "v4_personal_phone_start", "v4_personal_phone_code",
+                          "v4_personal_phone_password", "v4_personal_phone_cancel"):
                 from kumar_os_personal import (status as pk_status, start as pk_start, stop as pk_stop, connect as pk_connect,
                                                reconnect as pk_reconnect, delete as pk_delete, create_command, delete_command, toggle_command)
                 if "personal_kumar" not in econ.get("os_installed_apps", []): raise ApiError("Личный Kumar не установлен.")
                 if action == "v4_personal_status":
                     return {"personal": pk_status(self.B, uid)}
                 require_operational(econ, battery=0)
+                if action.startswith("v4_personal_phone_"):
+                    from kumar_os_personal import phone_start, phone_code, phone_password, phone_cancel
+                    from kumar_personal_qr import QrError
+                    try:
+                        if action == "v4_personal_phone_start":
+                            ph = await phone_start(self.B, uid, str(body.get("phone") or ""))
+                        elif action == "v4_personal_phone_code":
+                            ph = await phone_code(self.B, uid, str(body.get("code") or ""))
+                        elif action == "v4_personal_phone_password":
+                            ph = await phone_password(self.B, uid, str(body.get("password") or ""))
+                        else:
+                            ph = await phone_cancel(self.B, uid)
+                    except (ValueError, RuntimeError, ImportError, QrError) as e:
+                        raise ApiError(str(e)) from e
+                    return {"msg": ph.get("msg") or "", "qr": ph, "personal": pk_status(self.B, uid)}
                 if action.startswith("v4_personal_qr_"):
                     from kumar_os_personal import qr_start, qr_poll, qr_password, qr_cancel
                     try:

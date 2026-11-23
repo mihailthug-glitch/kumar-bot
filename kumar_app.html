@@ -1163,6 +1163,19 @@ document.addEventListener('click',async e=>{
     if(r.ok)await loadOs(true);
     render();return;
   }
+  if(d.pk&&d.pk.startsWith('phone_')){
+    const map={phone_start:'v4_personal_phone_start',phone_code:'v4_personal_phone_code',phone_password:'v4_personal_phone_password',phone_cancel:'v4_personal_phone_cancel'};
+    const payload={action:map[d.pk]};
+    if(d.pk==='phone_start')payload.phone=document.getElementById('pk-phone')?.value||'';
+    if(d.pk==='phone_code')payload.code=document.getElementById('pk-code')?.value||'';
+    if(d.pk==='phone_password')payload.password=document.getElementById('pk-2fa')?.value||'';
+    const r=await act('os',payload);
+    if(r&&r.personal)S.personal=r.personal;
+    const st=r&&r.qr?r.qr.state:null;
+    if(st==='code'||st==='need_password')S.pkQr={state:st};
+    else S.pkQr=null;
+    render();return;
+  }
   if(d.pk&&d.pk.startsWith('qr_')){
     const map={qr_start:'v4_personal_qr_start',qr_poll:'v4_personal_qr_poll',qr_password:'v4_personal_qr_password',qr_cancel:'v4_personal_qr_cancel'};
     const payload={action:map[d.pk]};
@@ -2706,11 +2719,13 @@ function osV4Crypto(o){
 function pkConnectBlock(p){
   const q=S.pkQr||{};
   const box=c=>`<div style="border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0;background:var(--s2)"><h3 style="margin:0 0 8px">🔐 Подключение аккаунта</h3>${c}</div>`;
-  if(q.state==='waiting')return box(`<p class="os-muted">Ссылку для входа я отправил тебе в личку с ботом. Открой её на телефоне, где открыт твой Telegram, и подтверди вход. Ссылка одноразовая, живёт пару минут.</p><button class="os-btn" data-pk="qr_poll">✅ Я подтвердил, проверить</button><button class="os-btn alt" data-pk="qr_cancel">Отмена</button>`);
-  if(q.state==='need_password')return box(`<p class="os-muted">На аккаунте включена двухфакторная защита. Введи пароль здесь: он уходит на сервер и не попадает в чат.</p><input id="pk-2fa" type="password" autocomplete="off" placeholder="Пароль 2FA" style="margin-bottom:8px"><button class="os-btn" data-pk="qr_password">Отправить пароль</button><button class="os-btn alt" data-pk="qr_cancel">Отмена</button>`);
+  if(q.state==='code')return box(`<p class="os-muted">Код отправлен в твой Telegram. Введи его здесь, в бот ничего отправлять не нужно.</p><input id="pk-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код из Telegram" style="margin-bottom:8px"><button class="os-btn" data-pk="phone_code">Войти</button><button class="os-btn alt" data-pk="phone_cancel">Отмена</button>`);
+  if(q.state==='need_password')return box(`<p class="os-muted">На аккаунте включена облачная защита паролем. Введи пароль здесь: он уходит на сервер и не попадает в чат.</p><input id="pk-2fa" type="password" autocomplete="off" placeholder="Пароль 2FA" style="margin-bottom:8px"><button class="os-btn" data-pk="phone_password">Отправить пароль</button><button class="os-btn alt" data-pk="phone_cancel">Отмена</button>`);
   const local=p.configured?'<button class="os-btn alt" data-pk="connect">🔗 Подключить на этом сервере</button>':'';
-  const main=p.can_qr?'<button class="os-btn" data-pk="qr_start">🔐 Подключить аккаунт</button>':'<p class="os-muted">Подключение пока не настроено администратором.</p>';
-  return box(`<p class="os-muted">Личный Kumar работает с твоим Telegram-аккаунтом. Вход подтверждается в твоём Telegram: SMS-код в бот не отправляешь.</p>${main}${local}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button>`);
+  const main=p.can_qr
+    ?`<input id="pk-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 999 123-45-67" style="margin-bottom:8px"><button class="os-btn" data-pk="phone_start">📱 Получить код</button>`
+    :'<p class="os-muted">Подключение пока не настроено администратором.</p>';
+  return box(`<p class="os-muted">Введи номер телефона, на котором открыт твой Telegram. Код придёт в сам Telegram.</p>${main}${local}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button>`);
 }
 function osV4Personal(o){
   const p=S.personal;
