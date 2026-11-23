@@ -23,6 +23,8 @@ from kumar_lg_room import (ROLE_SWEEP, ROLE_CONVEYOR, SWAP_SECONDS, LOAD_SECONDS
                            LOAD_REWARD, CONVEYOR, CONVEYOR_RADIUS)
 from kumar_rooms import GAMES as ROOM_GAMES, MAX_PLAYERS as ROOM_MAX_PLAYERS
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
+import kumar_moves as KM
+import kumar_slots as SL
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
 from types import SimpleNamespace
@@ -1197,6 +1199,11 @@ class KumarWebApi:
         card["items_count"] = len(econ.get("items") or [])
         card["zamuts_done"] = int(econ.get("zamuts_done") or 0)
         card["duels_won"] = int(econ.get("duels_won") or 0)
+        card["games"] = KM.stats_summary(econ)
+        card["slots"] = SL.view(econ)["stats"]
+        priv_now = econ.get("privacy") or {}
+        if priv_now.get("show_achievements", True) or target == viewer or B.is_admin(viewer):
+            card["achievements"] = KM.achievements(econ) + SL.achievements(econ)
         if target == viewer or B.is_admin(viewer):
             ensure_privacy(econ)
             card["privacy"] = dict(econ.get("privacy") or {})
@@ -1970,6 +1977,132 @@ class KumarWebApi:
         names = {"red": "красное", "black": "чёрное", "green": "зелёное"}
         return {"landed": landed, "won": won, "kind": ("jackpot" if landed == "green" else "win") if won else "err",
                 "msg": f"Выпало {names[landed]}: " + (f"+{profit} напасов!{extra}" if won else f"−{bet} напасов.{extra}")}
+
+    # ---------------- Движ: Crash и Mines (логика в kumar_moves) ----------------
+    def _move_now(self):
+        return self.B.now_local().timestamp()
+
+    async def get_crash(self, tg, _):
+        econ = self._econ(tg)
+        was_active = bool(econ.get("crash_round"))
+        v = KM.crash_view(econ, self._move_now())
+        if was_active and not v["active"]:
+            await self._save()          # раунд завершился по времени — фиксируем результат
+        return {"ok": True, "crash": v}
+
+    async def _move_push(self, econ, uid, titles):
+        """Достижение: инбокс приложения и личка в Telegram. Настройки «Достижения» учитываются."""
+        if not titles:
+            return
+        from kumar_notify import push, _allowed
+        for t in titles:
+            push(self.B, uid, kind="achievement", title=f"🏅 Достижение: {t}",
+                 text="Открыто в Кумаре. Загляни в профиль.", ref=t)
+        bot = getattr(self.B, "bot", None)
+        if bot is None or not _allowed(econ, "achievement"):
+            return
+        for t in titles:
+            try:
+                await asyncio.wait_for(bot.send_message(chat_id=uid, text=f"🏅 Новое достижение: {t}\nОткрыто в Кумаре. Загляни в профиль."), timeout=3)
+            except Exception:
+                pass
+
+    async def act_crash(self, tg, b):
+        econ, now = self._econ(tg), self._move_now()
+        action = str(b.get("action") or "")
+        try:
+            if action == "wait":
+                # Долгий запрос: держим его до момента взрыва на сервере (не дольше 25 с),
+                # чтобы клиент получил результат в момент взрыва, а не на следующем опросе.
+                rnd = econ.get("crash_round")
+                if rnd and str(b.get("id") or "") == rnd["id"]:
+                    due = KM.crash_due(rnd) - now
+                    if due > 0:
+                        await asyncio.sleep(min(due + 0.05, 25))
+                    now = self._move_now()
+                res = {"ok": True, "kind": "ok", "crash": KM.crash_view(econ, now)}
+            elif action == "start":
+                v = KM.crash_start(econ, now, b.get("bet"))
+                res = {"ok": True, "kind": "ok", "msg": "🚀 Старт! Забирай, пока ракета летит.", "crash": v}
+            elif action == "cashout":
+                v = KM.crash_cashout(econ, now, b.get("id"))
+                last = v.get("last") or {}
+                res = {"ok": True, "kind": "win", "crash": v,
+                       "msg": f"💰 Забрал ×{last.get('mult', 0):.2f}: +{int(last.get('payout', 0))} напасов"}
+            else:
+                raise ApiError("Неизвестное действие.")
+        except (KM.MoveError, KM.TxError) as e:
+            raise ApiError(str(e)) from e
+        res["ach"] = KM.new_achievements(econ)
+        await self._move_push(econ, int(tg["id"]), res["ach"])
+        return res
+
+    async def get_mines(self, tg, _):
+        econ = self._econ(tg)
+        was_active = bool(econ.get("mines_round"))
+        v = KM.mines_view(econ, self._move_now())
+        if was_active and not v["active"]:
+            await self._save()
+        return {"ok": True, "mines": v}
+
+    async def act_mines(self, tg, b):
+        econ, now = self._econ(tg), self._move_now()
+        action = str(b.get("action") or "")
+        try:
+            if action == "start":
+                v = KM.mines_start(econ, now, b.get("bet"), b.get("count"))
+                res = {"ok": True, "kind": "ok", "msg": "💎 Поле открыто. Ищи алмазы.", "mines": v}
+            elif action == "open":
+                v = KM.mines_open(econ, now, b.get("id"), b.get("cell"))
+                if v["active"]:
+                    res = {"ok": True, "kind": "ok", "mines": v, "msg": ""}
+                elif (v.get("last") or {}).get("won"):
+                    res = {"ok": True, "kind": "win", "mines": v,
+                           "msg": f"💎 Все алмазы найдены: +{int(v['last'].get('payout', 0))} напасов"}
+                else:
+                    res = {"ok": True, "kind": "err", "mines": v, "msg": "💥 Мина! Ставка сгорела."}
+            elif action == "cashout":
+                v = KM.mines_cashout(econ, now, b.get("id"))
+                last = v.get("last") or {}
+                res = {"ok": True, "kind": "win", "mines": v,
+                       "msg": f"💰 Забрал ×{last.get('mult', 0):.2f}: +{int(last.get('payout', 0))} напасов"}
+            elif action == "cancel":
+                v = KM.mines_cancel(econ, now, b.get("id"))
+                res = {"ok": True, "kind": "ok", "mines": v, "msg": "Раунд отменён, ставка возвращена."}
+            else:
+                raise ApiError("Неизвестное действие.")
+        except (KM.MoveError, KM.TxError) as e:
+            raise ApiError(str(e)) from e
+        res["ach"] = KM.new_achievements(econ)
+        await self._move_push(econ, int(tg["id"]), res["ach"])
+        return res
+
+    async def get_slots(self, tg, _):
+        return {"ok": True, "slots": SL.view(self._econ(tg))}
+
+    async def act_slots(self, tg, b):
+        econ, uid = self._econ(tg), int(tg["id"])
+        if str(b.get("action") or "") != "spin":
+            raise ApiError("Неизвестное действие.")
+        try:
+            out = SL.spin(econ, self._move_now(), b.get("bet"), b.get("req"))
+        except (SL.SlotsError, KM.TxError) as e:
+            raise ApiError(str(e)) from e
+        row = out["row"]
+        if row["bonus"]:
+            msg = f"🎁 Бонус! +{SL.FREE_SPINS_PER_BONUS} бесплатных спинов"
+            kind = "win"
+        elif row["kind"] == "lose":
+            msg, kind = "", "ok"
+        elif row["free"]:
+            msg, kind = "", "ok"
+        else:
+            msg = f"🎰 {row['label']}: +{int(row['payout'])} напасов"
+            kind = "win"
+        titles = SL.new_achievements(econ) + KM.new_achievements(econ)
+        await self._move_push(econ, uid, titles)
+        return {"ok": True, "kind": kind, "msg": msg, "spin": row, "picks": out["picks"],
+                "free_left": out["free_left"], "slots": SL.view(econ), "ach": titles}
 
     async def act_pet_feed(self, tg, _):
         ok, msg = self.B._pet_feed(self._econ(tg))
