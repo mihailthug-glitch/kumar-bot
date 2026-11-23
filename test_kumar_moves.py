@@ -332,5 +332,58 @@ class CrashDueTests(unittest.TestCase):
         self.assertFalse(M.crash_view(e, due + 0.05)["last"]["won"])
 
 
+class CrashAutoCashoutTests(unittest.TestCase):
+    NOW = 700.0
+
+    def test_auto_pays_at_target_without_client(self):
+        e = {"balance": 1000}
+        M.crash_start(e, self.NOW, 100, roll=0.999, auto=2.0)   # крэш высоко, auto=2
+        due = M.crash_due(e["crash_round"])
+        self.assertAlmostEqual(due - self.NOW, math.log(2.0) / M.CRASH_RATE, places=3)
+        v = M.crash_view(e, due + 0.01)                        # сервер сам закрыл раунд
+        self.assertFalse(v["active"])
+        self.assertTrue(v["last"]["won"])
+        self.assertTrue(v["last"]["auto"])
+        self.assertEqual(v["last"]["mult"], 2.0)
+        self.assertEqual(e["balance"], 900 + 200)
+
+    def test_auto_above_crash_is_a_loss(self):
+        e = {"balance": 1000}
+        M.crash_start(e, self.NOW, 100, roll=0.0, auto=5.0)    # краш на 1.00 < auto
+        v = M.crash_view(e, self.NOW + 1)
+        self.assertFalse(v["last"]["won"])
+        self.assertEqual(e["balance"], 900)
+
+    def test_manual_cashout_after_auto_is_rejected(self):
+        e = {"balance": 1000}
+        M.crash_start(e, self.NOW, 100, roll=0.999, auto=2.0)
+        rid = e["crash_round"]["id"]
+        with self.assertRaises(M.MoveError) as cm:
+            M.crash_cashout(e, self.NOW + 30, rid)
+        self.assertIn("Авто-вывод", str(cm.exception))
+        self.assertEqual(e["balance"], 1100)                   # выплатили один раз: 1000-100+200
+
+    def test_manual_cashout_before_auto_wins_manually(self):
+        e = {"balance": 1000}
+        M.crash_start(e, self.NOW, 100, roll=0.999, auto=10.0)
+        rid = e["crash_round"]["id"]
+        M.crash_cashout(e, self.NOW + 1, rid)
+        self.assertFalse(e.get("crash_round"))
+        self.assertFalse(e["crash_last"]["auto"])
+
+    def test_auto_validation(self):
+        e = {"balance": 1000}
+        for bad in (1.0, 0.5, 101, "abc"):
+            with self.assertRaises(M.MoveError):
+                M.crash_start(e, self.NOW, 10, roll=0.5, auto=bad)
+        self.assertEqual(e["balance"], 1000)                   # ничего не списано
+        self.assertIsNone(e.get("crash_round"))
+
+    def test_auto_off_by_default(self):
+        e = {"balance": 1000}
+        M.crash_start(e, self.NOW, 10, roll=0.5)
+        self.assertIsNone(e["crash_round"]["auto"])
+
+
 if __name__ == "__main__":
     unittest.main()

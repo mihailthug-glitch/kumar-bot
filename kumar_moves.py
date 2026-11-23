@@ -72,7 +72,24 @@ def crash_multiplier(elapsed_s: float) -> float:
     return _floor2(math.exp(CRASH_RATE * max(0.0, elapsed_s)))
 
 
-def _crash_finish(econ: dict, now: float, rnd: dict, won: bool, mult: float, payout: int) -> None:
+AUTO_MIN = 1.01
+AUTO_MAX = 100.0
+
+
+def _auto_value(auto) -> float | None:
+    """Авто-вывод: None (выключен) или множитель от AUTO_MIN до AUTO_MAX."""
+    if auto in (None, "", 0, "0"):
+        return None
+    try:
+        v = float(str(auto).replace(",", "."))
+    except (TypeError, ValueError):
+        raise MoveError("Некорректный авто-вывод.")
+    if not (AUTO_MIN <= v <= AUTO_MAX):
+        raise MoveError(f"Авто-вывод от ×{AUTO_MIN:.2f} до ×{AUTO_MAX:.0f}.")
+    return _floor2(v)
+
+
+def _crash_finish(econ: dict, now: float, rnd: dict, won: bool, mult: float, payout: int, auto: bool = False) -> None:
     st = _stats(econ, "crash_stats")
     st["games"] += 1
     if won:
@@ -80,7 +97,8 @@ def _crash_finish(econ: dict, now: float, rnd: dict, won: bool, mult: float, pay
         st["best"] = max(float(st.get("best", 0)), mult)
     else:
         st["losses"] += 1
-    row = {"id": rnd["id"], "bet": rnd["bet"], "mult": mult, "won": won, "payout": payout, "ts": int(now)}
+    row = {"id": rnd["id"], "bet": rnd["bet"], "mult": mult, "won": won, "payout": payout,
+           "ts": int(now), "auto": bool(auto)}
     _push_history(econ, "crash_hist", row)
     econ["crash_last"] = dict(row, crash=rnd["crash"])
     econ["crash_round"] = None
@@ -90,15 +108,27 @@ def _crash_settle_if_due(econ: dict, now: float) -> bool:
     rnd = econ.get("crash_round")
     if not rnd:
         return False
-    if crash_multiplier(now - rnd["start"]) >= rnd["crash"]:
+    e = now - rnd["start"]
+    auto = rnd.get("auto")
+    if auto and auto < rnd["crash"] and crash_multiplier(e) >= auto:
+        # авто-вывод сработал раньше взрыва: выплачиваем по заявленному множителю
+        payout = int(math.floor(rnd["bet"] * auto + 1e-9))
+        credit(econ, payout, reason="Crash: авто-вывод", now=now)
+        _crash_finish(econ, now, rnd, won=True, mult=auto, payout=payout, auto=True)
+        return True
+    if crash_multiplier(e) >= rnd["crash"]:
         _crash_finish(econ, now, rnd, won=False, mult=rnd["crash"], payout=0)
         return True
     return False
 
 
 def crash_due(rnd: dict) -> float:
-    """Момент взрыва на сервере (unix-секунды). Клиент его не получает до взрыва."""
-    return rnd["start"] + math.log(rnd["crash"]) / CRASH_RATE
+    """Момент, когда раунд закроется на сервере: взрыв или авто-вывод, что раньше."""
+    t = math.log(rnd["crash"]) / CRASH_RATE
+    auto = rnd.get("auto")
+    if auto and auto < rnd["crash"]:
+        t = min(t, math.log(auto) / CRASH_RATE)
+    return rnd["start"] + t
 
 
 def crash_view(econ: dict, now: float) -> dict:
@@ -111,6 +141,7 @@ def crash_view(econ: dict, now: float) -> dict:
     }
     if rnd:
         base.update({"active": True, "id": rnd["id"], "bet": rnd["bet"], "start": rnd["start"],
+                     "auto": rnd.get("auto"),
                      "server_now": now, "mult": crash_multiplier(now - rnd["start"]),
                      "payout": int(math.floor(rnd["bet"] * crash_multiplier(now - rnd["start"]) + 1e-9))})
     else:
@@ -118,21 +149,24 @@ def crash_view(econ: dict, now: float) -> dict:
     return base
 
 
-def crash_start(econ: dict, now: float, bet, roll: float | None = None) -> dict:
+def crash_start(econ: dict, now: float, bet, roll: float | None = None, auto=None) -> dict:
     _crash_settle_if_due(econ, now)
     if econ.get("crash_round"):
         raise MoveError("Раунд ещё идёт: сначала забери выигрыш.")
     bet = _check_bet(econ, bet)
+    auto_v = _auto_value(auto)          # проверяем всё до списания
     debit(econ, bet, reason="Crash: ставка", now=now)
     if roll is None:
         roll = secrets.randbelow(10**9) / 10**9
-    econ["crash_round"] = {"id": secrets.token_hex(8), "bet": bet, "start": now, "crash": crash_point(roll)}
+    econ["crash_round"] = {"id": secrets.token_hex(8), "bet": bet, "start": now,
+                           "crash": crash_point(roll), "auto": auto_v}
     return crash_view(econ, now)
 
 
 def crash_cashout(econ: dict, now: float, round_id: str) -> dict:
     if _crash_settle_if_due(econ, now):
-        raise MoveError("Ракета уже взорвалась.")
+        last = econ.get("crash_last") or {}
+        raise MoveError("Авто-вывод уже сработал." if last.get("auto") else "Ракета уже взорвалась.")
     rnd = econ.get("crash_round")
     if not rnd:
         raise MoveError("Нет активного раунда.")

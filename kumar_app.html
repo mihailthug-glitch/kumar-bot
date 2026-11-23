@@ -1391,6 +1391,7 @@ document.addEventListener('click',async e=>{
   if(d.minesCell!==undefined)return minesOpen(+d.minesCell);
   if(d.minesCount!==undefined){S.gmCount=+d.minesCount;return render()}
   if(d.slotsSpin!==undefined)return slotsSpin();
+  if(d.cauto!==undefined){S.crAuto=d.cauto;return render()}
   if(d.gbet!==undefined){const [g,v]=d.gbet.split(':');if(g==='crash')S.crBet=+v;else if(g==='slots')S.slBet=+v;else S.gmBet=+v;return render()}
   if(d.modeSet!==undefined){S.sub.mode=d.modeSet;scrollTo(0,0);hap();if(d.modeSet==='multi')await loadRooms();return render()}
   if(d.mode!==undefined){S.sub.mode='';scrollTo(0,0);hap();return render()}
@@ -1705,7 +1706,7 @@ async function loadMines(){const r=await api('mines');if(r.ok)S.mn=r.mines;rende
 async function crashAct(action){
   const bet=+(document.getElementById('crash-bet')?.value)||S.crBet||50;
   const body={action};
-  if(action==='start')body.bet=bet;
+  if(action==='start'){body.bet=bet;const au=(document.getElementById('crash-auto')?.value||'').trim();if(au)body.auto=au}
   if(action==='cashout'){if(!S.cr||!S.cr.id)return;body.id=S.cr.id}
   const r=await act('crash',body);
   if(r.crash)S.cr=r.crash;
@@ -1760,10 +1761,13 @@ function viewCrashPage(back){
   const bet=S.crBet||50, active=!!c.active, last=c.last;
   const mult=active?1:(last?last.mult:1);
   const boom=!active&&last&&!last.won;
-  const stateTxt=active?'Ракета летит. Забери выигрыш до взрыва':(boom?`💥 Взрыв на ×${last.mult.toFixed(2)}. Ставка сгорела`:(last?`Выплата ${last.payout.toLocaleString('ru-RU')} напасов`:'Ставь и взлетай'));
+  const stateTxt=active?'Ракета летит. Забери выигрыш до взрыва':(boom?`💥 Взрыв на ×${last.mult.toFixed(2)}. Ставка сгорела`:(last?`${last.auto?'🤖 Авто-вывод на ×'+last.mult.toFixed(2):'Выплата'} · ${last.payout.toLocaleString('ru-RU')} напасов`:'Ставь и взлетай'));
   const pay=active?Math.floor(c.bet*1):0;
   const chips=CR_BETS.map(v=>`<button class="${bet===v?'on':''}" data-gbet="crash:${v}" ${active?'disabled':''}>${v}</button>`).join('');
-  const hist=(c.history||[]).map(h=>`<span class="cr-h ${h.won?'ok':'bad'}">${h.mult.toFixed(2)}×</span>`).join('')||'<span class="mu">Раундов пока нет</span>';
+  const autoVal=S.crAuto||'';
+  const autoChips=['',1.5,2,3,5,10].map(x=>`<button class="${String(autoVal)===String(x)?'on':''}" data-cauto="${x}" ${active?'disabled':''}>${x===''?'Выкл':'×'+x}</button>`).join('');
+  const autoLine=active&&c.auto?`<div class="mu" style="text-align:center;margin-top:6px">🤖 Авто-вывод на ×${Number(c.auto).toFixed(2)}</div>`:'';
+  const hist=(c.history||[]).map(h=>`<span class="cr-h ${h.won?'ok':'bad'}">${h.auto?'🤖 ':''}${h.mult.toFixed(2)}×</span>`).join('')||'<span class="mu">Раундов пока нет</span>';
   const st=c.stats||{};
   if(active)setTimeout(()=>{cancelAnimationFrame(S.crRaf);crashDraw()},0);
   const btn=active?`<button class="cr-btn-main cash" data-crash-act="cashout">💰 Забрать ${pay.toLocaleString('ru-RU')}</button>`
@@ -1782,6 +1786,11 @@ function viewCrashPage(back){
       <input id="crash-bet" inputmode="numeric" value="${bet}" ${active?'disabled':''} style="width:110px">
       <div class="chips" style="gap:6px">${chips}</div>
     </div>
+    <div class="cr-ctrl">
+      <input id="crash-auto" inputmode="decimal" placeholder="Авто ×" value="${autoVal}" ${active?'disabled':''} style="width:110px">
+      <div class="chips" style="gap:6px">${autoChips}</div>
+    </div>
+    ${autoLine}
     <div class="cr-ctrl">${btn}</div>
     <div class="mn-stats" style="margin-top:12px"><span>Игр <b>${st.games||0}</b></span><span>Побед <b>${st.wins||0}</b></span><span>Лучший <b>${(st.best||0).toFixed(2)}×</b></span></div>
   </div>`;

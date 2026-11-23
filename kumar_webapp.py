@@ -73,6 +73,12 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int = 86400, now
     return user if -300 <= age <= max_age else None
 
 
+SAVE_DEBOUNCE = 1.0          # секунд: частота фонового сохранения памяти
+ACCRUE_EVERY = 15.0          # секунд: как часто пересчитывать кебабные точки для всех игроков
+_SAVE = {"task": None, "dirty": False, "reason": None}
+_ACCRUE = {"ts": 0.0}
+
+
 class ApiError(Exception):
     def __init__(self, msg, status=400):
         super().__init__(msg)
@@ -193,7 +199,25 @@ class KumarWebApi:
     async def _save(self):
         caller=inspect.currentframe().f_back.f_code.co_name
         reason={'act_pay':'Перевод','act_zamut':'Замут','act_police':'Полиция','act_casino':'Казино','act_buy':'Покупка в магазине','act_business':'Кебабная','act_free':'Ежедневный подгон','act_gameplay':'Бригада / питомец / игроки','act_admin':'Администратор','act_admin_panel':'Администратор','act_market_buy':'Чёрный рынок','act_warehouse':'Склад Кумара','act_lg':'LG подметание'}.get(caller,'Игровая операция')
-        await self.B.save_memory_to_storage(reason=reason)
+        # Сохранение не держит ответ игроку: помечаем «грязно» и сохраняем в фоне (см. _flush_save).
+        _SAVE["reason"] = reason
+        _SAVE["dirty"] = True
+        task = _SAVE.get("task")
+        if task is None or task.done():
+            _SAVE["task"] = asyncio.create_task(self._flush_save())
+
+    async def _flush_save(self):
+        """Фоновое сохранение: не чаще раза в SAVE_DEBOUNCE секунд, объединяет правки.
+        Если во время сохранения пришли новые изменения, сохранение повторяется."""
+        while True:
+            await asyncio.sleep(SAVE_DEBOUNCE)
+            _SAVE["dirty"] = False
+            try:
+                await self.B.save_memory_to_storage(reason=_SAVE.get("reason") or "Игровая операция")
+            except Exception as e:
+                print(f"[webapp] фоновое сохранение: {e!r}")
+            if not _SAVE["dirty"]:
+                break
 
     def _badges(self, econ):
         B, items = self.B, econ.get("items", [])
@@ -2022,7 +2046,7 @@ class KumarWebApi:
                     now = self._move_now()
                 res = {"ok": True, "kind": "ok", "crash": KM.crash_view(econ, now)}
             elif action == "start":
-                v = KM.crash_start(econ, now, b.get("bet"))
+                v = KM.crash_start(econ, now, b.get("bet"), auto=b.get("auto"))
                 res = {"ok": True, "kind": "ok", "msg": "🚀 Старт! Забирай, пока ракета летит.", "crash": v}
             elif action == "cashout":
                 v = KM.crash_cashout(econ, now, b.get("id"))
@@ -2661,8 +2685,11 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
             if not is_get:
                 await api._save()
             return 200, {**result, "ok": True}
-        if B.accrue_kebab_shops():
-            await api._save()
+        _now = time.time()
+        if _now - _ACCRUE["ts"] >= ACCRUE_EVERY:
+            _ACCRUE["ts"] = _now
+            if B.accrue_kebab_shops():
+                await api._save()
         res = await fn(tg, body)
         is_warehouse_move = (not is_get and name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') in ('move', 'sync'))
         if not is_warehouse_move and not is_get:
