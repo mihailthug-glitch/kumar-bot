@@ -269,6 +269,30 @@ body.reduce-motion .premium-frame{animation:none!important}
 .cl-opt:disabled{opacity:.6}
 .cl-opt b{font-variant-numeric:tabular-nums}
 .cl-line{font-size:13px;margin:4px 0;color:var(--tx)}
+/* Дурак */
+.dk-setup .dk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.dk-setup .dk-row>.mu{min-width:64px}
+.dk-board{position:relative}
+.dk-table{display:flex;flex-wrap:wrap;gap:12px;min-height:96px;padding:12px;border-radius:14px;margin:8px 0;background:radial-gradient(circle at 50% 35%,#1d4d35 0%,#0c2318 72%);border:1px solid #235f40}
+.dk-pair{position:relative;display:flex;align-items:flex-start}
+.dk-def{margin-left:-16px;margin-top:14px}
+.dk-card{display:inline-block;min-width:46px;padding:9px 6px;border-radius:9px;background:#f5f2ea;color:#15171a;font-weight:800;text-align:center;font-size:15px;box-shadow:0 2px 6px #0006;font-variant-numeric:tabular-nums}
+.dk-card.red{color:#c4262e}
+.dk-card.hid{background:linear-gradient(135deg,#3b2a6b,#1c1538);border:1px solid #6b53b8;min-width:40px;min-height:58px;padding:0;box-sizing:border-box}
+.dk-card.hid.dk-mini{min-width:12px;min-height:18px;margin-right:3px;vertical-align:middle;box-shadow:none}
+.dk-hand{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dk-hand-card{min-width:46px;padding:9px 6px;border-radius:10px;border:1px solid var(--bd);background:var(--s2);color:var(--tx);font-weight:800;font-size:15px}
+.dk-hand-card.red{color:#ff7b86}
+.dk-hand-card.ok{border-color:var(--lime);box-shadow:0 0 0 1px var(--lime) inset}
+.dk-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.dk-emotes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dk-emote{padding:6px 9px;border-radius:12px;border:1px solid var(--bd);background:var(--s2);color:var(--tx);font-size:13px}
+.dk-feed{margin-top:8px;font-size:13px;color:var(--mu);display:flex;flex-direction:column;gap:3px}
+.dk-opp,.dk-meta,.dk-turn{font-size:13px;margin:6px 0}
+.dk-hint{font-size:12px;margin:6px 0 0}
+.dk-log{font-size:12px;color:var(--mu);margin-top:6px}
+.gm-durak{background:linear-gradient(135deg,#14532d 0%,#7f1d1d 100%)}
+
 </style></head><body>
 <div id="app"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs"><div></div></nav><div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
@@ -276,7 +300,18 @@ body.reduce-motion .premium-frame{animation:none!important}
 const tg=window.Telegram&&Telegram.WebApp,$=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('ru-RU');
-const S={skew:0,me:null,warehouse:null,warehouseScene:null,tab:'home',sub:{shop:'shop',city:'top',more:'',work:''},socialSearchOpen:false,data:{},z:null,c:{bet:50,rot:0,last:null,busy:false},busy:false,shell:'gate',os:null,osView:'home',playerSearch:'',searchPlayers:null,searchMode:'',searchLoading:false,gameProfile:null,gameProfileTarget:null,reduceMotion:false};try{S.reduceMotion=localStorage.getItem('kumar_reduce_motion')==='1'}catch(e){}if(S.reduceMotion)document.body.classList.add('reduce-motion');
+/* Ставки и настройки дурака помнятся между играми и перезагрузками (localStorage, best-effort) */
+const BET_KEY='kumar_bets_v2',DK_CFG_KEY='kumar_durak_cfg_v1';
+function loadStore(k){try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch(e){return {}}}
+function saveStore(k,patch){try{localStorage.setItem(k,JSON.stringify(Object.assign(loadStore(k),patch)))}catch(e){}}
+function rememberBet(game,v){const n=Math.floor(+v);if(n>0)saveStore(BET_KEY,{[game]:n})}
+const SAVED_BETS=loadStore(BET_KEY),SAVED_DK=loadStore(DK_CFG_KEY);
+const S={skew:0,me:null,warehouse:null,warehouseScene:null,tab:'home',sub:{shop:'shop',city:'top',more:'',work:''},socialSearchOpen:false,data:{},z:null,c:{bet:(SAVED_BETS.casino>0?Math.floor(SAVED_BETS.casino):50),rot:0,last:null,busy:false},busy:false,shell:'gate',os:null,osView:'home',playerSearch:'',searchPlayers:null,searchMode:'',searchLoading:false,gameProfile:null,gameProfileTarget:null,reduceMotion:false};try{S.reduceMotion=localStorage.getItem('kumar_reduce_motion')==='1'}catch(e){}if(S.reduceMotion)document.body.classList.add('reduce-motion');
+if(SAVED_BETS.crash>0)S.crBet=Math.floor(SAVED_BETS.crash);
+if(SAVED_BETS.slots>0)S.slBet=Math.floor(SAVED_BETS.slots);
+if(SAVED_BETS.mines>0)S.gmBet=Math.floor(SAVED_BETS.mines);
+S.dk={deck:[24,36,52].includes(+SAVED_DK.deck)?+SAVED_DK.deck:36,transfer:!!SAVED_DK.transfer,cheat:!!SAVED_DK.cheat,
+  cur:['none','napas','stars'].includes(SAVED_DK.cur)?SAVED_DK.cur:'napas',amount:Math.floor(+SAVED_DK.amount)>0?Math.floor(+SAVED_DK.amount):50};
 let osSwipeStartY=0;document.addEventListener('touchstart',e=>{if(e.target.closest('.os-v4-monitor')&&!e.target.closest('button,input,a'))osSwipeStartY=e.touches?.[0]?.clientY||0;},{passive:true});document.addEventListener('touchend',e=>{const y=e.changedTouches?.[0]?.clientY||0;if(osSwipeStartY&&y-osSwipeStartY>55&&S.shell==='os'){S.osView='inbox';render()}osSwipeStartY=0;},{passive:true});
 const TABS=[['home','🏠','Главная'],['evo','🌆','Город'],['work','💼','Работа'],['move','🎲','Движ'],['shop','🛒','Магазин'],['city','🏙','Район'],['kumreddit','🍊','Kumreddit'],['profile','👤','Профиль'],['contacts','📇','Контакты'],['more','⚙️','Ещё']];
 if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#0b0d10');tg.setBackgroundColor('#0b0d10')}catch(e){}}
@@ -412,6 +447,7 @@ function viewMove(){
   if(S.sub.move==='zamut')return police+back+zamutHtml;
   if(S.sub.move==='roulette')return back+casinoHtml;
   if(S.sub.move==='nards')return viewNardsPage(back);
+  if(S.sub.move==='durak')return viewDurakPage(back);
   if(S.sub.move==='crash')return viewCrashPage(back);
   if(S.sub.move==='mines')return viewMinesPage(back);
   if(S.sub.move==='slots')return viewSlotsPage(back);
@@ -422,7 +458,7 @@ const ICON_ROULETTE=(()=>{let p='';for(let i=0;i<12;i++){const a0=(i*30-90)*Math
 const ICON_CRASH=`<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true"><path d="M6 56 Q30 50 40 22" fill="none" stroke="#a855f7" stroke-width="3" stroke-linecap="round"/><path d="M6 56 Q34 52 52 14" fill="none" stroke="#c084fc" stroke-width="2" stroke-dasharray="3 4" opacity=".6"/><g transform="translate(44 18) rotate(35)"><path d="M0,-12 C5,-7 6,3 5,8 L-5,8 C-6,3 -5,-7 0,-12Z" fill="#e8f0ff"/><path d="M-5,2 L-9,9 L-4,9Z M5,2 L9,9 L4,9Z" fill="#ff4d6d"/><path d="M-2.5,8 L0,15 L2.5,8Z" fill="#ffb020"/></g></svg>`;
 const ICON_SLOTS=`<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true"><rect x="8" y="10" width="40" height="46" rx="8" fill="#2b1055" stroke="#f5c542" stroke-width="2.5"/><rect x="14" y="18" width="28" height="14" rx="3" fill="#07030f"/><rect x="14" y="36" width="28" height="14" rx="3" fill="#07030f"/><circle cx="19" cy="25" r="4" fill="#f5c542"/><circle cx="28" cy="25" r="4" fill="#c084fc"/><circle cx="37" cy="25" r="4" fill="#f5c542"/><rect x="50" y="18" width="6" height="26" rx="3" fill="#b7791f"/><circle cx="53" cy="16" r="6" fill="#f5c542"/></svg>`;
 const ICON_MINES=`<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true"><rect x="8" y="8" width="20" height="20" rx="5" fill="#16242a" stroke="#22d3ee" stroke-opacity=".35"/><rect x="36" y="8" width="20" height="20" rx="5" fill="#16242a" stroke="#22d3ee" stroke-opacity=".35"/><rect x="8" y="36" width="20" height="20" rx="5" fill="#16242a" stroke="#22d3ee" stroke-opacity=".35"/><path d="M46 38 L54 46 L46 56 L38 46 Z" fill="#22d3ee"/><path d="M46 38 L50 46 L46 56 L42 46Z" fill="#a5f3fc" opacity=".6"/></svg>`;
-const MOVE_GAMES=[{id:'zamut',cls:'gm-zamut',icon:ICON_ZAMUT,title:'🎲 Замут',desc:'Выезд на тачке: шанс, выплата и риск облавы.'},{id:'roulette',cls:'gm-roulette',icon:ICON_ROULETTE,title:'🎰 Рулетка',desc:'Ставь напасы на красное, чёрное или зелёное.'},{id:'nards',cls:'gm-nards',icon:'<span style="font-size:52px">♟️</span>',title:'♟️ Нарды',desc:'Длинные нарды: против бота или с другом по приглашению.'},{id:'crash',cls:'gm-crash',icon:ICON_CRASH,title:'🚀 Crash',desc:'Ракета летит вверх. Забери выигрыш до взрыва.'},{id:'mines',cls:'gm-mines',icon:ICON_MINES,title:'💎 Mines',desc:'Открывай алмазы на поле 5×5 и не попади на мину.'},{id:'slots',cls:'gm-slots',icon:ICON_SLOTS,title:'🎰 SLOTS',desc:'Три барабана, золотые символы и бонусные спины.'}];
+const MOVE_GAMES=[{id:'zamut',cls:'gm-zamut',icon:ICON_ZAMUT,title:'🎲 Замут',desc:'Выезд на тачке: шанс, выплата и риск облавы.'},{id:'roulette',cls:'gm-roulette',icon:ICON_ROULETTE,title:'🎰 Рулетка',desc:'Ставь напасы на красное, чёрное или зелёное.'},{id:'nards',cls:'gm-nards',icon:'<span style="font-size:52px">♟️</span>',title:'♟️ Нарды',desc:'Длинные нарды: против бота или с другом по приглашению.'},{id:'durak',cls:'gm-durak',icon:'<span style="font-size:52px">🃏</span>',title:'🃏 Дурак',desc:'Карты 1 на 1: колода 24/36/52, переводной и шулер, реакции и ставки.'},{id:'crash',cls:'gm-crash',icon:ICON_CRASH,title:'🚀 Crash',desc:'Ракета летит вверх. Забери выигрыш до взрыва.'},{id:'mines',cls:'gm-mines',icon:ICON_MINES,title:'💎 Mines',desc:'Открывай алмазы на поле 5×5 и не попади на мину.'},{id:'slots',cls:'gm-slots',icon:ICON_SLOTS,title:'🎰 SLOTS',desc:'Три барабана, золотые символы и бонусные спины.'}];
 function viewShop(){
   const m=S.me,sub=S.sub.shop;let body;
   if(sub==='market'){
@@ -1130,6 +1166,15 @@ document.addEventListener('click',e=>{
   runOsTerminalCommand(quick.dataset.terminalCmd||'');
 });
 
+document.addEventListener('input',e=>{
+  const t=e.target;if(!t||!t.id)return;
+  const n=Math.floor(+t.value);
+  if(t.id==='bet'&&n>0){S.c.bet=n;rememberBet('casino',n)}
+  else if(t.id==='crash-bet'&&n>0){S.crBet=n;rememberBet('crash',n)}
+  else if(t.id==='mines-bet'&&n>0){S.gmBet=n;rememberBet('mines',n)}
+  else if(t.id==='sl-bet'&&n>0){S.slBet=n;rememberBet('slots',n)}
+  else if(t.id==='dk-amount'&&n>0){S.dk.amount=n;saveStore(DK_CFG_KEY,{amount:n})}
+});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref]');if(!b)return;const d=b.dataset;
   if(d.donateOpen){await openDonate();return}
@@ -1425,7 +1470,7 @@ document.addEventListener('click',async e=>{
   if(d.evoClaimEvent!==undefined)return evoCall('claim_event','-');
   if(d.evoOpen!==undefined){S.evoTab='city';S.evoSel=d.evoOpen;S.evoAmt='';return render()}
   if(d.back!==undefined){const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:'home';S.prevTab='home';S.tab=t;scrollTo(0,0);hap();return render()}
-  if(d.moveGame!==undefined){S.sub.move=d.moveGame;S.sub.mode='';scrollTo(0,0);hap();if(d.moveGame==='crash')loadCrash();if(d.moveGame==='mines')loadMines();if(d.moveGame==='slots')loadSlots();return render()}
+  if(d.moveGame!==undefined){S.sub.move=d.moveGame;S.sub.mode='';scrollTo(0,0);hap();if(d.moveGame==='crash')loadCrash();if(d.moveGame==='mines')loadMines();if(d.moveGame==='slots')loadSlots();if(d.moveGame==='durak')loadDurak();return render()}
   if(d.crashAct!==undefined)return crashAct(d.crashAct);
   if(d.minesAct!==undefined)return minesAct(d.minesAct);
   if(d.minesCell!==undefined)return minesOpen(+d.minesCell);
@@ -1435,9 +1480,22 @@ document.addEventListener('click',async e=>{
   if(d.fireRescue!==undefined)return fireRescue(+d.fireRescue);
   if(d.fairBuy!==undefined)return fairBuy(d.fairBuy);
   if(d.cauto!==undefined){S.crAuto=d.cauto;return render()}
-  if(d.gbet!==undefined){const [g,v]=d.gbet.split(':');if(g==='crash')S.crBet=+v;else if(g==='slots')S.slBet=+v;else S.gmBet=+v;return render()}
+  if(d.gbet!==undefined){const [g,v]=d.gbet.split(':');if(g==='crash')S.crBet=+v;else if(g==='slots')S.slBet=+v;else S.gmBet=+v;rememberBet(g,+v);return render()}
   if(d.modeSet!==undefined){S.sub.mode=d.modeSet;scrollTo(0,0);hap();if(d.modeSet==='multi')await loadRooms();return render()}
   if(d.mode!==undefined){S.sub.mode='';scrollTo(0,0);hap();return render()}
+  if(d.durakCfg!==undefined){S.dk.deck=+d.durakCfg;saveStore(DK_CFG_KEY,{deck:S.dk.deck});return render()}
+  if(d.durakTog!==undefined){S.dk[d.durakTog]=!S.dk[d.durakTog];saveStore(DK_CFG_KEY,{[d.durakTog]:S.dk[d.durakTog]});return render()}
+  if(d.durakCur!==undefined){S.dk.cur=d.durakCur;saveStore(DK_CFG_KEY,{cur:S.dk.cur});return render()}
+  if(d.durakAmt!==undefined){S.dk.amount=+d.durakAmt;saveStore(DK_CFG_KEY,{amount:S.dk.amount});return render()}
+  if(d.durakSolo!==undefined){S.sub.mode='solo';await durakAct('solo',dkBody());return}
+  if(d.durakStart!==undefined){await durakAct('start',dkBody());return}
+  if(d.durakPay!==undefined){await durakAct('pay');return}
+  if(d.durakCancel!==undefined){await durakAct('cancel');return}
+  if(d.durakPass!==undefined){await durakAct('pass');return}
+  if(d.durakTake!==undefined){await durakAct('take');return}
+  if(d.durakAccuse!==undefined){await durakAct('accuse');return}
+  if(d.durakEmote!==undefined){await durakAct('emote',{key:d.durakEmote});return}
+  if(d.durakCard!==undefined){await durakCardTap(d.durakCard);return}
   if(d.nardsSolo!==undefined){S.sub.mode='solo';await nardsAct('solo');return render()}
   if(d.nardsStart!==undefined){await nardsAct('start');return render()}
   if(d.lgStart!==undefined){const r=await act('lg_room',{action:'start'});if(r.ok)S.lgRoom=r.lg_room||null;return render()}
@@ -1454,7 +1512,7 @@ document.addEventListener('click',async e=>{
   if(d.tab){if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
   if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
-  if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;hap();return render()}
+  if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;rememberBet('casino',S.c.bet);hap();return render()}
   if(d.spin)return spin(d.spin);
   if(d.pol){const r=await act('police',{enc:S.me.police,action:d.pol});if(r.ok){S.policeShown=0;S.z=null;render()}return}
   if(d.ev){const[id,o]=d.ev.split(':');await act('event_join',{event:id,option:o});return render()}
@@ -1653,7 +1711,7 @@ window.KumarRoulette=(()=>{
 
 
 /* ========== МУЛЬТИПЛЕЕР: комнаты, поиск, приглашения, код ========== */
-const MP_GAMES={lg:'LG — Подметальщик',warehouse:'Склад Кумара',nards:'Нарды'};
+const MP_GAMES={lg:'LG — Подметальщик',warehouse:'Склад Кумара',nards:'Нарды',durak:'Дурак'};
 S.room=null;S.roomMe=null;S.nards=null;S.nardSel=null;S.lgRoom=null;S.whPartner=null;S.whRoom=null;S.roomInvites=[];S.roomSearch=[];S.roomQuery='';S.roomSearchMsg='';
 function applyRoomState(r){if(!r)return;S.room=r.room||null;S.roomMe=r.me||null;S.roomInvites=r.invites||[]}
 async function loadRooms(){const r=await api('rooms');if(r.ok)applyRoomState(r);return r}
@@ -1687,7 +1745,7 @@ function viewMultiplayer(g){
       <div style="font:800 30px/1.1 ui-monospace,monospace;letter-spacing:.18em;text-align:center;padding:10px;border-radius:12px;background:var(--s2);border:1px solid var(--bd)">${esc(room.code)}</div>
       <p style="margin:10px 0 4px">Игроки: ${room.players.map(p=>`<b>${p.name}</b>`).join(' · ')}</p>
       ${room.pending.length?`<p class="mu">Ждём ответа: ${room.pending.map(p=>p.name).join(', ')}</p>`:''}
-      ${room.game==='lg'?`<button class="btn" data-lg-start="1" style="margin-top:10px" ${S.roomMe===room.host_id&&room.players.length>=2?'':'disabled'}>▶ Начать смену</button>${S.roomMe===room.host_id?'':'<p class="mu" style="font-size:12px">Смену запускает создатель комнаты.</p>'}`:room.game==='warehouse'?'<p class="mu" style="margin-top:10px;font-size:12px">Ждём второго игрока. Когда оба в комнате, у каждого видна смена напарника.</p>':room.game==='nards'?`<button class="btn" data-nards-start="1" style="margin-top:10px" ${S.roomMe===room.host_id&&room.players.length>=2?'':'disabled'}>▶ Начать партию</button>${S.roomMe===room.host_id?'':'<p class="mu" style="font-size:12px">Партию запускает создатель комнаты.</p>'}`:'<button class="btn" disabled style="margin-top:10px">▶ Старт — в следующем этапе</button>'}
+      ${room.game==='lg'?`<button class="btn" data-lg-start="1" style="margin-top:10px" ${S.roomMe===room.host_id&&room.players.length>=2?'':'disabled'}>▶ Начать смену</button>${S.roomMe===room.host_id?'':'<p class="mu" style="font-size:12px">Смену запускает создатель комнаты.</p>'}`:room.game==='warehouse'?'<p class="mu" style="margin-top:10px;font-size:12px">Ждём второго игрока. Когда оба в комнате, у каждого видна смена напарника.</p>':room.game==='durak'?dkRoomSetup(room):room.game==='nards'?`<button class="btn" data-nards-start="1" style="margin-top:10px" ${S.roomMe===room.host_id&&room.players.length>=2?'':'disabled'}>▶ Начать партию</button>${S.roomMe===room.host_id?'':'<p class="mu" style="font-size:12px">Партию запускает создатель комнаты.</p>'}`:'<button class="btn" disabled style="margin-top:10px">▶ Старт — в следующем этапе</button>'}
       <button class="btn alt sm" data-room-leave="1" style="margin-top:8px">Выйти из комнаты</button>
     </div>`:`<div class="card">
       <p class="mu">${otherRoom?'Ты сейчас в комнате другой игры. Создание новой комнаты выйдет из неё.':'Комнаты пока нет. Создай её или пригласи игрока.'}</p>
@@ -2471,6 +2529,150 @@ function applyLgRoom(v){
   const el=document.getElementById('lg-mp-score');if(el)el.outerHTML=mpLgHeader();
 }
 
+/* ========== ДУРАК: колода 24/36/52, режимы «переводной» и «шулер», реакции, ставки ========== */
+const DK_SUIT={S:'♠',H:'♥',D:'♦',C:'♣'};
+function dkRed(code){return 'HD'.includes(String(code).slice(-1))}
+function dkFace(code){return `<span class="dk-card${dkRed(code)?' red':''}">${code.slice(0,-1)}${DK_SUIT[code.slice(-1)]||''}</span>`}
+function dkPiece(x){return x&&!x.hidden&&x.card?dkFace(x.card):'<span class="dk-card hid" aria-label="карта рубашкой"></span>'}
+function dkConfirm(msg){
+  return new Promise(res=>{
+    try{if(tg&&tg.showConfirm){tg.showConfirm(msg,v=>res(!!v));return}}catch(e){}
+    try{res(window.confirm(msg))}catch(e){res(false)}
+  });
+}
+function dkBody(){const c=S.dk;return{deck:c.deck,transfer:c.transfer,cheat:c.cheat,stake:c.cur==='none'?null:{currency:c.cur,amount:c.amount}}}
+function dkSetupHtml(attr,label,disabled,players){
+  const c=S.dk,credit=(S.durak&&S.durak.stars_credit)||0,n=players||2,bank=n*c.amount,net=Math.floor(bank*0.95);
+  const deck=[24,36,52].map(n=>`<button class="${c.deck===n?'on':''}" data-durak-cfg="${n}">${n}</button>`).join('');
+  const cur=[['none','Без ставки'],['napas','Напасы'],['stars','⭐ Stars']].map(([k,l])=>`<button class="${c.cur===k?'on':''}" data-durak-cur="${k}">${l}</button>`).join('');
+  const amounts=c.cur==='stars'?[10,25,50,100]:[10,50,100,500];
+  const chips=amounts.map(v=>`<button class="${c.amount===v?'on':''}" data-durak-amt="${v}">${v}</button>`).join('');
+  let note='Партия на интерес: ни выигрыша, ни проигрыша.';
+  if(c.cur==='napas')note=`Банк ${fmt(bank)} напасов (за столом ${n}, по ${fmt(c.amount)} с каждого), комиссия 5%: выигравшие делят ${fmt(net)}. Ставку списывают в начале партии.`;
+  if(c.cur==='stars')note=`Банк ${bank} ⭐ (за столом ${n}), комиссия 5%: выигравшие делят ${net} ⭐. Ставку вносишь через счёт Telegram. Выигрыш идёт на звёздный кредит (сейчас ${credit} ⭐). Вывод Stars делает администратор.`;
+  return `<div class="dk-setup">
+    <div class="dk-row"><span class="mu">Колода</span><div class="chips">${deck}</div></div>
+    <div class="dk-row"><button class="${c.transfer?'on':''}" data-durak-tog="transfer">↪️ Переводной</button><button class="${c.cheat?'on':''}" data-durak-tog="cheat">🃏 Шулер</button></div>
+    <p class="mu dk-hint">Переводной: атаку можно перевести картой того же ранга. Шулер: раз за партию можно подложить неправильную карту рубашкой, любой другой игрок может её поймать.</p>
+    <div class="dk-row"><span class="mu">Ставка</span><div class="chips">${cur}</div></div>
+    ${c.cur==='none'?'':`<div class="dk-row"><div class="chips">${chips}</div><input id="dk-amount" inputmode="numeric" value="${c.amount}" style="width:110px"></div>`}
+    <p class="mu dk-hint">${note}</p>
+    <button class="btn" ${attr}="1" ${disabled?'disabled':''} style="margin-top:10px">${label}</button>
+  </div>`;
+}
+function dkRoomSetup(room){
+  return S.roomMe===room.host_id
+    ?dkSetupHtml('data-durak-start','▶ Начать партию',room.players.length<2,room.players.length)
+    :'<p class="mu" style="font-size:12px">Партию запускает создатель комнаты.</p>';
+}
+function dkBoardHtml(v){
+  const names=v.names||{},me=v.my_seat;
+  const stake=v.stake?` · ставка ${fmt(v.stake.amount)} ${v.stake.currency==='stars'?'⭐':'напасов'}`:'';
+  const modeTag=[v.transfer?'переводной':'',v.cheat?'шулер':''].filter(Boolean).join(' · ');
+  const head=`<div class="row between"><b>🃏 Дурак</b><span class="tag">${v.deck_size} карт${modeTag?' · '+modeTag:''}</span></div>
+    <p class="mu dk-hint">${v.mode==='multi'?`За столом ${v.players} игрока`:'С ботом'}${stake}</p>`;
+  if(v.status==='await_pay'){
+    const paid=!!(v.paid&&v.paid[String(me)]);
+    return `<div class="card dk-board">${head}
+      <div class="res">${paid?'Ставка внесена, ждём соперника.':`Внеси ставку ${v.stake.amount} ⭐, чтобы начать.`}</div>
+      <div class="dk-actions">${paid?'':`<button class="btn" data-durak-pay="1">⭐ Внести ${v.stake.amount}</button>`}<button class="btn alt sm" data-durak-cancel="1">Отменить</button></div>
+    </div>`;
+  }
+  let banner='';
+  if(v.winner!==null&&v.winner!==undefined){
+    const txt=v.result==='win'?'🏆 Ты выиграл партию!':v.result==='lose'?'🃏 Ты остался дураком.':'🤝 Ничья: ставки возвращены.';
+    banner=`<div class="res ${v.result==='win'?'win':(v.result==='lose'?'err':'')}">${txt}</div>`;
+  }
+  const trump=v.trump_card?dkFace(v.trump_card):(v.trump?`<b>${DK_SUIT[v.trump]}</b>`:'—');
+  const table=(v.table||[]).length
+    ?v.table.map(p=>`<div class="dk-pair">${dkPiece(p.att)}${p.def?`<span class="dk-def">${dkPiece(p.def)}</span>`:''}</div>`).join('')
+    :'<p class="mu" style="margin:6px 0">Стол пуст</p>';
+  const turn=v.status==='finished'?'Партия окончена':(v.my_turn?'Твой ход':`Ходит: ${names[String(v.turn)]||'соперник'}`);
+  const acts=[];
+  if(v.can_pass)acts.push('<button class="btn sm" data-durak-pass="1">✋ Бито</button>');
+  if(v.can_take)acts.push('<button class="btn alt sm" data-durak-take="1">🙇 Беру</button>');
+  if(v.can_accuse)acts.push('<button class="btn red sm" data-durak-accuse="1">🔍 Шулер!</button>');
+  const hand=(v.hand||[]).map(c=>{
+    const ok=(v.playable||[]).includes(c)||(v.transferable||[]).includes(c);
+    return `<button class="dk-hand-card${dkRed(c)?' red':''}${ok?' ok':''}" data-durak-card="${c}">${c.slice(0,-1)}${DK_SUIT[c.slice(-1)]||''}</button>`;
+  }).join('')||'<p class="mu">Карт в руке нет</p>';
+  let hint='';
+  if(v.status==='active'){
+    if(!v.my_turn)hint='Ход соперника.';
+    else if(v.phase==='attack')hint=(v.table||[]).length?'Подкинь карту того же ранга или нажми «Бито».':'Заходи любой картой.';
+    else hint='Побей картой той же масти старше или козырем'+(v.transfer?', либо переведи картой того же ранга':'')+'.';
+    if(v.my_turn&&v.cheat_ok)hint+=' 🃏 Можно подложить неправильную карту: нажми на неё и подтверди.';
+    if(v.cheat_used)hint+=' Твой подлог уже использован.';
+    if(v.reveal_pending&&!v.can_accuse)hint+=' Соперник может поймать подлог.';
+  }
+  const log=(v.log||[]).slice(-3).map(x=>esc(x)).join('<br>');
+  const emotes=(v.emote_list||[]).map(e=>`<button class="dk-emote" data-durak-emote="${e.key}">${e.text}</button>`).join('');
+  const feed=(v.chat||[]).slice(-6).map(m=>`<span><b>${m.name||''}</b> ${m.text}</span>`).join('');
+  let end='';
+  if(v.status==='finished'){
+    if(v.mode==='solo')end='<button class="btn" data-durak-solo="1" style="margin-top:10px">Новая партия</button>';
+    else end=(S.room&&S.roomMe===S.room.host_id)
+      ?'<button class="btn" data-durak-start="1" style="margin-top:10px">Новая партия</button>'
+      :'<p class="mu dk-hint">Новую партию запускает создатель комнаты.</p>';
+  }
+  return `<div class="card dk-board">${head}${banner}
+    <div class="dk-opp">${(v.opponents||[]).map(o=>`<div>${esc(o.name||'Соперник')} · карт: <b>${o.count}</b>${o.is_defender?' · 🛡️ защищается':''}${o.passed?' · бито':''}${o.out?' · вышел':''}</div>`).join('')}</div>
+    <div class="dk-meta">Козырь: ${trump} · в колоде: ${v.deck_left} · бито: ${v.discard_count} · лимит атак: ${v.bout_limit}</div>
+    <div class="dk-table">${table}</div>
+    <div class="dk-turn"><b>${turn}</b></div>
+    <div class="dk-actions">${acts.join('')}</div>
+    <div class="dk-hand">${hand}</div>
+    <p class="mu dk-hint">${hint}</p>
+    ${log?`<div class="dk-log">${log}</div>`:''}
+    <div class="dk-emotes">${emotes}</div>
+    <div class="dk-feed">${feed}</div>
+    ${end}
+  </div>`;
+}
+function viewDurakPage(back){
+  const v=S.durak,switcher=`<button class="btn alt sm" data-mode="" style="margin:0 0 12px 8px">👥 Режим</button>`;
+  if(!S.sub.mode)return back+viewModeChoice('durak');
+  if(v&&v.status&&v.mode===S.sub.mode)return back+switcher+dkBoardHtml(v);
+  if(S.sub.mode==='multi')return back+switcher+viewMultiplayer('durak');
+  return back+switcher+`<div class="card"><h2>🃏 Дурак</h2><p class="mu">Классический дурак 1 на 1 против бота. Настрой колоду и режимы, при желании поставь ставку.</p>${dkSetupHtml('data-durak-solo','🃏 Начать партию с ботом')}</div>`;
+}
+async function durakAct(action,body){
+  const r=await act('durak',Object.assign({action},body||{}));
+  if(r.ok)S.durak=r.durak||null;
+  render();
+  return r;
+}
+async function loadDurak(){
+  const r=await api('durak');
+  if(r.ok)S.durak=r.durak||null;
+  if(S.tab==='move'&&S.sub.move==='durak')render();
+}
+async function durakCardTap(code){
+  const v=S.durak;
+  if(!v||!v.my_turn)return toast('Сейчас ход соперника','err');
+  const canPlay=(v.playable||[]).includes(code),canTr=(v.transferable||[]).includes(code);
+  if(canTr&&canPlay){const tr=await dkConfirm('Перевести эту карту на соперника? «Отмена» — побить.');return durakAct(tr?'transfer':'play',{card:code})}
+  if(canTr)return durakAct('transfer',{card:code});
+  if(canPlay)return durakAct('play',{card:code});
+  if(v.cheat_ok){
+    const ok=await dkConfirm('Подложить рубашкой? Карта неправильная: соперник может её поймать до своего хода.');
+    if(ok)return durakAct('play',{card:code,fd:true});
+    return;
+  }
+  toast('Этой картой сейчас нельзя ходить','err');
+}
+
+/* Опрос партии дурака: нужен в мультиплеере (ход соперника, приглашения) и на паузе ставки */
+setInterval(async()=>{
+  if(document.hidden||S.busy||S.tab!=='move'||S.sub.move!=='durak'||!S.sub.mode)return;
+  const before=JSON.stringify([S.durak,S.room,S.roomInvites]);
+  const multi=S.sub.mode==='multi';
+  const [g,rm]=await Promise.all([api('durak'),multi?api('rooms'):Promise.resolve(null)]);
+  if(g.ok)S.durak=g.durak||null;
+  if(rm&&rm.ok)applyRoomState(rm);
+  if(JSON.stringify([S.durak,S.room,S.roomInvites])!==before)render();
+},2500);
+
 /* Опрос партии и комнаты, пока открыты нарды в мультиплеере */
 setInterval(async()=>{
   if(document.hidden||S.busy||S.tab!=='move'||S.sub.move!=='nards'||S.sub.mode!=='multi')return;
@@ -2489,6 +2691,7 @@ async function handleDeepRoom(){
   if(!r.ok){toast(r.msg||'Приглашение не найдено','err');return}
   applyRoomState(r);
   if(r.room.game==='nards'){S.tab='move';S.sub.move='nards';S.sub.mode='multi';return}
+  if(r.room.game==='durak'){S.tab='move';S.sub.move='durak';S.sub.mode='multi';return}
   if(!MP_GAMES[r.room.game]){toast('Эта игра скоро появится','err');return}
   S.tab='work';S.sub.work=r.room.game;S.sub.mode='multi';
 }

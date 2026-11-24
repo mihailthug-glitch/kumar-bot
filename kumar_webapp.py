@@ -21,7 +21,7 @@ from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
 from kumar_warehouse import Warehouse, WarehouseError, WarehouseRoom
 from kumar_lg_room import (ROLE_SWEEP, ROLE_CONVEYOR, SWAP_SECONDS, LOAD_SECONDS,
                            LOAD_REWARD, CONVEYOR, CONVEYOR_RADIUS)
-from kumar_rooms import GAMES as ROOM_GAMES, MAX_PLAYERS as ROOM_MAX_PLAYERS
+from kumar_rooms import GAMES as ROOM_GAMES, capacity as ROOM_CAPACITY
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 import kumar_moves as KM
 import kumar_slots as SL
@@ -31,7 +31,8 @@ CRASH_WAIT_MAX = 20              # сек: долгий запрос Crash не 
 import kumar_fire as FR
 import kumar_fair as FA
 import kumar_notify as NTF
-from kumar_tx import debit as _tx_debit, TxError
+from kumar_tx import debit as _tx_debit, credit as _tx_credit, TxError
+import kumar_durak as DU
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
 from types import SimpleNamespace
@@ -1654,7 +1655,7 @@ class KumarWebApi:
             "game": room.game,
             "game_title": ROOM_GAMES.get(room.game, room.game),
             "host_id": room.host_id,
-            "max_players": ROOM_MAX_PLAYERS,
+            "max_players": ROOM_CAPACITY(room.game),
             "players": [{"id": p, "name": _html.escape(B.resolve_user_display_name(str(p)))} for p in room.players],
             "pending": [{"id": t, "name": _html.escape(B.resolve_user_display_name(str(t)))} for t in room.invites],
         }
@@ -1808,6 +1809,195 @@ class KumarWebApi:
         except NardsError as e:
             raise ApiError(str(e)) from e
         return {"ok": True, "msg": msg, "nards": self._nards_view(uid, match)}
+
+    # ----- дурак: соло против бота или партия в комнате (kumar_durak) -----
+    def _econ_of(self, uid):
+        return self.B.get_user_economy(int(uid))
+
+    def _durak_view(self, uid, match):
+        if not match:
+            return None
+        B = self.B
+        seat = match.seat_of(uid)
+        if seat is None:
+            return None
+        view = match.view(seat)
+        names = {str(s): ("Бот" if owner == "bot" else _html.escape(B.resolve_user_display_name(str(owner))))
+                 for s, owner in match.seats.items()}
+        for item in view["chat"]:
+            item["name"] = names.get(str(item["seat"]), "")
+        for opp in view["opponents"]:
+            opp["name"] = names.get(str(opp["seat"]), "")
+        view["names"] = names
+        view["mode"] = "solo" if "bot" in match.seats.values() else "multi"
+        view["stars_credit"] = int(self._econ_of(uid).get("stars_credit", 0) or 0)
+        view["emote_list"] = [{"key": k, "text": v} for k, v in DU.EMOTES.items()]
+        return view
+
+    def _durak_check_napas(self, match, me):
+        amount = int(match.stake["amount"])
+        for seat, owner in match.seats.items():
+            if owner == "bot":
+                continue
+            if int(self._econ_of(owner).get("balance", 0) or 0) < amount:
+                who = "у тебя" if owner == me else "у соперника"
+                raise ApiError(f"Не хватает напасов на ставку {amount}: {who}.")
+
+    def _durak_begin_napas(self, match, me, now):
+        self._durak_check_napas(match, me)
+        amount = int(match.stake["amount"])
+        for seat, owner in match.seats.items():
+            if owner != "bot":
+                _tx_debit(self._econ_of(owner), amount, reason="Дурак: ставка", now=now)
+        match.begin()
+
+    async def _durak_pay(self, uid, match, now):
+        seat = match.seat_of(uid)
+        if seat is None or match.status != "await_pay" or match.paid[seat]:
+            raise ApiError("Ставка уже внесена или не нужна.")
+        amount = int(match.stake["amount"])
+        econ = self._econ_of(uid)
+        credit = int(econ.get("stars_credit", 0) or 0)
+        if credit >= amount:
+            econ["stars_credit"] = credit - amount
+            match.mark_paid(seat, f"credit:{match.id}:{seat}")
+            DU.try_begin(match)
+            return "Ставка списана с твоего звёздного кредита."
+        try:
+            from aiogram.types import LabeledPrice
+            await asyncio.wait_for(self.B.bot.send_invoice(
+                chat_id=uid, title="Ставка за дурака",
+                description=f"Ставка {amount} ⭐ в партии «Дурак». Выигрыш идёт на звёздный кредит.",
+                payload=DU.stars_payload(match, uid), currency="XTR",
+                prices=[LabeledPrice(label="Ставка", amount=amount)], provider_token=""), timeout=5)
+        except Exception as exc:
+            print(f"[durak] invoice error for {uid}: {exc!r}")
+            raise ApiError("Не удалось отправить счёт. Сначала открой @KNapasovich_bot и нажми /start, затем повтори.")
+        return "Счёт на ставку отправлен в личный чат с ботом. Оплати его там."
+
+    def _durak_cancel(self, match):
+        """Отмена до старта: внесённые Stars возвращаются на звёздный кредит (без возврата в Telegram)."""
+        paid = match.cancel()
+        amount = int(match.stake["amount"]) if match.stake else 0
+        for seat in paid:
+            owner = match.seats[seat]
+            econ = self._econ_of(owner)
+            econ["stars_credit"] = int(econ.get("stars_credit", 0) or 0) + amount
+
+    async def _durak_settle(self, match):
+        """Расчёт один раз: выигравшие делят банк минус комиссию, при ничьей ставки возвращаются."""
+        if match.settled or match.winner is None or not match.stake:
+            return
+        match.settled = True
+        currency = match.stake["currency"]
+        reason = "Дурак: возврат ставки" if match.winner == "draw" else "Дурак: выигрыш"
+        now = self._move_now()
+        for seat, gain in match.settlement().items():
+            owner = match.seats[seat]
+            if owner == "bot" or gain <= 0:
+                continue          # бот играет на казну: его выигрыш никому не начисляем
+            econ = self._econ_of(owner)
+            if currency == "napas":
+                _tx_credit(econ, gain, reason=reason, now=now)
+            else:
+                econ["stars_credit"] = int(econ.get("stars_credit", 0) or 0) + gain
+        await self._save()
+
+    def _durak_msg(self, match, seat):
+        if match.winner is None:
+            return ""
+        res = match.outcome(seat)
+        if res == "win":
+            return "🏆 Ты выиграл партию!"
+        if res == "lose":
+            return "🃏 Ты остался дураком."
+        return "🤝 Ничья: карты кончились у всех." if match.winner == "draw" else "Партия окончена."
+
+    async def get_durak(self, tg, _):
+        uid = int(tg["id"])
+        match = DU.current_match(uid)
+        if match and match.status == "active":
+            match.run_bots()                 # дотягиваем ходы бота, если они ещё не сделаны
+            await self._durak_settle(match)
+        return {"ok": True, "durak": self._durak_view(uid, match)}
+
+    async def act_durak(self, tg, body):
+        uid = int(tg["id"])
+        action = str(body.get("action") or "")
+        now = self._move_now()
+        msg = ""
+        try:
+            if action in ("solo", "start"):
+                if action == "solo":
+                    key, seats = ("solo", uid), {0: uid, 1: "bot"}
+                else:
+                    room = self._rooms().current(uid)
+                    if not room or room.game != "durak":
+                        raise ApiError("Сначала создай комнату для дурака.")
+                    if room.host_id != uid:
+                        raise ApiError("Партию запускает создатель комнаты.")
+                    if len(room.players) < DU.MIN_PLAYERS:
+                        raise ApiError("Нужен хотя бы второй игрок в комнате.")
+                    key, seats = ("room", room.code), dict(enumerate(room.players))
+                DU.forget_stale()
+                old = DU.MATCHES.get(DU.ACTIVE.get(key) or "")
+                if old is not None and old.status == "await_pay":
+                    self._durak_cancel(old)
+                match = DU.DurakMatch(seats, deck_size=body.get("deck", 36),
+                                      transfer=bool(body.get("transfer")), cheat=bool(body.get("cheat")),
+                                      stake=body.get("stake"), rng=random.Random())
+                if match.stake is None:
+                    match.begin()
+                    msg = "Партия началась. Ходи, если твоя очередь."
+                elif match.stake["currency"] == "napas":
+                    self._durak_begin_napas(match, uid, now)
+                    msg = "Партия началась. Ставки внесены."
+                else:
+                    msg = "Партия создана. Внеси ставку Stars, чтобы начать."
+                DU.register_match(key, match, seats.values())
+                if match.status == "active":
+                    match.run_bots()         # бот может ходить первым
+                    await self._durak_settle(match)
+            elif action == "pay":
+                match = DU.current_match(uid)
+                if not match or match.status != "await_pay":
+                    raise ApiError("Ставку сейчас вносить не нужно.")
+                msg = await self._durak_pay(uid, match, now)
+            elif action == "cancel":
+                match = DU.current_match(uid)
+                if not match or match.status != "await_pay":
+                    raise ApiError("Отменять пока нечего.")
+                self._durak_cancel(match)
+                msg = "Партия отменена. Внесённые Stars — на звёздном кредите."
+            elif action == "emote":
+                match = DU.current_match(uid)
+                seat = match.seat_of(uid) if match else None
+                if seat is None:
+                    raise ApiError("Реакции доступны в партии.")
+                match.emote(seat, body.get("key"))
+            elif action in ("play", "take", "pass", "transfer", "accuse"):
+                match = DU.current_match(uid)
+                if not match:
+                    raise ApiError("Партия не найдена. Начни новую.")
+                seat = match.seat_of(uid)
+                if seat is None:
+                    raise ApiError("Ты не игрок этой партии.")
+                if action == "play":
+                    move = {"type": "attack" if match.phase == "attack" else "defend"}
+                    move.update(card=body.get("card"), fd=bool(body.get("fd")))
+                elif action == "transfer":
+                    move = {"type": "transfer", "card": body.get("card"), "fd": bool(body.get("fd"))}
+                else:
+                    move = {"type": action}
+                match.act(seat, move)
+                match.run_bots()
+                await self._durak_settle(match)
+                msg = self._durak_msg(match, seat)
+            else:
+                raise ApiError("Неизвестное действие.")
+        except (DU.DurakError, TxError) as e:
+            raise ApiError(str(e)) from e
+        return {"ok": True, "msg": msg, "durak": self._durak_view(uid, DU.current_match(uid))}
 
     # ----- мультиплеер LG: смена на двоих (метки + конвейер, роли меняются) -----
     def _lg_store(self):
