@@ -63,6 +63,8 @@ POLLINATIONS_IMAGE_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL", "flux").st
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+ANTHROPIC_TEXT_MODEL = os.environ.get("ANTHROPIC_TEXT_MODEL", "claude-haiku-5-5").strip()
 OPENROUTER_TEXT_MODEL = os.environ.get("OPENROUTER_TEXT_MODEL", "openrouter/auto").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "9AjtU6o19uipv7QL8dLL").strip()
@@ -9353,6 +9355,11 @@ async def kumar_territory_watcher_loop():
 @dp.pre_checkout_query()
 async def kumar_donate_pre_checkout(query: types.PreCheckoutQuery):
     payload = str(query.invoice_payload or "")
+    if payload.startswith("durak:"):
+        import kumar_durak as DU
+        ok = DU.precheckout_ok(payload, query.from_user.id, query.currency, query.total_amount)
+        await query.answer(ok=ok, error_message=None if ok else "Ставка уже не нужна или устарела. Открой Дурак заново.")
+        return
     parts = payload.split(":")
     valid = len(parts) == 4 and parts[0] == "kumar_donate" and parts[2].isdigit() and int(parts[2]) == query.from_user.id
     prices = {"support": 25, "mecenat": 100, "vip": 250, "legend": 500}
@@ -9360,9 +9367,39 @@ async def kumar_donate_pre_checkout(query: types.PreCheckoutQuery):
     await query.answer(ok=bool(valid), error_message=None if valid else "Счёт недействителен. Открой магазин Kumar заново.")
 
 
+async def kumar_durak_stars_success(message: types.Message, payment) -> None:
+    """Ставка Stars в «Дураке». Деньги не теряются: либо в партию, либо на звёздный кредит."""
+    import kumar_durak as DU
+    uid, total = message.from_user.id, int(payment.total_amount)
+    res = DU.on_stars_paid(payment.invoice_payload, payment.telegram_payment_charge_id, total)
+    if res["result"] == "paid":
+        started = res["match"].status == "active"
+        text = ("⭐ Ставка внесена, партия началась — возвращайся в мини-апп." if started
+                else "⭐ Ставка внесена. Партия стартует, когда внесут ставки все игроки.")
+    elif res["result"] == "duplicate":
+        text = "⭐ Этот платёж уже учтён."
+    elif res["result"] == "orphan":
+        econ = get_user_economy(uid, message.from_user.full_name)
+        econ["stars_credit"] = int(econ.get("stars_credit", 0) or 0) + total
+        text = (f"⭐ Оплата {total} Stars получена, но партии уже нет. "
+                "Stars зачислены на звёздный кредит: им можно платить ставки в «Дураке».")
+    else:
+        print(f"[durak] не сопоставили платёж {payment.telegram_payment_charge_id} от {uid}")
+        try:
+            await bot.send_message(8647510533, f"⚠️ Дурак: платёж {total} ⭐ не сопоставлен. ID {uid}, charge {payment.telegram_payment_charge_id}")
+        except Exception:
+            pass
+        text = "⭐ Платёж получен, но ставку не удалось сопоставить с партией. Администратор проверит, Stars не пропадут."
+    await save_memory_to_storage(reason="Дурак: ставка Stars")
+    await message.answer(text)
+
+
 @dp.message(F.successful_payment)
 async def kumar_donate_success(message: types.Message):
     payment = message.successful_payment
+    if str(payment.invoice_payload or "").startswith("durak:"):
+        await kumar_durak_stars_success(message, payment)
+        return
     parts = str(payment.invoice_payload or "").split(":")
     if len(parts) != 4 or parts[0] != "kumar_donate" or not parts[2].isdigit() or int(parts[2]) != message.from_user.id:
         return

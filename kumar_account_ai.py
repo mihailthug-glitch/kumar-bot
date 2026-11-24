@@ -272,6 +272,7 @@ class AccountAIManager:
         except Exception:
             pass
         ai = [n for n, v in (("Groq", getattr(self.app, "GROQ_API_KEY", "")), ("OpenAI", getattr(self.app, "OPENAI_API_KEY", "")),
+                             ("Claude", getattr(self.app, "ANTHROPIC_API_KEY", "")),
                              ("Gemini", getattr(self.app, "ai_client", None))) if v]
         lines.append("ИИ-источники: " + (", ".join(ai) or "нет"))
         return "\n".join(lines)

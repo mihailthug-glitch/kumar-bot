@@ -495,8 +495,33 @@ async def recall(client, query: str, own_id: int, include_groups: bool = False) 
 
 # ============================ LLM-помощник (.кратко, .сравни) ============================
 
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+ANTHROPIC_VERSION = "2023-06-01"
+
+
+async def _claude_chat(app, system: str, user: str, max_chars: int = 3500) -> str:
+    """Claude Messages API — резервный текстовый провайдер. Бросает RuntimeError при ошибке."""
+    key = getattr(app, "ANTHROPIC_API_KEY", "")
+    if not key:
+        raise RuntimeError("нет ANTHROPIC_API_KEY")
+    model = getattr(app, "ANTHROPIC_TEXT_MODEL", "") or "claude-haiku-5-5"
+    payload = {"model": model, "max_tokens": 2048, "system": system,
+               "messages": [{"role": "user", "content": user}]}
+    headers = {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+        async with s.post(ANTHROPIC_URL, headers=headers, json=payload) as r:
+            raw = await r.text()
+            if r.status >= 400:
+                raise RuntimeError(f"HTTP {r.status}")
+    data = json.loads(raw)
+    text = "".join(part.get("text", "") for part in data.get("content") or [] if part.get("type") == "text")
+    if not text.strip():
+        raise RuntimeError("пустой ответ")
+    return text.strip()[:max_chars]
+
+
 async def ask_llm(app, system: str, user: str, max_chars: int = 3500) -> str:
-    """Groq → OpenAI → Gemini. Возвращает текст или бросает RuntimeError со списком причин."""
+    """Groq → OpenAI → Claude (резерв) → Gemini. Возвращает текст или бросает RuntimeError со списком причин."""
     errors = []
     key = getattr(app, "GROQ_API_KEY", "")
     if key:
@@ -535,6 +560,11 @@ async def ask_llm(app, system: str, user: str, max_chars: int = 3500) -> str:
                 return text.strip()[:max_chars]
         except Exception as exc:
             errors.append(f"OpenAI: {str(exc)[:60]}")
+    if getattr(app, "ANTHROPIC_API_KEY", ""):
+        try:
+            return await _claude_chat(app, system, user, max_chars)
+        except Exception as exc:
+            errors.append(f"Claude: {str(exc)[:60]}")
     try:
         models = list(app.ACTIVE_MODELS)[:2] or ["gemini-2.5-flash"]
         for model in models:
