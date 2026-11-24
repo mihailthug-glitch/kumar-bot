@@ -269,13 +269,152 @@ body.reduce-motion .premium-frame{animation:none!important}
 .cl-opt:disabled{opacity:.6}
 .cl-opt b{font-variant-numeric:tabular-nums}
 .cl-line{font-size:13px;margin:4px 0;color:var(--tx)}
-/* Дурак — 3D карты, оформления, анимации */
+/* Дурак — 3D стол, веер, колода, козырь, оформления */
 .dk-setup .dk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-.dk-setup .dk-row>.mu{min-width:64px}
-.dk-board{position:relative;perspective:900px}
-.dk-table{display:flex;flex-wrap:wrap;gap:14px;min-height:110px;padding:14px;border-radius:16px;margin:8px 0;background:radial-gradient(ellipse at 50% 30%,#1a5c3a 0%,#0a1f14 70%);border:1px solid #2a6b48;box-shadow:inset 0 0 40px #0008}
-.dk-pair{position:relative;display:flex;align-items:flex-start;animation:dkDeal .35s ease both}
-.dk-def{margin-left:-22px;margin-top:18px;z-index:2}
+.dk-setup .dk-row>.mu{min-width:72px}
+.dk-lobby{padding:4px 0 8px}
+.dk-lobby-hero{
+  position:relative;overflow:hidden;border-radius:18px;padding:22px 18px 18px;
+  background:linear-gradient(145deg,#0f2a1c 0%,#1a3d28 40%,#2a1520 100%);
+  border:1px solid rgba(80,180,120,.2);margin-bottom:14px;
+}
+.dk-lobby-hero::after{
+  content:'';position:absolute;right:-20px;top:-30px;width:140px;height:140px;border-radius:50%;
+  background:radial-gradient(circle,rgba(184,242,60,.12),transparent 70%);pointer-events:none;
+}
+.dk-lobby-hero h2{margin:0 0 6px;font-size:22px;letter-spacing:.02em}
+.dk-lobby-hero p{margin:0;color:var(--mu);font-size:13px;line-height:1.45;max-width:92%}
+.dk-mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.dk-mode-card{
+  padding:16px 12px;border-radius:14px;border:1px solid var(--bd);background:var(--s2);
+  text-align:left;cursor:pointer;transition:border-color .15s,transform .15s;
+}
+.dk-mode-card:active{transform:scale(.98)}
+.dk-mode-card b{display:block;font-size:15px;margin-bottom:4px}
+.dk-mode-card small{color:var(--mu);font-size:12px;line-height:1.35}
+.dk-board{
+  position:relative;perspective:1000px;padding:0!important;overflow:hidden;
+  background:transparent!important;border:none!important;box-shadow:none!important;
+}
+.dk-felt{
+  position:relative;border-radius:20px;padding:12px 10px 8px;
+  background:
+    radial-gradient(ellipse at 50% 40%,#1f6b42 0%,#0d2e1c 55%,#081a10 100%);
+  border:1px solid #2d7a4e;
+  box-shadow:inset 0 0 60px #0009,0 8px 28px #0006;
+  min-height:420px;
+  display:flex;flex-direction:column;
+}
+.dk-topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:0 4px 8px;flex-shrink:0;
+}
+.dk-topbar .tag{font-size:11px}
+.dk-opp-zone{
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  min-height:72px;flex-shrink:0;padding:4px 0 8px;
+}
+.dk-opp-name{font-size:12px;color:rgba(255,255,255,.7);text-align:center}
+.dk-opp-name b{color:#fff}
+.dk-opp-fan{
+  position:relative;height:58px;width:100%;max-width:280px;margin:0 auto;
+}
+.dk-opp-fan .dk-card{
+  position:absolute;left:50%;top:0;margin-left:-22px;
+  width:44px;height:62px;transform-origin:50% 120%;
+  box-shadow:0 2px 6px #0007;
+}
+.dk-mid{
+  flex:1;display:flex;align-items:center;justify-content:center;gap:16px;
+  min-height:130px;padding:8px 4px;position:relative;
+}
+.dk-table-zone{
+  display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;
+  min-height:90px;max-width:62%;
+}
+.dk-pair{
+  position:relative;display:flex;align-items:flex-start;
+  animation:dkDeal .32s cubic-bezier(.2,.8,.2,1) both;
+}
+.dk-def{margin-left:-20px;margin-top:16px;z-index:2}
+.dk-deck-zone{
+  position:relative;width:70px;height:90px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+}
+.dk-deck-stack{
+  position:relative;width:52px;height:74px;
+}
+.dk-deck-stack .dk-card.hid{
+  position:absolute;left:0;top:0;width:52px;height:74px;
+  box-shadow:0 2px 4px #0006;
+}
+.dk-deck-stack .dk-card.hid:nth-child(1){transform:translate(0,0)}
+.dk-deck-stack .dk-card.hid:nth-child(2){transform:translate(1px,-1px)}
+.dk-deck-stack .dk-card.hid:nth-child(3){transform:translate(2px,-2px)}
+.dk-trump{
+  position:absolute;left:50%;top:50%;
+  margin-left:-26px;margin-top:-37px;
+  transform:rotate(-90deg) translateY(28px);
+  transform-origin:center center;
+  z-index:0;width:52px;height:74px;
+  box-shadow:0 3px 10px #0007;
+  animation:dkTrumpIn .45s ease both;
+}
+.dk-deck-count{
+  position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);
+  font-size:11px;color:rgba(255,255,255,.65);white-space:nowrap;
+  background:rgba(0,0,0,.35);padding:2px 8px;border-radius:8px;
+}
+.dk-discard-zone{
+  position:absolute;right:8px;top:50%;transform:translateY(-50%);
+  opacity:.45;pointer-events:none;
+}
+.dk-discard-zone .dk-card{width:28px;height:40px;font-size:9px}
+.dk-turn-bar{
+  text-align:center;padding:6px 8px;font-size:13px;color:#e8f5e9;
+  background:rgba(0,0,0,.25);border-radius:10px;margin:4px 0;
+  flex-shrink:0;
+}
+.dk-turn-bar.me{background:rgba(184,242,60,.15);color:#d4f58a;font-weight:700}
+.dk-my-zone{
+  flex-shrink:0;padding:4px 0 2px;
+  display:flex;flex-direction:column;align-items:center;
+}
+.dk-fan{
+  position:relative;width:100%;height:100px;max-width:360px;margin:0 auto;
+  touch-action:manipulation;
+}
+.dk-fan .dk-hand-card{
+  position:absolute;left:50%;bottom:0;margin-left:-26px;
+  width:52px;height:74px;
+  transform-origin:50% 110%;
+  transform:rotate(var(--a,0deg)) translateY(calc(var(--lift,0px) * -1));
+  transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .2s,filter .2s;
+  cursor:pointer;z-index:1;
+}
+.dk-fan .dk-hand-card:hover,
+.dk-fan .dk-hand-card:focus-visible{
+  z-index:20!important;
+  filter:brightness(1.08);
+  transform:rotate(var(--a,0deg)) translateY(calc(var(--lift,0px) * -1 - 14px)) scale(1.06);
+}
+.dk-fan .dk-hand-card.ok{
+  border-color:var(--lime);
+  box-shadow:0 0 0 2px var(--lime),0 6px 16px #0007,0 0 18px var(--dk-glow);
+}
+.dk-fan .dk-hand-card.ok:hover{filter:brightness(1.12)}
+.dk-actions-bar{
+  display:flex;gap:8px;flex-wrap:wrap;justify-content:center;
+  padding:8px 4px 4px;flex-shrink:0;
+}
+.dk-hint-bar{font-size:12px;color:rgba(255,255,255,.55);text-align:center;padding:2px 8px 6px}
+.dk-footer{padding:8px 4px 0}
+.dk-emotes{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px}
+.dk-emote{padding:6px 9px;border-radius:12px;border:1px solid var(--bd);background:var(--s2);color:var(--tx);font-size:13px}
+.dk-feed{margin-top:6px;font-size:12px;color:var(--mu);display:flex;flex-direction:column;gap:2px;max-height:72px;overflow:auto}
+.dk-log{font-size:11px;color:var(--mu);margin-top:4px;text-align:center}
+.dk-meta-mini{font-size:11px;color:rgba(255,255,255,.5);text-align:center;padding:2px}
+/* базовые карты */
 .dk-card,.dk-hand-card{
   --dk-bg:#f8f5ed;--dk-fg:#1a1c20;--dk-red:#c4262e;--dk-border:rgba(0,0,0,.12);
   --dk-glow:transparent;--dk-shine:rgba(255,255,255,.35);
@@ -286,7 +425,6 @@ body.reduce-motion .premium-frame{animation:none!important}
   border:1.5px solid var(--dk-border);
   box-shadow:0 3px 8px #0005,0 1px 0 var(--dk-shine) inset,0 0 12px var(--dk-glow);
   font-variant-numeric:tabular-nums;transform-style:preserve-3d;
-  transition:transform .2s,box-shadow .25s,filter .25s;
   user-select:none;-webkit-user-select:none;
 }
 .dk-card.red,.dk-hand-card.red{color:var(--dk-red)}
@@ -294,7 +432,7 @@ body.reduce-motion .premium-frame{animation:none!important}
 .dk-card .dk-s,.dk-hand-card .dk-s{font-size:18px;margin-top:2px;opacity:.95}
 .dk-card.hid{
   background:linear-gradient(145deg,#2a1f4e 0%,#15102a 55%,#1a1435 100%);
-  border-color:#5a4a9a;min-width:40px;width:48px;height:70px;padding:0;
+  border-color:#5a4a9a;padding:0;
   box-shadow:0 3px 10px #0007,0 0 0 1px #6b53b8 inset;
 }
 .dk-card.hid::after{
@@ -306,18 +444,13 @@ body.reduce-motion .premium-frame{animation:none!important}
 }
 .dk-card.hid.dk-mini{width:14px;height:20px;min-width:14px;margin-right:3px;vertical-align:middle;box-shadow:none}
 .dk-card.hid.dk-mini::after{inset:2px;border-radius:2px}
-.dk-hand{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px;perspective:600px}
-.dk-hand-card{cursor:pointer;border-radius:9px}
-.dk-hand-card:hover{transform:translateY(-6px) rotateX(6deg) scale(1.04);z-index:5}
-.dk-hand-card.ok{border-color:var(--lime);box-shadow:0 0 0 2px var(--lime),0 4px 14px #0006,0 0 16px var(--dk-glow)}
-.dk-hand-card.ok:active{transform:translateY(-2px) scale(.97)}
-@keyframes dkDeal{from{opacity:0;transform:translateY(18px) scale(.85) rotateX(-12deg)}to{opacity:1;transform:none}}
-@keyframes dkPlay{0%{transform:scale(1.15) rotateY(8deg)}100%{transform:none}}
-@keyframes dkGlowPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.15)}}
-@keyframes dkBlink{0%,100%{box-shadow:0 3px 8px #0005,0 0 14px var(--dk-glow)}50%{box-shadow:0 3px 12px #0006,0 0 28px var(--dk-glow)}}
-@keyframes dkDarkPulse{0%,100%{filter:brightness(1) saturate(1)}50%{filter:brightness(1.08) saturate(1.2)}}
-.dk-pair .dk-card{animation:dkPlay .3s ease both}
-/* --- Оформления карт --- */
+@keyframes dkDeal{from{opacity:0;transform:translateY(14px) scale(.88)}to{opacity:1;transform:none}}
+@keyframes dkTrumpIn{from{opacity:0;transform:rotate(-90deg) translateY(28px) scale(.7)}to{opacity:1;transform:rotate(-90deg) translateY(28px)}}
+@keyframes dkGlowPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.12)}}
+@keyframes dkBlink{0%,100%{box-shadow:0 3px 8px #0005,0 0 14px var(--dk-glow)}50%{box-shadow:0 3px 12px #0006,0 0 26px var(--dk-glow)}}
+@keyframes dkDarkPulse{0%,100%{filter:brightness(1) saturate(1)}50%{filter:brightness(1.08) saturate(1.15)}}
+.dk-pair .dk-card{animation:dkDeal .3s ease both}
+/* скины */
 .dk-skin-default .dk-card,.dk-skin-default .dk-hand-card{--dk-bg:#f8f5ed;--dk-fg:#1a1c20;--dk-red:#c4262e;--dk-border:rgba(0,0,0,.14);--dk-glow:transparent}
 .dk-skin-silver .dk-card,.dk-skin-silver .dk-hand-card{--dk-bg:#e8eef5;--dk-fg:#1e2a38;--dk-red:#b01e28;--dk-border:rgba(120,140,170,.45);--dk-glow:rgba(160,180,210,.35);background:linear-gradient(160deg,#f0f4f9 0%,#d4dde8 100%)}
 .dk-skin-silver .dk-card.hid,.dk-skin-silver .dk-hand-card.hid{background:linear-gradient(145deg,#3a4555,#1c2430);border-color:#7a8fa8}
@@ -336,7 +469,6 @@ body.reduce-motion .premium-frame{animation:none!important}
 .dk-skin-legendary .dk-card,.dk-skin-legendary .dk-hand-card{--dk-bg:#1a0e28;--dk-fg:#e8d0ff;--dk-red:#ff6080;--dk-border:rgba(140,60,200,.6);--dk-glow:rgba(120,40,200,.55);background:linear-gradient(160deg,#2a1838 0%,#140a20 50%,#1e1030 100%);color:var(--dk-fg);animation:dkDarkPulse 2.5s ease-in-out infinite;box-shadow:0 3px 12px #000a,0 0 20px var(--dk-glow),inset 0 0 20px rgba(80,20,120,.3)}
 .dk-skin-legendary .dk-card.red,.dk-skin-legendary .dk-hand-card.red{color:var(--dk-red)}
 .dk-skin-legendary .dk-card.hid,.dk-skin-legendary .dk-hand-card.hid{background:linear-gradient(145deg,#100818,#080410);border-color:#6030a0;box-shadow:0 0 18px rgba(100,40,180,.5)}
-/* Выбор оформлений */
 .dk-skins{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:10px 0}
 .dk-skin-opt{padding:10px;border-radius:12px;border:1.5px solid var(--bd);background:var(--s2);cursor:pointer;text-align:center;transition:border-color .15s,transform .15s}
 .dk-skin-opt:active{transform:scale(.97)}
@@ -348,13 +480,6 @@ body.reduce-motion .premium-frame{animation:none!important}
 .dk-skin-opt .dk-preview .dk-card .dk-s{font-size:13px}
 .dk-skin-opt small{display:block;color:var(--mu);font-size:11px;margin-top:4px}
 .dk-skin-opt .price{color:var(--lime);font-weight:700;font-size:12px}
-.dk-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
-.dk-emotes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.dk-emote{padding:6px 9px;border-radius:12px;border:1px solid var(--bd);background:var(--s2);color:var(--tx);font-size:13px}
-.dk-feed{margin-top:8px;font-size:13px;color:var(--mu);display:flex;flex-direction:column;gap:3px}
-.dk-opp,.dk-meta,.dk-turn{font-size:13px;margin:6px 0}
-.dk-hint{font-size:12px;margin:6px 0 0}
-.dk-log{font-size:12px;color:var(--mu);margin-top:6px}
 .gm-durak{background:linear-gradient(135deg,#14532d 0%,#7f1d1d 100%)}
 
 </style></head><body>
@@ -2678,44 +2803,81 @@ function dkRoomSetup(room){
     ?dkSetupHtml('data-durak-start','▶ Начать партию',room.players.length<2,room.players.length)
     :'<p class="mu" style="font-size:12px">Партию запускает создатель комнаты.</p>';
 }
+function dkFanAngles(n, spread){
+  if(n<=0)return [];
+  if(n===1)return [0];
+  const s=spread||48;
+  const step=s/(n-1);
+  const start=-s/2;
+  return Array.from({length:n},(_,i)=>start+i*step);
+}
+function dkOppFanHtml(count){
+  const n=Math.min(Math.max(+count||0,0),12);
+  if(!n)return '<div class="dk-opp-fan"></div>';
+  const angs=dkFanAngles(n, Math.min(56, 10+n*4));
+  const cards=angs.map((a,i)=>`<span class="dk-card hid" style="transform:rotate(${a.toFixed(1)}deg);z-index:${i}"></span>`).join('');
+  return `<div class="dk-opp-fan">${cards}</div>`;
+}
+function dkMyFanHtml(v){
+  const hand=v.hand||[];
+  if(!hand.length)return '<div class="dk-fan"><p class="mu" style="text-align:center;padding-top:28px">Карт нет</p></div>';
+  const angs=dkFanAngles(hand.length, Math.min(64, 12+hand.length*5));
+  const playable=v.playable||[], transferable=v.transferable||[];
+  const cards=hand.map((c,i)=>{
+    const ok=playable.includes(c)||transferable.includes(c);
+    const a=angs[i];
+    const lift=ok?10:0;
+    return `<button class="dk-hand-card${dkRed(c)?' red':''}${ok?' ok':''}" data-durak-card="${c}" style="--a:${a.toFixed(1)}deg;--lift:${lift}px;z-index:${ok?10+i:i}"><span class="dk-r">${dkRank(c)}</span><span class="dk-s">${dkSuit(c)}</span></button>`;
+  }).join('');
+  return `<div class="dk-fan">${cards}</div>`;
+}
+function dkDeckHtml(v){
+  const left=+v.deck_left||0;
+  const trump=v.trump_card;
+  let stack='';
+  if(left>0){
+    const layers=Math.min(3, left);
+    stack=Array.from({length:layers},()=>'<span class="dk-card hid"></span>').join('');
+  }
+  const trumpHtml=trump?`<span class="dk-trump">${dkFace(trump)}</span>`:'';
+  const label=left>0?`колода · ${left}`:(trump?'козырь последний':'колода пуста');
+  return `<div class="dk-deck-zone">
+    <div class="dk-deck-stack">${trumpHtml}${stack||'<span class="dk-card hid" style="opacity:.25"></span>'}</div>
+    <div class="dk-deck-count">${label}</div>
+  </div>`;
+}
 function dkBoardHtml(v){
   const names=v.names||{},me=v.my_seat;
   const stake=v.stake?` · ставка ${fmt(v.stake.amount)} ${v.stake.currency==='stars'?'⭐':'напасов'}`:'';
   const modeTag=[v.transfer?'переводной':'',v.cheat?'шулер':''].filter(Boolean).join(' · ');
-  const head=`<div class="row between"><b>🃏 Дурак</b><span class="tag">${v.deck_size} карт${modeTag?' · '+modeTag:''}</span></div>
-    <p class="mu dk-hint">${v.mode==='multi'?`За столом ${v.players} игрока`:'С ботом'}${stake}</p>`;
+  const headTags=`<span class="tag">${v.deck_size} карт${modeTag?' · '+modeTag:''}</span>`;
   if(v.status==='await_pay'){
     const paid=!!(v.paid&&v.paid[String(me)]);
-    return `<div class="card dk-board ${dkSkinClass()}">${head}
+    return `<div class="card ${dkSkinClass()}"><div class="row between"><b>🃏 Дурак</b>${headTags}</div>
+      <p class="mu dk-hint">${v.mode==='multi'?`За столом ${v.players} игрока`:'С ботом'}${stake}</p>
       <div class="res">${paid?'Ставка внесена, ждём соперника.':`Внеси ставку ${v.stake.amount} ⭐, чтобы начать.`}</div>
-      <div class="dk-actions">${paid?'':`<button class="btn" data-durak-pay="1">⭐ Внести ${v.stake.amount}</button>`}<button class="btn alt sm" data-durak-cancel="1">Отменить</button></div>
+      <div class="dk-actions-bar">${paid?'':`<button class="btn" data-durak-pay="1">⭐ Внести ${v.stake.amount}</button>`}<button class="btn alt sm" data-durak-cancel="1">Отменить</button></div>
     </div>`;
   }
   let banner='';
   if(v.winner!==null&&v.winner!==undefined){
     const txt=v.result==='win'?'🏆 Ты выиграл партию!':v.result==='lose'?'🃏 Ты остался дураком.':'🤝 Ничья: ставки возвращены.';
-    banner=`<div class="res ${v.result==='win'?'win':(v.result==='lose'?'err':'')}">${txt}</div>`;
+    banner=`<div class="res ${v.result==='win'?'win':(v.result==='lose'?'err':'')}" style="margin:0 0 8px">${txt}</div>`;
   }
-  const trump=v.trump_card?dkFace(v.trump_card):(v.trump?`<b>${DK_SUIT[v.trump]}</b>`:'—');
   const table=(v.table||[]).length
     ?v.table.map(p=>`<div class="dk-pair">${dkPiece(p.att)}${p.def?`<span class="dk-def">${dkPiece(p.def)}</span>`:''}</div>`).join('')
-    :'<p class="mu" style="margin:6px 0">Стол пуст</p>';
-  const turn=v.status==='finished'?'Партия окончена':(v.my_turn?'Твой ход':`Ходит: ${names[String(v.turn)]||'соперник'}`);
+    :'<p class="mu" style="margin:0;opacity:.5;font-size:13px">Стол пуст</p>';
+  const turn=v.status==='finished'?'Партия окончена':(v.my_turn?'🟢 Твой ход':`Ходит: ${names[String(v.turn)]||'соперник'}`);
   const acts=[];
   if(v.can_pass)acts.push('<button class="btn sm" data-durak-pass="1">✋ Бито</button>');
   if(v.can_take)acts.push('<button class="btn alt sm" data-durak-take="1">🙇 Беру</button>');
   if(v.can_accuse)acts.push('<button class="btn red sm" data-durak-accuse="1">🔍 Шулер!</button>');
-  const hand=(v.hand||[]).map(c=>{
-    const ok=(v.playable||[]).includes(c)||(v.transferable||[]).includes(c);
-    return `<button class="dk-hand-card${dkRed(c)?' red':''}${ok?' ok':''}" data-durak-card="${c}"><span class="dk-r">${dkRank(c)}</span><span class="dk-s">${dkSuit(c)}</span></button>`;
-  }).join('')||'<p class="mu">Карт в руке нет</p>';
   let hint='';
   if(v.status==='active'){
     if(!v.my_turn)hint='Ход соперника.';
-    else if(v.phase==='attack')hint=(v.table||[]).length?'Подкинь карту того же ранга или нажми «Бито».':'Заходи любой картой.';
-    else hint='Побей картой той же масти старше или козырем'+(v.transfer?', либо переведи картой того же ранга':'')+'.';
-    if(v.my_turn&&v.cheat_ok)hint+=' 🃏 Можно подложить неправильную карту: нажми на неё и подтверди.';
-    if(v.cheat_used)hint+=' Твой подлог уже использован.';
+    else if(v.phase==='attack')hint=(v.table||[]).length?'Подкинь карту того же ранга или нажми «Бито».':'Ходи любой картой.';
+    else if(v.phase==='defend')hint='Побей карту или возьми стол.';
+    if(v.cheat_ok)hint+=' Можно подложить рубашкой (шулер).';
     if(v.reveal_pending&&!v.can_accuse)hint+=' Соперник может поймать подлог.';
   }
   const log=(v.log||[]).slice(-3).map(x=>esc(x)).join('<br>');
@@ -2723,31 +2885,69 @@ function dkBoardHtml(v){
   const feed=(v.chat||[]).slice(-6).map(m=>`<span><b>${m.name||''}</b> ${m.text}</span>`).join('');
   let end='';
   if(v.status==='finished'){
-    if(v.mode==='solo')end='<button class="btn" data-durak-solo="1" style="margin-top:10px">Новая партия</button>';
+    if(v.mode==='solo')end='<button class="btn" data-durak-solo="1" style="margin-top:8px">Новая партия</button>';
     else end=(S.room&&S.roomMe===S.room.host_id)
-      ?'<button class="btn" data-durak-start="1" style="margin-top:10px">Новая партия</button>'
+      ?'<button class="btn" data-durak-start="1" style="margin-top:8px">Новая партия</button>'
       :'<p class="mu dk-hint">Новую партию запускает создатель комнаты.</p>';
   }
-  return `<div class="card dk-board ${dkSkinClass()}">${head}${banner}
-    <div class="dk-opp">${(v.opponents||[]).map(o=>`<div>${esc(o.name||'Соперник')} · карт: <b>${o.count}</b>${o.is_defender?' · 🛡️ защищается':''}${o.passed?' · бито':''}${o.out?' · вышел':''}</div>`).join('')}</div>
-    <div class="dk-meta">Козырь: ${trump} · в колоде: ${v.deck_left} · бито: ${v.discard_count} · лимит атак: ${v.bout_limit}</div>
-    <div class="dk-table">${table}</div>
-    <div class="dk-turn"><b>${turn}</b></div>
-    <div class="dk-actions">${acts.join('')}</div>
-    <div class="dk-hand">${hand}</div>
-    <p class="mu dk-hint">${hint}</p>
+  const opp=(v.opponents||[])[0]||{};
+  const oppName=esc(opp.name||'Соперник');
+  const oppMeta=`${opp.is_defender?' · 🛡️':''}${opp.passed?' · бито':''}${opp.out?' · вышел':''}`;
+  const discard=v.discard_count?`<div class="dk-discard-zone"><span class="dk-card hid dk-mini"></span><span style="font-size:10px;color:#fff8;margin-left:4px">бито ${v.discard_count}</span></div>`:'';
+
+  return `<div class="dk-board ${dkSkinClass()}">${banner}
+  <div class="dk-felt">
+    <div class="dk-topbar">
+      <b style="color:#fff">🃏 Дурак</b>
+      ${headTags}
+    </div>
+    <div class="dk-opp-zone">
+      <div class="dk-opp-name"><b>${oppName}</b> · ${opp.count||0} карт${oppMeta}</div>
+      ${dkOppFanHtml(opp.count)}
+    </div>
+    <div class="dk-mid">
+      <div class="dk-table-zone">${table}</div>
+      ${dkDeckHtml(v)}
+      ${discard}
+    </div>
+    <div class="dk-turn-bar${v.my_turn?' me':''}">${turn}</div>
+    <div class="dk-my-zone">${dkMyFanHtml(v)}</div>
+    <div class="dk-actions-bar">${acts.join('')}</div>
+    <div class="dk-hint-bar">${hint}</div>
+    <div class="dk-meta-mini">лимит атак: ${v.bout_limit}${(v.opponents||[]).length>1?` · игроков: ${v.players}`:''}${stake}</div>
+  </div>
+  <div class="dk-footer card" style="margin-top:10px;padding:10px">
     ${log?`<div class="dk-log">${log}</div>`:''}
     <div class="dk-emotes">${emotes}</div>
     <div class="dk-feed">${feed}</div>
     ${end}
-  </div>`;
+  </div>
+</div>`;
 }
 function viewDurakPage(back){
-  const v=S.durak,switcher=`<button class="btn alt sm" data-mode="" style="margin:0 0 12px 8px">👥 Режим</button>`;
-  if(!S.sub.mode)return back+viewModeChoice('durak');
+  const v=S.durak;
+  const switcher=`<button class="btn alt sm" data-mode="" style="margin:0 0 12px">← Режим</button>`;
+  if(!S.sub.mode){
+    return back+`<div class="dk-lobby">
+      <div class="dk-lobby-hero">
+        <h2>🃏 Дурак</h2>
+        <p>Классика, переводной и шулер. Колода 24 / 36 / 52, ставки напасами или Stars, реакции за столом.</p>
+      </div>
+      <div class="dk-mode-grid">
+        <button class="dk-mode-card" data-mode-set="solo"><b>🙋 С ботом</b><small>Одиночная партия · настрой колоду и оформление</small></button>
+        <button class="dk-mode-card" data-mode-set="multi"><b>👥 С другом</b><small>Комната по коду или приглашению</small></button>
+      </div>
+    </div>`;
+  }
   if(v&&v.status&&v.mode===S.sub.mode)return back+switcher+dkBoardHtml(v);
   if(S.sub.mode==='multi')return back+switcher+viewMultiplayer('durak');
-  return back+switcher+`<div class="card"><h2>🃏 Дурак</h2><p class="mu">Классический дурак 1 на 1 против бота. Настрой колоду и режимы, при желании поставь ставку.</p>${dkSetupHtml('data-durak-solo','🃏 Начать партию с ботом')}</div>`;
+  return back+switcher+`<div class="card dk-lobby">
+    <div class="dk-lobby-hero" style="margin-bottom:12px">
+      <h2>Партия с ботом</h2>
+      <p>Выбери колоду, режимы, оформление карт и ставку — затем начинай.</p>
+    </div>
+    ${dkSetupHtml('data-durak-solo','🃏 Начать партию')}
+  </div>`;
 }
 async function durakAct(action,body){
   const r=await act('durak',Object.assign({action},body||{}));
