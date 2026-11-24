@@ -11,13 +11,8 @@ from dataclasses import dataclass, field
 
 GAMES = {"lg": "LG — Подметальщик", "warehouse": "Склад Кумара", "nards": "Нарды", "durak": "Дурак"}
 MAX_PLAYERS = 2
-GAME_CAPACITY = {"durak": 4}  # за столом дурака до 4 игроков, остальные игры на двоих
 ROOM_IDLE_TTL = 2 * 3600      # комната без активности закрывается через 2 часа
 INVITE_TTL = 10 * 60          # приглашение живёт 10 минут
-
-
-def capacity(game: str) -> int:
-    return GAME_CAPACITY.get(game, MAX_PLAYERS)
 
 
 class RoomError(Exception):
@@ -113,7 +108,7 @@ class RoomManager:
         if uid in room.players:
             room.invites.pop(uid, None)
             return room
-        if len(room.players) >= capacity(room.game):
+        if len(room.players) >= MAX_PLAYERS:
             raise RoomError("В комнате уже нет свободных мест.")
         self.leave(uid)
         room.players.append(uid)
@@ -128,7 +123,7 @@ class RoomManager:
         room = self.current(from_uid)
         if not room:
             raise RoomError("Сначала создай комнату.")
-        if len(room.players) >= capacity(room.game):
+        if len(room.players) >= MAX_PLAYERS:
             raise RoomError("В комнате уже нет свободных мест.")
         if to_uid in room.players:
             raise RoomError("Этот игрок уже в комнате.")

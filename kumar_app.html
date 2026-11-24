@@ -2541,19 +2541,19 @@ function dkConfirm(msg){
   });
 }
 function dkBody(){const c=S.dk;return{deck:c.deck,transfer:c.transfer,cheat:c.cheat,stake:c.cur==='none'?null:{currency:c.cur,amount:c.amount}}}
-function dkSetupHtml(attr,label,disabled,players){
-  const c=S.dk,credit=(S.durak&&S.durak.stars_credit)||0,n=players||2,bank=n*c.amount,net=Math.floor(bank*0.95);
+function dkSetupHtml(attr,label,disabled){
+  const c=S.dk,credit=(S.durak&&S.durak.stars_credit)||0;
   const deck=[24,36,52].map(n=>`<button class="${c.deck===n?'on':''}" data-durak-cfg="${n}">${n}</button>`).join('');
   const cur=[['none','Без ставки'],['napas','Напасы'],['stars','⭐ Stars']].map(([k,l])=>`<button class="${c.cur===k?'on':''}" data-durak-cur="${k}">${l}</button>`).join('');
   const amounts=c.cur==='stars'?[10,25,50,100]:[10,50,100,500];
   const chips=amounts.map(v=>`<button class="${c.amount===v?'on':''}" data-durak-amt="${v}">${v}</button>`).join('');
   let note='Партия на интерес: ни выигрыша, ни проигрыша.';
-  if(c.cur==='napas')note=`Банк ${fmt(bank)} напасов (за столом ${n}, по ${fmt(c.amount)} с каждого), комиссия 5%: выигравшие делят ${fmt(net)}. Ставку списывают в начале партии.`;
-  if(c.cur==='stars')note=`Банк ${bank} ⭐ (за столом ${n}), комиссия 5%: выигравшие делят ${net} ⭐. Ставку вносишь через счёт Telegram. Выигрыш идёт на звёздный кредит (сейчас ${credit} ⭐). Вывод Stars делает администратор.`;
+  if(c.cur==='napas')note=`Банк ${fmt(2*c.amount)} напасов, комиссия 5%: победитель получит ${fmt(Math.floor(2*c.amount*0.95))}. Ставку списывают в начале партии.`;
+  if(c.cur==='stars')note=`Банк ${2*c.amount} ⭐, комиссия 5%. Ставку вносишь через счёт Telegram. Выигрыш идёт на звёздный кредит (сейчас ${credit} ⭐). Вывод Stars делает администратор.`;
   return `<div class="dk-setup">
     <div class="dk-row"><span class="mu">Колода</span><div class="chips">${deck}</div></div>
     <div class="dk-row"><button class="${c.transfer?'on':''}" data-durak-tog="transfer">↪️ Переводной</button><button class="${c.cheat?'on':''}" data-durak-tog="cheat">🃏 Шулер</button></div>
-    <p class="mu dk-hint">Переводной: атаку можно перевести картой того же ранга. Шулер: раз за партию можно подложить неправильную карту рубашкой, любой другой игрок может её поймать.</p>
+    <p class="mu dk-hint">Переводной: атаку можно перевести картой того же ранга. Шулер: раз за партию можно подложить неправильную карту рубашкой, соперник может её поймать.</p>
     <div class="dk-row"><span class="mu">Ставка</span><div class="chips">${cur}</div></div>
     ${c.cur==='none'?'':`<div class="dk-row"><div class="chips">${chips}</div><input id="dk-amount" inputmode="numeric" value="${c.amount}" style="width:110px"></div>`}
     <p class="mu dk-hint">${note}</p>
@@ -2562,15 +2562,17 @@ function dkSetupHtml(attr,label,disabled,players){
 }
 function dkRoomSetup(room){
   return S.roomMe===room.host_id
-    ?dkSetupHtml('data-durak-start','▶ Начать партию',room.players.length<2,room.players.length)
+    ?dkSetupHtml('data-durak-start','▶ Начать партию',room.players.length<2)
     :'<p class="mu" style="font-size:12px">Партию запускает создатель комнаты.</p>';
 }
 function dkBoardHtml(v){
   const names=v.names||{},me=v.my_seat;
+  const opp=(me===null||me===undefined)?null:1-me;
+  const oppName=opp===null?'Соперник':(names[String(opp)]||'Соперник');
   const stake=v.stake?` · ставка ${fmt(v.stake.amount)} ${v.stake.currency==='stars'?'⭐':'напасов'}`:'';
   const modeTag=[v.transfer?'переводной':'',v.cheat?'шулер':''].filter(Boolean).join(' · ');
   const head=`<div class="row between"><b>🃏 Дурак</b><span class="tag">${v.deck_size} карт${modeTag?' · '+modeTag:''}</span></div>
-    <p class="mu dk-hint">${v.mode==='multi'?`За столом ${v.players} игрока`:'С ботом'}${stake}</p>`;
+    <p class="mu dk-hint">${v.mode==='multi'?'С игроком':'С ботом'}${stake}</p>`;
   if(v.status==='await_pay'){
     const paid=!!(v.paid&&v.paid[String(me)]);
     return `<div class="card dk-board">${head}
@@ -2580,8 +2582,8 @@ function dkBoardHtml(v){
   }
   let banner='';
   if(v.winner!==null&&v.winner!==undefined){
-    const txt=v.result==='win'?'🏆 Ты выиграл партию!':v.result==='lose'?'🃏 Ты остался дураком.':'🤝 Ничья: ставки возвращены.';
-    banner=`<div class="res ${v.result==='win'?'win':(v.result==='lose'?'err':'')}">${txt}</div>`;
+    const txt=v.winner==='draw'?'🤝 Ничья: карты кончились у обоих.':v.winner===me?'🏆 Ты выиграл партию!':'🃏 Ты остался дураком.';
+    banner=`<div class="res ${v.winner===me?'win':(v.winner==='draw'?'':'err')}">${txt}</div>`;
   }
   const trump=v.trump_card?dkFace(v.trump_card):(v.trump?`<b>${DK_SUIT[v.trump]}</b>`:'—');
   const table=(v.table||[]).length
@@ -2616,7 +2618,7 @@ function dkBoardHtml(v){
       :'<p class="mu dk-hint">Новую партию запускает создатель комнаты.</p>';
   }
   return `<div class="card dk-board">${head}${banner}
-    <div class="dk-opp">${(v.opponents||[]).map(o=>`<div>${esc(o.name||'Соперник')} · карт: <b>${o.count}</b>${o.is_defender?' · 🛡️ защищается':''}${o.passed?' · бито':''}${o.out?' · вышел':''}</div>`).join('')}</div>
+    <div class="dk-opp">${oppName} · карт: <b>${v.opp_count}</b> ${Array.from({length:Math.min(v.opp_count||0,12)},()=>'<span class="dk-card hid dk-mini"></span>').join('')}</div>
     <div class="dk-meta">Козырь: ${trump} · в колоде: ${v.deck_left} · бито: ${v.discard_count} · лимит атак: ${v.bout_limit}</div>
     <div class="dk-table">${table}</div>
     <div class="dk-turn"><b>${turn}</b></div>

@@ -113,9 +113,9 @@ class DurakApiTests(unittest.IsolatedAsyncioTestCase):
         v = await self.play_out_solo()
         self.assertEqual(v["status"], "finished")
         bal = self.B.econ[1]["balance"]
-        if v["result"] == "win":
+        if v["winner"] == 0:
             self.assertEqual(bal, 900 + DU.payout(100))
-        elif v["result"] == "refund":
+        elif v["winner"] == "draw":
             self.assertEqual(bal, 1000)
         else:
             self.assertEqual(bal, 900)
@@ -165,9 +165,9 @@ class DurakApiTests(unittest.IsolatedAsyncioTestCase):
         v = await self.play_out_solo()
         bal_napas = self.B.econ[1]["balance"]
         self.assertEqual(bal_napas, 1000)            # напасы не трогаем
-        if v["result"] == "win":
+        if v["winner"] == 0:
             self.assertEqual(self.B.econ[1]["stars_credit"], DU.payout(10))
-        elif v["result"] == "refund":
+        elif v["winner"] == "draw":
             self.assertEqual(self.B.econ[1]["stars_credit"], 10)
         else:
             self.assertEqual(self.B.econ[1]["stars_credit"], 0)
@@ -238,7 +238,7 @@ class DurakApiTests(unittest.IsolatedAsyncioTestCase):
         # выигрыш: банк 2×100 минус 5% = 190 к балансу, проигрыш: ничего сверх ставки, ничья: ставка назад
         await self.act(1, "solo", stake={"currency": "napas", "amount": 100})
         m = DU.current_match(1)
-        m.winner, m.winners, m.durak = "over", [0], 1
+        m.winner, m.durak = 0, 1
         await self.api._durak_settle(m)
         self.assertEqual(self.B.econ[1]["balance"], 900 + 190)
         await self.api._durak_settle(m)              # второй раз не начисляем
@@ -249,7 +249,7 @@ class DurakApiTests(unittest.IsolatedAsyncioTestCase):
         self.api._rooms().join(1, room.code)
         await self.act(2, "start", stake={"currency": "napas", "amount": 100})
         m2 = DU.current_match(2)
-        m2.winner, m2.winners, m2.durak = "draw", [], None
+        m2.winner, m2.durak = "draw", None
         await self.api._durak_settle(m2)
         self.assertEqual(self.B.econ[2]["balance"], 900)   # 900 − 100 списали при старте + 100 вернули
         self.assertEqual(self.B.econ[1]["balance"], 1090)  # 1090 − 100 + 100
@@ -259,38 +259,10 @@ class DurakApiTests(unittest.IsolatedAsyncioTestCase):
         await self.act(1, "solo", stake={"currency": "stars", "amount": 50})
         await self.act(1, "pay")
         m = DU.current_match(1)
-        m.winner, m.winners, m.durak = "over", [1], 0
+        m.winner, m.durak = 1, 0
         await self.api._durak_settle(m)
         self.assertEqual(self.B.econ[1]["stars_credit"], 0)
         self.assertEqual(self.B.econ[1]["balance"], 1000)
-
-    async def test_three_players_room_napas_and_split_pot(self):
-        self.B.econ[3] = {"balance": 1000, "authority": 0}
-        room = self.api._rooms().create(1, "durak")
-        self.api._rooms().join(2, room.code)
-        self.api._rooms().join(3, room.code)
-        await self.act(1, "start", stake={"currency": "napas", "amount": 100})
-        for uid in (1, 2, 3):
-            self.assertEqual(self.B.econ[uid]["balance"], 900)
-        view = (await self.api.get_durak(tg(2), None))["durak"]
-        self.assertEqual(view["players"], 3)
-        self.assertEqual(len(view["opponents"]), 2)
-        m = DU.current_match(1)
-        m.winner, m.winners, m.durak = "over", [0, 2], 1
-        await self.api._durak_settle(m)
-        self.assertEqual(self.B.econ[1]["balance"], 900 + 143)
-        self.assertEqual(self.B.econ[3]["balance"], 900 + 142)
-        self.assertEqual(self.B.econ[2]["balance"], 900)
-
-    async def test_room_holds_four_for_durak_only(self):
-        from kumar_rooms import RoomError
-        room = self.api._rooms().create(1, "durak")
-        for uid in (2, 3, 4):
-            self.B.econ.setdefault(uid, {"balance": 0, "authority": 0})
-            self.api._rooms().join(uid, room.code)
-        self.B.econ[5] = {"balance": 0, "authority": 0}
-        with self.assertRaises(RoomError):
-            self.api._rooms().join(5, room.code)
 
     async def test_cancelled_match_then_late_stars_payment_is_orphan(self):
         await self.act(1, "solo", stake={"currency": "stars", "amount": 30})

@@ -21,7 +21,7 @@ from kumar_contacts import Contacts, NPCS, garage, vehicle, maloy_active
 from kumar_warehouse import Warehouse, WarehouseError, WarehouseRoom
 from kumar_lg_room import (ROLE_SWEEP, ROLE_CONVEYOR, SWAP_SECONDS, LOAD_SECONDS,
                            LOAD_REWARD, CONVEYOR, CONVEYOR_RADIUS)
-from kumar_rooms import GAMES as ROOM_GAMES, capacity as ROOM_CAPACITY
+from kumar_rooms import GAMES as ROOM_GAMES, MAX_PLAYERS as ROOM_MAX_PLAYERS
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 import kumar_moves as KM
 import kumar_slots as SL
@@ -1655,7 +1655,7 @@ class KumarWebApi:
             "game": room.game,
             "game_title": ROOM_GAMES.get(room.game, room.game),
             "host_id": room.host_id,
-            "max_players": ROOM_CAPACITY(room.game),
+            "max_players": ROOM_MAX_PLAYERS,
             "players": [{"id": p, "name": _html.escape(B.resolve_user_display_name(str(p)))} for p in room.players],
             "pending": [{"id": t, "name": _html.escape(B.resolve_user_display_name(str(t)))} for t in room.invites],
         }
@@ -1826,8 +1826,6 @@ class KumarWebApi:
                  for s, owner in match.seats.items()}
         for item in view["chat"]:
             item["name"] = names.get(str(item["seat"]), "")
-        for opp in view["opponents"]:
-            opp["name"] = names.get(str(opp["seat"]), "")
         view["names"] = names
         view["mode"] = "solo" if "bot" in match.seats.values() else "multi"
         view["stars_credit"] = int(self._econ_of(uid).get("stars_credit", 0) or 0)
@@ -1885,17 +1883,22 @@ class KumarWebApi:
             econ["stars_credit"] = int(econ.get("stars_credit", 0) or 0) + amount
 
     async def _durak_settle(self, match):
-        """Расчёт один раз: выигравшие делят банк минус комиссию, при ничьей ставки возвращаются."""
+        """Расчёт один раз: победитель получает банк минус комиссию, при ничьей — ставку назад."""
         if match.settled or match.winner is None or not match.stake:
             return
         match.settled = True
-        currency = match.stake["currency"]
-        reason = "Дурак: возврат ставки" if match.winner == "draw" else "Дурак: выигрыш"
+        amount, currency = int(match.stake["amount"]), match.stake["currency"]
         now = self._move_now()
-        for seat, gain in match.settlement().items():
-            owner = match.seats[seat]
-            if owner == "bot" or gain <= 0:
-                continue          # бот играет на казну: его выигрыш никому не начисляем
+        for seat, owner in match.seats.items():
+            if owner == "bot":
+                continue
+            outcome = match.outcome(seat)
+            if outcome == "win":
+                gain, reason = DU.payout(amount), "Дурак: выигрыш"
+            elif outcome == "refund":
+                gain, reason = amount, "Дурак: возврат ставки"
+            else:
+                continue
             econ = self._econ_of(owner)
             if currency == "napas":
                 _tx_credit(econ, gain, reason=reason, now=now)
@@ -1906,12 +1909,11 @@ class KumarWebApi:
     def _durak_msg(self, match, seat):
         if match.winner is None:
             return ""
-        res = match.outcome(seat)
-        if res == "win":
+        if match.winner == "draw":
+            return "🤝 Ничья: карты кончились у обоих."
+        if match.winner == seat:
             return "🏆 Ты выиграл партию!"
-        if res == "lose":
-            return "🃏 Ты остался дураком."
-        return "🤝 Ничья: карты кончились у всех." if match.winner == "draw" else "Партия окончена."
+        return "🃏 Ты остался дураком." if match.durak == seat else "Партия окончена."
 
     async def get_durak(self, tg, _):
         uid = int(tg["id"])
@@ -1936,9 +1938,10 @@ class KumarWebApi:
                         raise ApiError("Сначала создай комнату для дурака.")
                     if room.host_id != uid:
                         raise ApiError("Партию запускает создатель комнаты.")
-                    if len(room.players) < DU.MIN_PLAYERS:
-                        raise ApiError("Нужен хотя бы второй игрок в комнате.")
-                    key, seats = ("room", room.code), dict(enumerate(room.players))
+                    if len(room.players) < 2:
+                        raise ApiError("Нужен второй игрок в комнате.")
+                    guest = next(p for p in room.players if p != uid)
+                    key, seats = ("room", room.code), {0: uid, 1: guest}
                 DU.forget_stale()
                 old = DU.MATCHES.get(DU.ACTIVE.get(key) or "")
                 if old is not None and old.status == "await_pay":
