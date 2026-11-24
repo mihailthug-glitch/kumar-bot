@@ -62,6 +62,8 @@ POLLINATIONS_API_KEY = os.environ.get("POLLINATIONS_API_KEY", "").strip()
 POLLINATIONS_IMAGE_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL", "flux").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_TEXT_MODEL = os.environ.get("OPENROUTER_TEXT_MODEL", "openrouter/auto").strip()
 ELEVENLABS_API_KEY = os.environ.get("ELEVENLABS_API_KEY", "").strip()
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "9AjtU6o19uipv7QL8dLL").strip()
 ELEVENLABS_TTS_MODEL = os.environ.get("ELEVENLABS_TTS_MODEL", "eleven_multilingual_v2").strip()
@@ -2070,6 +2072,54 @@ async def groq_chat_fallback(prompt: str, system_prompt: str) -> str | None:
     return None
 
 
+async def openrouter_chat_fallback(prompt: str, system_prompt: str) -> str | None:
+    """Четвёртый резерв: OpenRouter (единый OpenAI-совместимый API к разным моделям)."""
+    if not OPENROUTER_API_KEY:
+        MODEL_STATUS["openrouter_text"] = "OPENROUTER_API_KEY не задан"
+        return None
+    metric_key, started = _ai_metric_start("OpenRouter", OPENROUTER_TEXT_MODEL)
+    url = "https://openrouter.ai/api/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+        "X-Title": "Kumar Bot",
+    }
+    payload = {"model": OPENROUTER_TEXT_MODEL, "messages": [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": prompt},
+    ], "max_tokens": 260}
+    try:
+        timeout = aiohttp.ClientTimeout(total=40)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, headers=headers, json=payload) as response:
+                raw = await response.text()
+                if response.status >= 400:
+                    _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
+                    MODEL_STATUS["openrouter_text"] = f"HTTP {response.status}: {raw[:160]}"
+                    print(f"[OpenRouter fallback] HTTP {response.status}: {raw[:400]}")
+                    return None
+                data = json.loads(raw)
+                _ai_metric_finish(metric_key, started, True, "HTTP OK", response.headers)
+        choices = data.get("choices") or []
+        content = (choices[0].get("message") or {}).get("content") if choices else ""
+        if isinstance(content, list):
+            content = "".join(str(x.get("text", "")) for x in content if isinstance(x, dict))
+        result = str(content or "").strip()
+        if result:
+            used = data.get("model") or OPENROUTER_TEXT_MODEL
+            MODEL_STATUS["openrouter_text"] = f"OK ✅ ({used})"
+            return result
+        MODEL_STATUS["openrouter_text"] = "Пустой ответ"
+    except asyncio.TimeoutError:
+        _ai_metric_finish(metric_key, started, False, "Таймаут")
+        MODEL_STATUS["openrouter_text"] = "Таймаут"
+    except Exception as exc:
+        _ai_metric_finish(metric_key, started, False, str(exc)[:100])
+        MODEL_STATUS["openrouter_text"] = str(exc)[:160]
+        print(f"[OpenRouter fallback error]: {exc}")
+    return None
+
+
 async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
     """Резервный текстовый ответ через OpenAI API без дополнительного SDK."""
     if not OPENAI_API_KEY:
@@ -2272,13 +2322,18 @@ async def generate_kumar_reply(
             if profile is not None:
                 observe(profile, "ai_chat")
             return answer_text
+        answer_text = await openrouter_chat_fallback(prompt, sys_prompt)
+        if answer_text:
+            if profile is not None:
+                observe(profile, "ai_chat")
+            return answer_text
     if profile is not None:
         observe(profile, "ai_chat", False)
     if fallback_text:
         return fallback_text
     if gemini_safety_blocked:
         return "Не, братан, этот запрос заблокирован фильтром безопасности. Попробуй переформулировать."
-    return "Бля, братан, сейчас недоступны Gemini, OpenAI и Groq. Проверь ключи и лимиты в /debug."
+    return "Бля, братан, сейчас недоступны Gemini, OpenAI, Groq и OpenRouter. Проверь ключи и лимиты в /debug."
 
 async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
     clean_sit = situation.strip()[:400]
