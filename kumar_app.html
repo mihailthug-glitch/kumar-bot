@@ -286,12 +286,20 @@ body.reduce-motion .premium-frame{animation:none!important}
 .dk-lobby-hero p{margin:0;color:var(--mu);font-size:13px;line-height:1.45;max-width:92%}
 .dk-mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
 .dk-mode-card{
-  padding:16px 12px;border-radius:14px;border:1px solid var(--bd);background:var(--s2);
-  text-align:left;cursor:pointer;transition:border-color .15s,transform .15s;
+  padding:16px 12px;border-radius:14px;border:1px solid var(--bd);background:var(--s2)!important;
+  color:var(--tx)!important;text-align:left;cursor:pointer;transition:border-color .15s,transform .15s,background .15s;
 }
 .dk-mode-card:active{transform:scale(.98)}
-.dk-mode-card b{display:block;font-size:15px;margin-bottom:4px}
+.dk-mode-card:hover{border-color:rgba(184,242,60,.35)}
+.dk-mode-card b{display:block;font-size:15px;margin-bottom:4px;color:var(--tx)}
 .dk-mode-card small{color:var(--mu);font-size:12px;line-height:1.35}
+.dk-setup button{
+  background:var(--s2);color:var(--tx);border-radius:10px;padding:8px 12px;font-weight:700;
+  border:1px solid var(--bd);font-size:13px;
+}
+.dk-setup button.on{background:var(--lime)!important;color:#10150a!important;border-color:transparent}
+.dk-setup .chips{flex:1;min-width:0}
+.dk-setup .chips button{flex:1;min-width:44px}
 .dk-board{
   position:relative;perspective:1000px;padding:0!important;overflow:hidden;
   background:transparent!important;border:none!important;box-shadow:none!important;
@@ -316,14 +324,7 @@ body.reduce-motion .premium-frame{animation:none!important}
 }
 .dk-opp-name{font-size:12px;color:rgba(255,255,255,.7);text-align:center}
 .dk-opp-name b{color:#fff}
-.dk-opp-fan{
-  position:relative;height:58px;width:100%;max-width:280px;margin:0 auto;
-}
-.dk-opp-fan .dk-card{
-  position:absolute;left:50%;top:0;margin-left:-22px;
-  width:44px;height:62px;transform-origin:50% 120%;
-  box-shadow:0 2px 6px #0007;
-}
+
 .dk-mid{
   flex:1;display:flex;align-items:center;justify-content:center;gap:16px;
   min-height:130px;padding:8px 4px;position:relative;
@@ -381,22 +382,31 @@ body.reduce-motion .premium-frame{animation:none!important}
   display:flex;flex-direction:column;align-items:center;
 }
 .dk-fan{
-  position:relative;width:100%;height:100px;max-width:360px;margin:0 auto;
+  position:relative;width:100%;height:110px;max-width:100%;margin:0 auto;
   touch-action:manipulation;
 }
 .dk-fan .dk-hand-card{
-  position:absolute;left:50%;bottom:0;margin-left:-26px;
-  width:52px;height:74px;
-  transform-origin:50% 110%;
-  transform:rotate(var(--a,0deg)) translateY(calc(var(--lift,0px) * -1));
-  transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .2s,filter .2s;
+  position:absolute;left:50%;bottom:4px;
+  width:54px;height:78px;margin-left:-27px;
+  transform-origin:50% 100%;
+  transform:translateX(var(--x,0px)) rotate(var(--a,0deg)) translateY(calc(var(--lift,0px) * -1));
+  transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,filter .2s;
   cursor:pointer;z-index:1;
 }
 .dk-fan .dk-hand-card:hover,
 .dk-fan .dk-hand-card:focus-visible{
-  z-index:20!important;
-  filter:brightness(1.08);
-  transform:rotate(var(--a,0deg)) translateY(calc(var(--lift,0px) * -1 - 14px)) scale(1.06);
+  z-index:30!important;
+  filter:brightness(1.1);
+  transform:translateX(var(--x,0px)) rotate(var(--a,0deg)) translateY(calc(var(--lift,0px) * -1 - 16px)) scale(1.08);
+}
+.dk-opp-fan{
+  position:relative;height:64px;width:100%;max-width:320px;margin:0 auto;
+}
+.dk-opp-fan .dk-card{
+  position:absolute;left:50%;top:0;margin-left:-22px;
+  width:44px;height:62px;transform-origin:50% 100%;
+  box-shadow:0 2px 6px #0007;
+  transform:translateX(var(--x,0px)) rotate(var(--a,0deg));
 }
 .dk-fan .dk-hand-card.ok{
   border-color:var(--lime);
@@ -2789,7 +2799,7 @@ function dkSetupHtml(attr,label,disabled,players){
   if(c.cur==='stars')note=`Банк ${bank} ⭐ (за столом ${n}), комиссия 5%: выигравшие делят ${net} ⭐. Ставку вносишь через счёт Telegram. Выигрыш идёт на звёздный кредит (сейчас ${credit} ⭐). Вывод Stars делает администратор.`;
   return `<div class="dk-setup">
     <div class="dk-row"><span class="mu">Колода</span><div class="chips">${deck}</div></div>
-    <div class="dk-row"><button class="${c.transfer?'on':''}" data-durak-tog="transfer">↪️ Переводной</button><button class="${c.cheat?'on':''}" data-durak-tog="cheat">🃏 Шулер</button></div>
+    <div class="dk-row"><span class="mu">Режим</span><div class="chips"><button type="button" class="${c.transfer?'on':''}" data-durak-tog="transfer">↪️ Переводной</button><button type="button" class="${c.cheat?'on':''}" data-durak-tog="cheat">🃏 Шулер</button></div></div>
     <p class="mu dk-hint">Переводной: атаку можно перевести картой того же ранга. Шулер: раз за партию можно подложить неправильную карту рубашкой, любой другой игрок может её поймать.</p>
     <div class="dk-row"><span class="mu">Ставка</span><div class="chips">${cur}</div></div>
     ${c.cur==='none'?'':`<div class="dk-row"><div class="chips">${chips}</div><input id="dk-amount" inputmode="numeric" value="${c.amount}" style="width:110px"></div>`}
@@ -2803,31 +2813,40 @@ function dkRoomSetup(room){
     ?dkSetupHtml('data-durak-start','▶ Начать партию',room.players.length<2,room.players.length)
     :'<p class="mu" style="font-size:12px">Партию запускает создатель комнаты.</p>';
 }
-function dkFanAngles(n, spread){
-  if(n<=0)return [];
-  if(n===1)return [0];
-  const s=spread||48;
-  const step=s/(n-1);
-  const start=-s/2;
-  return Array.from({length:n},(_,i)=>start+i*step);
+function dkFanLayout(n, cardW, maxWidth, maxAngle){
+  /* Каждая карта смещена по X + лёгкий угол — видно все */
+  n=Math.max(0, n|0);
+  if(!n)return [];
+  cardW=cardW||54;
+  maxWidth=maxWidth||Math.min(340, (typeof window!=='undefined'?(window.innerWidth||360):360)-36);
+  maxAngle=maxAngle||28;
+  if(n===1)return [{x:0,a:0}];
+  /* шаг такой, чтобы карты чуть перекрывались, но каждая была читаема */
+  const overlap=Math.max(18, Math.min(cardW-16, cardW - (maxWidth-cardW)/(n-1)));
+  const step=cardW-overlap;
+  const total=(n-1)*step;
+  const start=-total/2;
+  const angStep=Math.min(maxAngle, 6+(n*1.2))/(n-1);
+  const angStart=-(angStep*(n-1))/2;
+  return Array.from({length:n},(_,i)=>({x:start+i*step, a:angStart+i*angStep}));
 }
 function dkOppFanHtml(count){
   const n=Math.min(Math.max(+count||0,0),12);
   if(!n)return '<div class="dk-opp-fan"></div>';
-  const angs=dkFanAngles(n, Math.min(56, 10+n*4));
-  const cards=angs.map((a,i)=>`<span class="dk-card hid" style="transform:rotate(${a.toFixed(1)}deg);z-index:${i}"></span>`).join('');
+  const layout=dkFanLayout(n, 44, 280, 22);
+  const cards=layout.map((p,i)=>`<span class="dk-card hid" style="--x:${p.x.toFixed(1)}px;--a:${p.a.toFixed(1)}deg;z-index:${i}"></span>`).join('');
   return `<div class="dk-opp-fan">${cards}</div>`;
 }
 function dkMyFanHtml(v){
   const hand=v.hand||[];
-  if(!hand.length)return '<div class="dk-fan"><p class="mu" style="text-align:center;padding-top:28px">Карт нет</p></div>';
-  const angs=dkFanAngles(hand.length, Math.min(64, 12+hand.length*5));
+  if(!hand.length)return '<div class="dk-fan"><p class="mu" style="text-align:center;padding-top:28px;color:rgba(255,255,255,.5)">Карт нет</p></div>';
+  const layout=dkFanLayout(hand.length, 54, Math.min(360, (window.innerWidth||360)-28), 26);
   const playable=v.playable||[], transferable=v.transferable||[];
   const cards=hand.map((c,i)=>{
     const ok=playable.includes(c)||transferable.includes(c);
-    const a=angs[i];
-    const lift=ok?10:0;
-    return `<button class="dk-hand-card${dkRed(c)?' red':''}${ok?' ok':''}" data-durak-card="${c}" style="--a:${a.toFixed(1)}deg;--lift:${lift}px;z-index:${ok?10+i:i}"><span class="dk-r">${dkRank(c)}</span><span class="dk-s">${dkSuit(c)}</span></button>`;
+    const p=layout[i]||{x:0,a:0};
+    const lift=ok?12:0;
+    return `<button type="button" class="dk-hand-card${dkRed(c)?' red':''}${ok?' ok':''}" data-durak-card="${c}" style="--x:${p.x.toFixed(1)}px;--a:${p.a.toFixed(1)}deg;--lift:${lift}px;z-index:${ok?20+i:i+1}"><span class="dk-r">${dkRank(c)}</span><span class="dk-s">${dkSuit(c)}</span></button>`;
   }).join('');
   return `<div class="dk-fan">${cards}</div>`;
 }
@@ -2896,7 +2915,7 @@ function dkBoardHtml(v){
   const discard=v.discard_count?`<div class="dk-discard-zone"><span class="dk-card hid dk-mini"></span><span style="font-size:10px;color:#fff8;margin-left:4px">бито ${v.discard_count}</span></div>`:'';
 
   return `<div class="dk-board ${dkSkinClass()}">${banner}
-  <div class="dk-felt">
+  <div class="dk-felt ${dkSkinClass()}">
     <div class="dk-topbar">
       <b style="color:#fff">🃏 Дурак</b>
       ${headTags}
@@ -2939,7 +2958,9 @@ function viewDurakPage(back){
       </div>
     </div>`;
   }
-  if(v&&v.status&&v.mode===S.sub.mode)return back+switcher+dkBoardHtml(v);
+  /* активная или ожидающая партия — сразу стол; finished тоже показываем результат */
+  if(v&&v.status&&v.mode===S.sub.mode&&(v.status==='active'||v.status==='await_pay'||v.status==='finished'))
+    return back+switcher+dkBoardHtml(v);
   if(S.sub.mode==='multi')return back+switcher+viewMultiplayer('durak');
   return back+switcher+`<div class="card dk-lobby">
     <div class="dk-lobby-hero" style="margin-bottom:12px">
