@@ -1811,6 +1811,18 @@ class KumarWebApi:
         return {"ok": True, "msg": msg, "nards": self._nards_view(uid, match)}
 
     # ----- дурак: соло против бота или партия в комнате (kumar_durak) -----
+    DURAK_SKINS = {
+        "default": {"price": 0, "tier": 0},
+        "silver": {"price": 500_000, "tier": 0},
+        "gold": {"price": 1_000_000, "tier": 0},
+        "ruby": {"price": 5_000_000, "tier": 0},
+        "mythic": {"price": 15_000_000, "tier": 0},
+        "support": {"price": 0, "tier": 1},
+        "diamond": {"price": 0, "tier": 2},
+        "royal": {"price": 0, "tier": 3},
+        "legendary": {"price": 0, "tier": 4},
+    }
+
     def _econ_of(self, uid):
         return self.B.get_user_economy(int(uid))
 
@@ -1832,6 +1844,19 @@ class KumarWebApi:
         view["mode"] = "solo" if "bot" in match.seats.values() else "multi"
         view["stars_credit"] = int(self._econ_of(uid).get("stars_credit", 0) or 0)
         view["emote_list"] = [{"key": k, "text": v} for k, v in DU.EMOTES.items()]
+        econ = self._econ_of(uid)
+        owned = econ.get("durak_skins")
+        if not isinstance(owned, list) or not owned:
+            owned = ["default"]
+        if "default" not in owned:
+            owned = ["default"] + list(owned)
+        view["owned_skins"] = owned
+        view["selected_skin"] = str(econ.get("durak_skin") or "default")
+        try:
+            from kumar_identity import donor_tier_of
+            view["donor_tier"] = int(donor_tier_of(self.B, uid) or 0)
+        except Exception:
+            view["donor_tier"] = 0
         return view
 
     def _durak_check_napas(self, match, me):
@@ -1919,7 +1944,28 @@ class KumarWebApi:
         if match and match.status == "active":
             match.run_bots()                 # дотягиваем ходы бота, если они ещё не сделаны
             await self._durak_settle(match)
-        return {"ok": True, "durak": self._durak_view(uid, match)}
+        view = self._durak_view(uid, match)
+        if view is None:
+            # нет активной партии — всё равно отдаём скины и тир для экрана настройки
+            econ = self._econ_of(uid)
+            owned = econ.get("durak_skins")
+            if not isinstance(owned, list) or not owned:
+                owned = ["default"]
+            if "default" not in owned:
+                owned = ["default"] + list(owned)
+            try:
+                from kumar_identity import donor_tier_of
+                tier = int(donor_tier_of(self.B, uid) or 0)
+            except Exception:
+                tier = 0
+            view = {
+                "owned_skins": owned,
+                "selected_skin": str(econ.get("durak_skin") or "default"),
+                "donor_tier": tier,
+                "stars_credit": int(econ.get("stars_credit", 0) or 0),
+                "status": None,
+            }
+        return {"ok": True, "durak": view}
 
     async def act_durak(self, tg, body):
         uid = int(tg["id"])
@@ -1993,11 +2039,71 @@ class KumarWebApi:
                 match.run_bots()
                 await self._durak_settle(match)
                 msg = self._durak_msg(match, seat)
+            elif action == "skin_buy":
+                skin = str(body.get("skin") or "")
+                info = self.DURAK_SKINS.get(skin)
+                if not info or info["price"] <= 0 or info["tier"] > 0:
+                    raise ApiError("Это оформление нельзя купить за напасы.")
+                econ = self._econ_of(uid)
+                owned = econ.get("durak_skins")
+                if not isinstance(owned, list):
+                    owned = ["default"]
+                if skin in owned:
+                    raise ApiError("Оформление уже куплено.")
+                price = int(info["price"])
+                if int(econ.get("balance", 0) or 0) < price:
+                    raise ApiError(f"Не хватает напасов: нужно {price}.")
+                _tx_debit(econ, price, reason=f"Дурак: оформление {skin}", now=now)
+                owned = list(owned)
+                if "default" not in owned:
+                    owned.insert(0, "default")
+                owned.append(skin)
+                econ["durak_skins"] = owned
+                econ["durak_skin"] = skin
+                await self._save()
+                msg = f"Оформление «{skin}» куплено и выбрано."
+            elif action == "skin_select":
+                skin = str(body.get("skin") or "default")
+                info = self.DURAK_SKINS.get(skin)
+                if not info:
+                    raise ApiError("Неизвестное оформление.")
+                econ = self._econ_of(uid)
+                owned = econ.get("durak_skins")
+                if not isinstance(owned, list):
+                    owned = ["default"]
+                try:
+                    from kumar_identity import donor_tier_of
+                    tier = int(donor_tier_of(self.B, uid) or 0)
+                except Exception:
+                    tier = 0
+                if skin not in owned and not (info["tier"] > 0 and tier >= info["tier"]):
+                    raise ApiError("Оформление недоступно.")
+                econ["durak_skin"] = skin
+                await self._save()
+                msg = "Оформление выбрано."
             else:
                 raise ApiError("Неизвестное действие.")
         except (DU.DurakError, TxError) as e:
             raise ApiError(str(e)) from e
-        return {"ok": True, "msg": msg, "durak": self._durak_view(uid, DU.current_match(uid))}
+        view = self._durak_view(uid, DU.current_match(uid))
+        if view is None:
+            econ = self._econ_of(uid)
+            owned = econ.get("durak_skins")
+            if not isinstance(owned, list) or not owned:
+                owned = ["default"]
+            try:
+                from kumar_identity import donor_tier_of
+                tier = int(donor_tier_of(self.B, uid) or 0)
+            except Exception:
+                tier = 0
+            view = {
+                "owned_skins": owned if "default" in owned else ["default"] + list(owned),
+                "selected_skin": str(econ.get("durak_skin") or "default"),
+                "donor_tier": tier,
+                "stars_credit": int(econ.get("stars_credit", 0) or 0),
+                "status": None,
+            }
+        return {"ok": True, "msg": msg, "durak": view}
 
     # ----- мультиплеер LG: смена на двоих (метки + конвейер, роли меняются) -----
     def _lg_store(self):
