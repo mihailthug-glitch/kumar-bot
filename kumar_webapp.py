@@ -2861,6 +2861,123 @@ class KumarWebApi:
 
 
 
+
+    def _music_dir(self):
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "music_files")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _music_store(self):
+        g = self.B.get_global_data()
+        store = g.setdefault("music", {"tracks": []})
+        if not isinstance(store.get("tracks"), list):
+            store["tracks"] = []
+        return store
+
+    def _music_public_list(self):
+        store = self._music_store()
+        out = []
+        for t in store.get("tracks") or []:
+            out.append({
+                "id": t.get("id"),
+                "title": t.get("title") or "Без названия",
+                "mime": t.get("mime") or "audio/mpeg",
+                "ts": float(t.get("ts") or 0),
+                "by": t.get("by") or "",
+                "url": f"/music/{t.get('id')}",
+            })
+        out.sort(key=lambda x: -float(x.get("ts") or 0))
+        return out
+
+    async def get_music(self, tg, _):
+        return {"ok": True, "tracks": self._music_public_list(), "is_admin": bool(self.B.is_admin(int(tg["id"])))}
+
+    async def act_music(self, tg, body):
+        import base64
+        import uuid
+        uid = int(tg["id"])
+        action = str(body.get("action") or "list")
+        if action == "list":
+            return {"ok": True, "tracks": self._music_public_list(), "is_admin": bool(self.B.is_admin(uid))}
+        if not self.B.is_admin(uid):
+            raise ApiError("Только админ может управлять треками.")
+        store = self._music_store()
+        if action == "delete":
+            tid = str(body.get("id") or "")
+            tracks = store.get("tracks") or []
+            found = None
+            for t in tracks:
+                if str(t.get("id")) == tid:
+                    found = t
+                    break
+            if not found:
+                raise ApiError("Трек не найден.")
+            store["tracks"] = [t for t in tracks if str(t.get("id")) != tid]
+            fpath = os.path.join(self._music_dir(), found.get("file") or "")
+            try:
+                if found.get("file") and os.path.isfile(fpath):
+                    os.remove(fpath)
+            except OSError:
+                pass
+            await self._save()
+            return {"ok": True, "msg": "Трек удалён.", "tracks": self._music_public_list(), "is_admin": True}
+        if action == "upload":
+            title = str(body.get("title") or "").strip()[:80] or "Без названия"
+            mime = str(body.get("mime") or "audio/mpeg").split(";")[0].strip().lower()
+            allowed = {
+                "audio/mpeg": ".mp3",
+                "audio/mp3": ".mp3",
+                "audio/mp4": ".m4a",
+                "audio/aac": ".aac",
+                "audio/ogg": ".ogg",
+                "audio/wav": ".wav",
+                "audio/x-wav": ".wav",
+                "audio/webm": ".webm",
+            }
+            if mime not in allowed:
+                raise ApiError("Формат не поддержан. Загрузи MP3, M4A, OGG, WAV или AAC.")
+            raw_b64 = str(body.get("data") or "")
+            if "," in raw_b64 and raw_b64.startswith("data:"):
+                raw_b64 = raw_b64.split(",", 1)[1]
+            try:
+                data = base64.b64decode(raw_b64, validate=False)
+            except Exception as exc:
+                raise ApiError("Не удалось прочитать файл.") from exc
+            if not data:
+                raise ApiError("Пустой файл.")
+            if len(data) > 8 * 1024 * 1024:
+                raise ApiError("Файл больше 8 МБ.")
+            tid = uuid.uuid4().hex[:12]
+            fname = f"{tid}{allowed[mime]}"
+            fpath = os.path.join(self._music_dir(), fname)
+            with open(fpath, "wb") as f:
+                f.write(data)
+            name = self.B.get_player_name(self._user(tg)) if hasattr(self.B, "get_player_name") else str(uid)
+            track = {
+                "id": tid,
+                "title": title,
+                "mime": mime,
+                "file": fname,
+                "ts": time.time(),
+                "by": name,
+                "by_id": uid,
+            }
+            store.setdefault("tracks", []).append(track)
+            # keep last 50 tracks
+            if len(store["tracks"]) > 50:
+                old = store["tracks"][:-50]
+                store["tracks"] = store["tracks"][-50:]
+                for o in old:
+                    try:
+                        op = os.path.join(self._music_dir(), o.get("file") or "")
+                        if o.get("file") and os.path.isfile(op):
+                            os.remove(op)
+                    except OSError:
+                        pass
+            await self._save()
+            return {"ok": True, "msg": f"Трек «{title}» загружен.", "tracks": self._music_public_list(), "is_admin": True}
+        raise ApiError("Неизвестное действие.")
+
     async def get_notifications(self, tg, _):
         from kumar_notify import list_inbox
         return list_inbox(self.B, int(tg["id"]), limit=40)
@@ -3193,10 +3310,45 @@ def register(app, B):
                                       request.headers.get("Authorization", ""), body)
         return reply(data, status)
 
+
+    async def music_file(request):
+        tid = str(request.match_info.get("tid") or "").strip()
+        if not tid or any(c in tid for c in "/\\.."):
+            return web.Response(status=404, text="not found")
+        # Resolve from global store so we serve real filename/mime
+        try:
+            store = (api.B.get_global_data() or {}).get("music") or {}
+            tracks = store.get("tracks") or []
+            meta = next((t for t in tracks if str(t.get("id")) == tid), None)
+        except Exception:
+            meta = None
+        if not meta:
+            return web.Response(status=404, text="track not found")
+        music_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "music_files")
+        fpath = os.path.join(music_dir, meta.get("file") or "")
+        if not os.path.isfile(fpath):
+            return web.Response(status=404, text="file missing")
+        mime = str(meta.get("mime") or "audio/mpeg")
+        try:
+            with open(fpath, "rb") as f:
+                body = f.read()
+        except OSError:
+            return web.Response(status=404, text="read error")
+        return web.Response(
+            body=body,
+            content_type=mime,
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "Accept-Ranges": "bytes",
+                "Content-Disposition": f'inline; filename="{meta.get("file") or tid}"',
+            },
+        )
+
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
     app.router.add_get("/warehouse.js", warehouse_js)
     app.router.add_get("/city_map.js", city_map_js)
     app.router.add_get("/launcher-photo", launcher_photo)
+    app.router.add_get("/music/{tid}", music_file)
     app.router.add_get("/api/{name}", handle)
     app.router.add_post("/api/{name}", handle)
