@@ -120,14 +120,14 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 #player-fab.on{border-color:var(--lime);box-shadow:0 8px 28px #b8f23c33,0 0 0 1px #0003}
 #player-panel{position:fixed;left:0;right:0;bottom:0;z-index:40;display:none;align-items:flex-end;justify-content:center;background:#000a;padding-bottom:env(safe-area-inset-bottom)}
 #player-panel.on{display:flex}
-#player-panel>div{width:100%;max-width:520px;background:linear-gradient(180deg,#1a2228,#12161c);border-radius:22px 22px 0 0;border:1px solid rgba(157,192,168,.16);border-bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #000a;animation:up .25s;max-height:min(78vh,560px);display:flex;flex-direction:column;gap:12px}
+#player-panel>div{width:100%;max-width:520px;background:linear-gradient(180deg,#1a2228,#12161c);border-radius:22px 22px 0 0;border:1px solid rgba(157,192,168,.16);border-bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #000a;animation:up .25s;max-height:min(90vh,680px);overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:12px}
 .player-title{text-align:center;font-weight:800;font-size:15px;line-height:1.3;min-height:2.6em;display:flex;align-items:center;justify-content:center;padding:0 8px}
 .player-title small{display:block;font-weight:500;color:var(--mu);font-size:12px;margin-top:3px}
 .player-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:4px 0 8px}
 .player-controls button{width:54px;height:54px;border-radius:50%;background:var(--s2);border:1px solid var(--bd);color:var(--tx);font-size:20px;display:grid;place-items:center}
 .player-controls button.main{width:64px;height:64px;background:var(--lime);color:#10150a;border:0;font-size:24px;font-weight:800}
 .player-controls button:active{transform:scale(.95)}
-.player-tracks{overflow:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:120px;max-height:min(42vh,320px);padding-right:2px}
+.player-tracks{overflow:auto;-webkit-overflow-scrolling:touch;flex:none;min-height:96px;max-height:min(30vh,240px);padding-right:2px}
 .player-track{display:flex;align-items:center;gap:10px;padding:10px 10px;border-radius:12px;border:1px solid transparent;cursor:pointer;margin-bottom:6px;background:rgba(255,255,255,.03)}
 .player-track:active{background:var(--s2)}
 .player-track.on{border-color:rgba(184,242,60,.35);background:rgba(184,242,60,.08)}
@@ -135,6 +135,17 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--s2);border:1px so
 .player-track .grow b{display:block;font-size:13.5px}
 .player-track .grow small{color:var(--mu);font-size:11px}
 .player-track .del{width:auto;padding:6px 10px;font-size:12px}
+.player-now{display:flex;align-items:center;gap:12px}
+.player-now .player-title{flex:1;justify-content:flex-start;text-align:left;padding:0}
+.pl-cover{flex:none;display:grid;place-items:center;border-radius:12px;width:42px;height:42px;font-size:20px;color:#fff;text-shadow:0 1px 4px #0007;position:relative;overflow:hidden;box-shadow:inset 0 0 0 1px #fff2,0 2px 8px #0005}
+.pl-cover::after{content:'';position:absolute;inset:0;background:radial-gradient(circle at 28% 22%,#fff5 0,transparent 55%);pointer-events:none}
+.pl-cover.big{width:64px;height:64px;font-size:30px;border-radius:16px}
+.pl-cover.spin{animation:plPulse 2.4s ease-in-out infinite}
+@keyframes plPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+body.reduce-motion .pl-cover.spin{animation:none}
+#player-up-bar{height:5px;border-radius:4px;background:var(--s2);overflow:hidden}
+#player-up-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--or),var(--lime));transition:width .15s linear}
+.player-track .del{flex:none}
 .player-upload{display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--bd)}
 .player-upload input[type=file]{font-size:13px}
 .player-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -564,7 +575,7 @@ body.reduce-motion .premium-frame{animation:none!important}
 <button id="player-fab" type="button" aria-label="Плеер">🎵</button>
 <div id="player-panel"><div>
   <div class="player-head"><h3>🎵 Плеер района</h3><button class="btn alt sm" id="player-close">Закрыть</button></div>
-  <div class="player-title" id="player-now"><span>Нет трека</span></div>
+  <div class="player-now"><div class="pl-cover big" id="player-cover" aria-hidden="true"></div><div class="player-title" id="player-now"><span>Нет трека</span></div></div>
   <div id="player-progress"><i id="player-progress-bar"></i></div>
   <div class="player-controls">
     <button type="button" id="player-prev" aria-label="Предыдущий">⏮</button>
@@ -572,11 +583,13 @@ body.reduce-motion .premium-frame{animation:none!important}
     <button type="button" id="player-next" aria-label="Следующий">⏭</button>
   </div>
   <div class="player-tracks" id="player-tracks"><p class="mu">Загрузка треков…</p></div>
-  <div class="player-upload" id="player-admin" style="display:none">
-    <b style="font-size:13px">Админ: загрузить трек</b>
-    <input id="player-file" type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav,.aac">
+  <div class="player-upload" id="player-admin">
+    <b style="font-size:13px">⬆ Загрузить свой трек</b>
+    <input id="player-file" type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav,.aac,.flac">
     <input id="player-title" maxlength="80" placeholder="Название трека (необязательно)">
+    <div id="player-up-bar" style="display:none"><i></i></div>
     <button class="btn" id="player-upload-btn">⬆ Загрузить трек</button>
+    <small class="mu" id="player-limits">До 10 МБ. MP3, M4A, OGG, WAV, AAC, FLAC.</small>
   </div>
 </div></div>
 <audio id="player-audio" preload="metadata"></audio>
@@ -3151,10 +3164,33 @@ async function handleDeepRoom(){
 
 
 /* ========== MUSIC PLAYER ========== */
+/* Обложки: сервер при загрузке выдаёт каждому треку случайные {p: схема, g: значок, a: угол}.
+   Это CSS-градиент и эмодзи, картинок нет — ни места на диске, ни трафика. */
+const PL_PALETTES=[['#ff512f','#dd2476'],['#4776e6','#8e54e9'],['#11998e','#38ef7d'],['#f7971e','#ffd200'],['#00c6ff','#0072ff'],['#f857a6','#ff5858'],['#654ea3','#eaafc8'],['#134e5e','#71b280'],['#e96443','#904e95'],['#1d976c','#93f9b9'],['#373b44','#4286f4'],['#c31432','#240b36']];
+const PL_GLYPHS=['🎵','🎶','🎧','🎸','🥁','🎤','🎹','🎷','🎺','💿','🔊','🪩'];
+function plHash(str){let h=2166136261;for(const c of String(str)){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function plCover(t){
+  let c=t&&t.cover;
+  if(!c||typeof c!=='object'){const h=plHash(t&&t.id||'x');c={p:h%12,g:(h>>>4)%12,a:((h>>>8)%8)*45}}
+  const pal=PL_PALETTES[(+c.p||0)%PL_PALETTES.length],gl=PL_GLYPHS[(+c.g||0)%PL_GLYPHS.length];
+  return{bg:`linear-gradient(${(+c.a||0)+135}deg,${pal[0]},${pal[1]})`,glyph:gl,c1:pal[0],c2:pal[1]};
+}
+function plCoverHtml(t,cls){const c=plCover(t);return `<div class="pl-cover${cls?' '+cls:''}" style="background:${c.bg}">${c.glyph}</div>`}
+/* Картинка для экрана блокировки (Media Session): рисуем на canvas один раз на трек */
+function plArtwork(t){
+  try{
+    const c=plCover(t),cv=document.createElement('canvas');cv.width=cv.height=256;
+    const g=cv.getContext('2d'),gr=g.createLinearGradient(0,0,256,256);gr.addColorStop(0,c.c1);gr.addColorStop(1,c.c2);
+    g.fillStyle=gr;g.fillRect(0,0,256,256);g.font='120px serif';g.textAlign='center';g.textBaseline='middle';g.fillText(c.glyph,128,138);
+    return cv.toDataURL('image/png');
+  }catch(e){return''}
+}
+
 const Player={
-  tracks:[], idx:-1, open:false, isAdmin:false, loading:false,
-  audio:null,
+  tracks:[], idx:-1, open:false, isAdmin:false, loading:false, uploading:false,
+  audio:null, limits:{max_mb:10,daily:5},
   init(){
+    if(this.audio)return;
     this.audio=document.getElementById('player-audio');
     if(!this.audio)return;
     const fab=document.getElementById('player-fab');
@@ -3175,24 +3211,37 @@ const Player={
     this.audio.addEventListener('timeupdate',()=>this.tickProgress());
     this.audio.addEventListener('play',()=>this.syncUI());
     this.audio.addEventListener('pause',()=>this.syncUI());
+    this.audio.addEventListener('error',()=>{if(this.audio.src&&this.idx>=0)toast('Не удалось загрузить трек. Возможно, его удалили.','err')});
     document.getElementById('player-tracks')?.addEventListener('click',e=>{
       const row=e.target.closest('[data-track-idx]');
       const del=e.target.closest('[data-track-del]');
       if(del){e.stopPropagation();this.remove(del.getAttribute('data-track-del'));return}
       if(row)this.playAt(+row.getAttribute('data-track-idx'));
     });
+    try{
+      const ms=navigator.mediaSession;
+      if(ms){
+        ms.setActionHandler('play',()=>this.togglePlay());ms.setActionHandler('pause',()=>this.togglePlay());
+        ms.setActionHandler('previoustrack',()=>this.prev());ms.setActionHandler('nexttrack',()=>this.next());
+      }
+    }catch(e){}
+  },
+  applyList(r){
+    this.tracks=r.tracks||[];
+    this.isAdmin=!!(r.is_admin||(S.me&&(S.me.is_admin||S.me.is_owner)));
+    if(r.limits)this.limits=r.limits;
+    // индекс играющего трека держим по id: список мог измениться после загрузки или удаления
+    if(this.playingId){const i=this.tracks.findIndex(t=>t.id===this.playingId);this.idx=i;if(i<0){this.playingId=null}}
+    const lim=document.getElementById('player-limits');
+    if(lim)lim.textContent=`До ${this.limits.max_mb} МБ. MP3, M4A, OGG, WAV, AAC, FLAC.`+(this.isAdmin?' Без лимита по количеству.':` До ${this.limits.daily} треков в сутки.`);
   },
   async ensureLoaded(){
     if(this.loading)return;
     this.loading=true;
     try{
       const r=await api('music');
-      if(r&&r.ok){
-        this.tracks=r.tracks||[];
-        this.isAdmin=!!(r.is_admin||(S.me&&(S.me.is_admin||S.me.is_owner)));
-        this.renderList();
-        this.syncUI();
-      }
+      if(r&&r.ok){this.applyList(r);this.syncUI()}
+      else{const box=document.getElementById('player-tracks');if(box)box.innerHTML=`<p class="mu">${esc((r&&r.msg)||'Не удалось загрузить список')}</p>`}
     }finally{this.loading=false}
   },
   togglePanel(force){
@@ -3200,22 +3249,20 @@ const Player={
     const panel=document.getElementById('player-panel');
     const fab=document.getElementById('player-fab');
     if(panel)panel.classList.toggle('on',this.open);
-    if(fab)fab.classList.toggle('on',this.open);
+    if(fab){fab.classList.toggle('on',this.open);fab.style.visibility=this.open?'hidden':''}
     if(this.open)this.ensureLoaded();
   },
   renderList(){
     const box=document.getElementById('player-tracks');
-    const adm=document.getElementById('player-admin');
-    if(adm)adm.style.display=this.isAdmin?'flex':'none';
     if(!box)return;
     if(!this.tracks.length){
-      box.innerHTML='<p class="mu">Пока нет треков. Админ может загрузить первый.</p>';
+      box.innerHTML='<p class="mu">Пока нет треков. Загрузи первый!</p>';
       return;
     }
     box.innerHTML=this.tracks.map((t,i)=>`<div class="player-track ${i===this.idx?'on':''}" data-track-idx="${i}">
-      <span class="num">${i+1}</span>
+      ${plCoverHtml(t)}
       <div class="grow"><b>${esc(t.title||'Без названия')}</b><small>${esc(t.by||'Неизвестно')}${t.ts?(' · '+new Date(t.ts*1000).toLocaleDateString('ru-RU')):''}</small></div>
-      ${this.isAdmin?`<button class="btn alt sm del" data-track-del="${esc(t.id)}">🗑</button>`:''}
+      ${this.isAdmin?`<button class="btn alt sm del" data-track-del="${esc(t.id)}" aria-label="Удалить трек">🗑</button>`:''}
     </div>`).join('');
   },
   current(){return this.tracks[this.idx]||null},
@@ -3223,13 +3270,20 @@ const Player={
     const t=this.current();
     const now=document.getElementById('player-now');
     const toggle=document.getElementById('player-toggle');
+    const cov=document.getElementById('player-cover');
+    const playing=!!(this.audio&&!this.audio.paused);
     if(now){
       if(!t) now.innerHTML='<span>Нет трека</span>';
       else now.innerHTML=`<span>${esc(t.title||'Без названия')}<small>${esc(t.by||'')}</small></span>`;
     }
-    if(toggle) toggle.textContent=this.audio&&!this.audio.paused?'⏸':'▶';
+    if(cov){
+      if(t){const c=plCover(t);cov.style.background=c.bg;cov.textContent=c.glyph}
+      else{cov.style.background='var(--s2)';cov.textContent='🎵'}
+      cov.classList.toggle('spin',playing);
+    }
+    if(toggle) toggle.textContent=playing?'⏸':'▶';
     const fab=document.getElementById('player-fab');
-    if(fab) fab.textContent=this.audio&&!this.audio.paused?'🎶':'🎵';
+    if(fab) fab.textContent=playing?'🎶':'🎵';
     this.renderList();
   },
   tickProgress(){
@@ -3242,7 +3296,15 @@ const Player={
     this.idx=((i%this.tracks.length)+this.tracks.length)%this.tracks.length;
     const t=this.current();
     if(!t)return;
-    this.audio.src=t.url+(t.url.includes('?')?'&':'?')+'v='+(t.ts||0);
+    this.playingId=t.id;
+    this.audio.src=t.url;
+    try{
+      const ms=navigator.mediaSession;
+      if(ms&&window.MediaMetadata){
+        const art=plArtwork(t);
+        ms.metadata=new MediaMetadata({title:t.title||'Без названия',artist:t.by||'Kumar',album:'Плеер района',artwork:art?[{src:art,sizes:'256x256',type:'image/png'}]:[]});
+      }
+    }catch(e){}
     try{await this.audio.play()}catch(e){toast('Не удалось начать воспроизведение','err')}
     this.syncUI();
   },
@@ -3257,35 +3319,56 @@ const Player={
   next(auto){if(!this.tracks.length)return;this.playAt(this.idx<0?0:this.idx+1)},
   async remove(id){
     if(!this.isAdmin)return;
+    const t=this.tracks.find(x=>x.id===id);
+    const ok=await new Promise(res=>{
+      const msg=`Удалить трек «${t?t.title:''}» для всех?`;
+      try{if(tg&&tg.showConfirm){tg.showConfirm(msg,v=>res(!!v));return}}catch(e){}
+      try{res(window.confirm(msg))}catch(e){res(false)}
+    });
+    if(!ok)return;
+    const wasCurrent=this.playingId===id;
     const r=await act('music',{action:'delete',id});
     if(r&&r.ok){
-      this.tracks=r.tracks||[];
-      if(this.current()&&this.current().id===id){this.audio.pause();this.idx=-1}
+      if(wasCurrent){this.audio.pause();this.audio.removeAttribute('src');this.audio.load();this.playingId=null;this.idx=-1}
+      this.applyList(r);
       this.syncUI();
     }
   },
-  async upload(){
-    if(!this.isAdmin)return toast('Только для админов','err');
+  /* Загрузка: тело запроса = сам файл (без base64), XHR даёт полосу прогресса */
+  upload(){
+    if(this.uploading)return;
     const file=$('#player-file')?.files?.[0];
     if(!file)return toast('Выбери аудиофайл','err');
-    if(file.size>8*1024*1024)return toast('Файл больше 8 МБ','err');
+    const maxMb=this.limits.max_mb||10;
+    if(file.size>maxMb*1024*1024)return toast(`Файл больше ${maxMb} МБ`,'err');
+    if(!tg||!tg.initData)return toast('Открой мини-апп из Telegram','err');
     const title=($('#player-title')?.value||'').trim()||file.name.replace(/\.[^.]+$/,'');
-    toast('Загрузка…','');
-    try{
-      const data=await new Promise((resolve,reject)=>{
-        const fr=new FileReader();
-        fr.onload=()=>resolve(String(fr.result||''));
-        fr.onerror=()=>reject(new Error('Не удалось прочитать файл'));
-        fr.readAsDataURL(file);
-      });
-      const r=await act('music',{action:'upload',title,mime:file.type||'audio/mpeg',data});
+    const btn=$('#player-upload-btn'),bar=$('#player-up-bar'),fill=bar&&bar.firstElementChild;
+    this.uploading=true;
+    if(btn){btn.disabled=true;btn.textContent='Загрузка…'}
+    if(bar){bar.style.display='block';fill.style.width='0'}
+    const done=()=>{this.uploading=false;if(btn){btn.disabled=false;btn.textContent='⬆ Загрузить трек'}if(bar)bar.style.display='none'};
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/music_upload');
+    xhr.timeout=180000;
+    xhr.setRequestHeader('Authorization','tma '+tg.initData);
+    xhr.setRequestHeader('X-Title',encodeURIComponent(title));
+    xhr.setRequestHeader('Content-Type',file.type||'application/octet-stream');
+    xhr.upload.onprogress=e=>{if(e.lengthComputable&&fill)fill.style.width=Math.round(100*e.loaded/e.total)+'%'};
+    xhr.onload=()=>{
+      done();
+      let r=null;try{r=JSON.parse(xhr.responseText)}catch(e){}
       if(r&&r.ok){
-        this.tracks=r.tracks||[];
-        this.syncUI();
-        const inp=$('#player-file'); if(inp)inp.value='';
-        const ti=$('#player-title'); if(ti)ti.value='';
-      }
-    }catch(e){toast(e.message||'Ошибка загрузки','err')}
+        this.applyList(r);this.syncUI();
+        const inp=$('#player-file');if(inp)inp.value='';
+        const ti=$('#player-title');if(ti)ti.value='';
+        toast(r.msg||'Трек загружен','win');hap('win');
+      }else if(xhr.status===413&&!(r&&r.msg)){toast('Сервер не принял файл: слишком большой','err')}
+      else toast((r&&r.msg)||`Ошибка загрузки (${xhr.status})`,'err');
+    };
+    xhr.onerror=()=>{done();toast('Нет связи с сервером','err')};
+    xhr.ontimeout=()=>{done();toast('Загрузка слишком долгая, попробуй файл поменьше','err')};
+    xhr.send(file);
   }
 };
 document.addEventListener('DOMContentLoaded',()=>Player.init());

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import inspect
 import hmac
@@ -33,6 +34,7 @@ import kumar_fair as FA
 import kumar_notify as NTF
 from kumar_tx import debit as _tx_debit, credit as _tx_credit, TxError
 import kumar_durak as DU
+import kumar_music as MU
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 
 from types import SimpleNamespace
@@ -2862,121 +2864,98 @@ class KumarWebApi:
 
 
 
+    # ----- плеер района (kumar_music): файлы на диске, в памяти бота только метаданные -----
     def _music_dir(self):
-        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "music_files")
-        os.makedirs(d, exist_ok=True)
-        return d
+        try:
+            return MU.music_dir(os.path.dirname(os.path.abspath(__file__)))
+        except MU.MusicError as e:
+            raise ApiError(str(e), 500) from e
 
-    def _music_store(self):
-        g = self.B.get_global_data()
-        store = g.setdefault("music", {"tracks": []})
-        if not isinstance(store.get("tracks"), list):
-            store["tracks"] = []
-        return store
-
-    def _music_public_list(self):
-        store = self._music_store()
-        out = []
-        for t in store.get("tracks") or []:
-            out.append({
-                "id": t.get("id"),
-                "title": t.get("title") or "Без названия",
-                "mime": t.get("mime") or "audio/mpeg",
-                "ts": float(t.get("ts") or 0),
-                "by": t.get("by") or "",
-                "url": f"/music/{t.get('id')}",
-            })
-        out.sort(key=lambda x: -float(x.get("ts") or 0))
-        return out
+    def _music_payload(self, uid, **extra):
+        store = MU.store_of(self.B.get_global_data())
+        tracks = MU.public_list(store, self._music_dir())
+        return {"ok": True, "tracks": tracks, "is_admin": bool(self.B.is_admin(int(uid))),
+                "limits": {"max_mb": MU.MAX_BYTES // (1024 * 1024), "daily": MU.USER_DAILY_LIMIT}, **extra}
 
     async def get_music(self, tg, _):
-        return {"ok": True, "tracks": self._music_public_list(), "is_admin": bool(self.B.is_admin(int(tg["id"])))}
+        return self._music_payload(tg["id"])
 
     async def act_music(self, tg, body):
-        import base64
-        import uuid
+        """Список и удаление. Загрузка идёт отдельным потоковым запросом /music_upload."""
         uid = int(tg["id"])
         action = str(body.get("action") or "list")
         if action == "list":
-            return {"ok": True, "tracks": self._music_public_list(), "is_admin": bool(self.B.is_admin(uid))}
-        if not self.B.is_admin(uid):
-            raise ApiError("Только админ может управлять треками.")
-        store = self._music_store()
+            return self._music_payload(uid)
         if action == "delete":
-            tid = str(body.get("id") or "")
-            tracks = store.get("tracks") or []
-            found = None
-            for t in tracks:
-                if str(t.get("id")) == tid:
-                    found = t
-                    break
-            if not found:
-                raise ApiError("Трек не найден.")
-            store["tracks"] = [t for t in tracks if str(t.get("id")) != tid]
-            fpath = os.path.join(self._music_dir(), found.get("file") or "")
+            if not self.B.is_admin(uid):
+                raise ApiError("Удалять треки могут только админы.", 403)
             try:
-                if found.get("file") and os.path.isfile(fpath):
-                    os.remove(fpath)
-            except OSError:
-                pass
+                t = MU.delete_track(MU.store_of(self.B.get_global_data()), self._music_dir(), body.get("id"))
+            except MU.MusicError as e:
+                raise ApiError(str(e)) from e
             await self._save()
-            return {"ok": True, "msg": "Трек удалён.", "tracks": self._music_public_list(), "is_admin": True}
-        if action == "upload":
-            title = str(body.get("title") or "").strip()[:80] or "Без названия"
-            mime = str(body.get("mime") or "audio/mpeg").split(";")[0].strip().lower()
-            allowed = {
-                "audio/mpeg": ".mp3",
-                "audio/mp3": ".mp3",
-                "audio/mp4": ".m4a",
-                "audio/aac": ".aac",
-                "audio/ogg": ".ogg",
-                "audio/wav": ".wav",
-                "audio/x-wav": ".wav",
-                "audio/webm": ".webm",
-            }
-            if mime not in allowed:
-                raise ApiError("Формат не поддержан. Загрузи MP3, M4A, OGG, WAV или AAC.")
-            raw_b64 = str(body.get("data") or "")
-            if "," in raw_b64 and raw_b64.startswith("data:"):
-                raw_b64 = raw_b64.split(",", 1)[1]
-            try:
-                data = base64.b64decode(raw_b64, validate=False)
-            except Exception as exc:
-                raise ApiError("Не удалось прочитать файл.") from exc
-            if not data:
-                raise ApiError("Пустой файл.")
-            if len(data) > 8 * 1024 * 1024:
-                raise ApiError("Файл больше 8 МБ.")
-            tid = uuid.uuid4().hex[:12]
-            fname = f"{tid}{allowed[mime]}"
-            fpath = os.path.join(self._music_dir(), fname)
-            with open(fpath, "wb") as f:
-                f.write(data)
-            name = self.B.get_player_name(self._user(tg)) if hasattr(self.B, "get_player_name") else str(uid)
-            track = {
-                "id": tid,
-                "title": title,
-                "mime": mime,
-                "file": fname,
-                "ts": time.time(),
-                "by": name,
-                "by_id": uid,
-            }
-            store.setdefault("tracks", []).append(track)
-            # keep last 50 tracks
-            if len(store["tracks"]) > 50:
-                old = store["tracks"][:-50]
-                store["tracks"] = store["tracks"][-50:]
-                for o in old:
-                    try:
-                        op = os.path.join(self._music_dir(), o.get("file") or "")
-                        if o.get("file") and os.path.isfile(op):
-                            os.remove(op)
-                    except OSError:
-                        pass
-            await self._save()
-            return {"ok": True, "msg": f"Трек «{title}» загружен.", "tracks": self._music_public_list(), "is_admin": True}
+            return self._music_payload(uid, msg=f"Трек «{t.get('title') or ''}» удалён.", kind="win")
         raise ApiError("Неизвестное действие.")
+
+    async def music_receive(self, tg, title, declared_len, chunks):
+        """Принимает трек потоком. chunks — async-итератор байтов. Возвращает ответ для клиента.
+
+        Файл пишется во временный файл, проверяется по первым байтам и размеру, и только потом
+        получает постоянное имя. Любая ошибка убирает временный файл.
+        """
+        uid = int(tg["id"])
+        store = MU.store_of(self.B.get_global_data())
+        directory = self._music_dir()
+        is_admin = bool(self.B.is_admin(uid))
+        try:
+            MU.check_can_upload(store, uid, is_admin)
+            if declared_len is not None and declared_len > MU.MAX_BYTES:
+                raise MU.MusicError(f"Файл больше {MU.MAX_BYTES // (1024 * 1024)} МБ.")
+        except MU.MusicError as e:
+            raise ApiError(str(e), 413 if "больше" in str(e) else 400) from e
+        tmp = os.path.join(directory, f"_tmp_{uuid.uuid4().hex}")
+        size, head, kind = 0, b"", None
+        try:
+            with open(tmp, "wb") as f:
+                async for chunk in chunks:
+                    if not chunk:
+                        continue
+                    if len(head) < 16:
+                        head += chunk[:16 - len(head)]
+                        if len(head) >= 12:
+                            kind = MU.sniff(head)
+                            if kind is None:
+                                raise MU.MusicError("Это не аудиофайл. Нужен MP3, M4A, OGG, WAV, AAC или FLAC.")
+                    size += len(chunk)
+                    if size > MU.MAX_BYTES:
+                        raise MU.MusicError(f"Файл больше {MU.MAX_BYTES // (1024 * 1024)} МБ.")
+                    f.write(chunk)
+            kind = kind or MU.sniff(head)
+            if size < 1024 or kind is None:
+                raise MU.MusicError("Файл пустой или это не аудио. Нужен MP3, M4A, OGG, WAV, AAC или FLAC.")
+            if MU.total_bytes(store) + size > MU.MAX_TOTAL_BYTES:
+                raise MU.MusicError("Место под треки закончилось. Пусть админ удалит ненужные.")
+            ext, mime = kind
+            fname = f"{uuid.uuid4().hex[:16]}{ext}"
+            os.replace(tmp, os.path.join(directory, fname))
+        except MU.MusicError as e:
+            self._music_unlink(tmp)
+            raise ApiError(str(e), 413 if "больше" in str(e) else 400) from e
+        except Exception:
+            self._music_unlink(tmp)
+            raise
+        name = _html.unescape(self.B.get_player_name(self._user(tg))) if hasattr(self.B, "get_player_name") else str(uid)
+        track = MU.add_track(store, uid=uid, author=name, title=MU.clean_title(title, "Без названия"),
+                             file=fname, mime=mime, size=size)
+        await self._save()
+        return self._music_payload(uid, msg=f"Трек «{track['title']}» загружен.", kind="win", added=track["id"])
+
+    @staticmethod
+    def _music_unlink(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
     async def get_notifications(self, tg, _):
         from kumar_notify import list_inbox
@@ -3258,46 +3237,54 @@ def register(app, B):
 
     api, limiter = KumarWebApi(B), RateLimiter()
     limiter.sync = RateLimiter(limit=60, window=10.0)  # синхронизация смены: ~4 запроса/с
+    upload_limiter = RateLimiter(limit=4, window=60.0)  # загрузка треков: не больше 4 в минуту на игрока
 
     def reply(data, status=200):
         return web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
-    async def index(request):
+    # Статику читаем с диска только при изменении файла, отдаём со сжатием и ETag:
+    # повторные открытия мини-аппа не гоняют 350 КБ по сети и не грузят процесс.
+    _static = {}
+
+    def static_file(request, path, content_type, cache_control, missing_text):
         try:
-            with open(HTML_PATH, "rb") as f:
-                body = f.read()
+            st = os.stat(path)
         except OSError:
-            return web.Response(status=500, text="kumar_app.html не найден рядом с bot.py")
-        return web.Response(body=body, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-store"})
+            return web.Response(status=404 if content_type != "text/html" else 500, text=missing_text)
+        entry = _static.get(path)
+        if entry is None or entry["mtime"] != st.st_mtime_ns or entry["size"] != st.st_size:
+            with open(path, "rb") as f:
+                body = f.read()
+            entry = {"mtime": st.st_mtime_ns, "size": st.st_size, "body": body,
+                     "gz": None if content_type == "image/png" else gzip.compress(body, 6),
+                     "etag": '"' + hashlib.sha1(body).hexdigest()[:20] + '"'}
+            _static[path] = entry
+        headers = {"Cache-Control": cache_control, "ETag": entry["etag"], "Vary": "Accept-Encoding"}
+        if request.headers.get("If-None-Match") == entry["etag"]:
+            return web.Response(status=304, headers=headers)
+        use_gz = entry["gz"] is not None and "gzip" in request.headers.get("Accept-Encoding", "")
+        if use_gz:
+            headers["Content-Encoding"] = "gzip"
+        return web.Response(body=entry["gz"] if use_gz else entry["body"], content_type=content_type,
+                            charset="utf-8" if content_type != "image/png" else None, headers=headers)
+
+    here = os.path.dirname(os.path.abspath(__file__))
+
+    async def index(request):
+        # no-cache: браузер каждый раз спрашивает «не изменилось?» и получает 304 без тела
+        return static_file(request, HTML_PATH, "text/html", "no-cache", "kumar_app.html не найден рядом с bot.py")
 
     async def launcher_photo(request):
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_launcher_hero.png")
-        try:
-            with open(path, "rb") as f:
-                body = f.read()
-        except OSError:
-            return web.Response(status=404, text="launcher image not found")
-        return web.Response(body=body, content_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+        return static_file(request, os.path.join(here, "kumar_launcher_hero.png"), "image/png",
+                           "public, max-age=86400", "launcher image not found")
 
     async def warehouse_js(request):
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_warehouse.js")
-        try:
-            with open(path, "rb") as f:
-                body = f.read()
-        except OSError:
-            return web.Response(status=404, text="warehouse scene not found")
-        return web.Response(body=body, content_type="application/javascript", charset="utf-8",
-                            headers={"Cache-Control": "no-store"})
+        return static_file(request, os.path.join(here, "kumar_warehouse.js"), "application/javascript",
+                           "no-cache", "warehouse scene not found")
 
     async def city_map_js(request):
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_city_map.js")
-        try:
-            with open(path, "rb") as f:
-                body = f.read()
-        except OSError:
-            return web.Response(status=404, text="city map not found")
-        return web.Response(body=body, content_type="application/javascript", charset="utf-8",
-                            headers={"Cache-Control": "no-store"})
+        return static_file(request, os.path.join(here, "kumar_city_map.js"), "application/javascript",
+                           "no-cache", "city map not found")
 
     async def handle(request):
         body = {}
@@ -3312,37 +3299,41 @@ def register(app, B):
 
 
     async def music_file(request):
+        """Отдаёт трек. FileResponse сам поддерживает Range (перемотка, iPhone) и не грузит файл в память."""
         tid = str(request.match_info.get("tid") or "").strip()
-        if not tid or any(c in tid for c in "/\\.."):
-            return web.Response(status=404, text="not found")
-        # Resolve from global store so we serve real filename/mime
-        try:
-            store = (api.B.get_global_data() or {}).get("music") or {}
-            tracks = store.get("tracks") or []
-            meta = next((t for t in tracks if str(t.get("id")) == tid), None)
-        except Exception:
-            meta = None
+        meta = MU.find_track(MU.store_of(api.B.get_global_data()), tid) if tid.isalnum() else None
         if not meta:
             return web.Response(status=404, text="track not found")
-        music_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "music_files")
-        fpath = os.path.join(music_dir, meta.get("file") or "")
+        fpath = os.path.join(api._music_dir(), os.path.basename(str(meta.get("file") or "")))
         if not os.path.isfile(fpath):
             return web.Response(status=404, text="file missing")
-        mime = str(meta.get("mime") or "audio/mpeg")
+        return web.FileResponse(fpath, headers={
+            "Content-Type": str(meta.get("mime") or "audio/mpeg"),
+            "Cache-Control": "public, max-age=86400, immutable",
+            "Accept-Ranges": "bytes",
+        })
+
+    async def music_upload(request):
+        """POST /music_upload: тело запроса = сам аудиофайл, название в заголовке X-Title (URL-кодировка).
+
+        Не base64 и не JSON: лимит aiohttp на тело (1 МБ) тут не действует, память не раздувается.
+        """
+        init = request.headers.get("Authorization", "")
+        tg = validate_init_data(init[4:] if init.lower().startswith("tma ") else "", api.B.BOT_TOKEN)
+        if not tg:
+            return reply({"ok": False, "msg": "Открой мини-апп из Telegram"}, 401)
+        if not upload_limiter.allow(tg["id"]):
+            return reply({"ok": False, "msg": "Не так быстро, братан."}, 429)
         try:
-            with open(fpath, "rb") as f:
-                body = f.read()
-        except OSError:
-            return web.Response(status=404, text="read error")
-        return web.Response(
-            body=body,
-            content_type=mime,
-            headers={
-                "Cache-Control": "public, max-age=3600",
-                "Accept-Ranges": "bytes",
-                "Content-Disposition": f'inline; filename="{meta.get("file") or tid}"',
-            },
-        )
+            from urllib.parse import unquote
+            title = unquote(request.headers.get("X-Title", ""))[:200]
+            res = await api.music_receive(tg, title, request.content_length, request.content.iter_chunked(65536))
+            return reply(res)
+        except ApiError as e:
+            return reply({"ok": False, "msg": str(e)}, getattr(e, "status", 400))
+        except Exception as e:
+            print(f"[music] upload: {e!r}")
+            return reply({"ok": False, "msg": "Ошибка сервера при загрузке, попробуй ещё раз."}, 500)
 
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
@@ -3350,5 +3341,6 @@ def register(app, B):
     app.router.add_get("/city_map.js", city_map_js)
     app.router.add_get("/launcher-photo", launcher_photo)
     app.router.add_get("/music/{tid}", music_file)
+    app.router.add_post("/music_upload", music_upload)
     app.router.add_get("/api/{name}", handle)
     app.router.add_post("/api/{name}", handle)
