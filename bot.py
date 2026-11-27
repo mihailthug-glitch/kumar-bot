@@ -4820,7 +4820,7 @@ async def cmd_free(message: types.Message):
     econ["last_free_ts"] = now_ts
     await save_memory_to_storage()
 
-    reward_note = f"<b>{reward} напасов</b> (дневной подгон: минимум 2 000, далее 4–10%)"
+    reward_note = f"<b>{reward} напасов</b> (дневной подгон: минимум 2 000, далее 4–10%, потолок 10 000)"
     await message.reply(
         f"🎁 <b>Красава, братан!</b> Кумар выделил тебе ежедневный подгон.\n"
         f"➕ На твой счёт зачислено: {reward_note}!\n"

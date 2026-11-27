@@ -9,8 +9,17 @@ ZAMUT_REWARD = (180, 260)
 GREEN_MULTIPLIER = 36  # total return including stake; 2.7% * 36 = 97.2%
 
 
+DAILY_REWARD_MIN = 2000
+DAILY_REWARD_CAP = 10000   # потолок ежедневной награды: без него рост баланса экспоненциальный
+
+
 def daily_reward(balance, fraction):
-    return max(2000, round(max(0, balance) * fraction))
+    return min(DAILY_REWARD_CAP, max(DAILY_REWARD_MIN, round(max(0, balance) * fraction)))
+
+
+def daily_reward_final(balance, fraction, multiplier=1.0):
+    """Итоговая награда с множителем привилегий. Потолок действует и после множителя."""
+    return min(DAILY_REWARD_CAP, int(daily_reward(balance, fraction) * multiplier))
 
 
 def capped_percent(value, share, cap):
