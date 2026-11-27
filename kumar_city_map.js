@@ -180,6 +180,38 @@
   ctx.fillText('🔥',b.x+sz/2,b.y-sz/2-10);
  }
 
+ // ---- Kumar World: персонажи игроков поверх карты. Координаты присылает сервер, здесь только отрисовка ----
+ let actors=[];
+ function setActors(list){
+  const prev=new Map(actors.map(a=>[a.id,a]));
+  actors=list.map(a=>{const old=prev.get(a.id);return {...a,dx:old?old.dx:a.x,dy:old?old.dy:a.y}});
+  requestDraw();
+ }
+ function actorAt(p){
+  let best=null,bd=22;
+  for(const a of actors){if(a.me)continue;const d=Math.hypot(a.x-p.x,a.y-p.y);if(d<bd){bd=d;best=a}}
+  return best;
+ }
+ // плавное движение: каждый кадр приближаем отображаемую точку к серверной
+ function stepActors(){
+  let moving=false;
+  for(const a of actors){const ex=a.x-a.dx,ey=a.y-a.dy;
+   if(Math.abs(ex)>0.3||Math.abs(ey)>0.3){a.dx+=ex*.25;a.dy+=ey*.25;moving=true}else{a.dx=a.x;a.dy=a.y}}
+  return moving;
+ }
+ function drawActors(){
+  if(!actors.length)return;
+  ctx.save();ctx.textAlign='center';ctx.textBaseline='alphabetic';
+  for(const a of actors){
+   ctx.fillStyle='#000a';ctx.beginPath();ctx.ellipse(a.dx,a.dy+2,9,4,0,0,7);ctx.fill();
+   ctx.font='20px system-ui';ctx.fillStyle='#fff';ctx.fillText(a.avatar||'🧑',a.dx,a.dy-4);
+   ctx.font='bold 11px system-ui';const label=a.me?'Ты':(a.name||'…');const tw=ctx.measureText(label).width+10;
+   ctx.fillStyle='#0b0d10cc';ctx.fillRect(a.dx-tw/2,a.dy-30,tw,14);
+   ctx.fillStyle=a.me?'#ffc83d':'#fff';ctx.fillText(label,a.dx,a.dy-19);
+   ctx.fillStyle=a.online===false?'#888':'#3ddc84';ctx.beginPath();ctx.arc(a.dx+tw/2-2,a.dy-30,3,0,7);ctx.fill();
+  }
+  ctx.restore();
+ }
  function draw(){
   raf=0;if(!ctx||!data)return;
   nightAmt=ambientNight();
@@ -200,6 +232,8 @@
   drawWeather();
   stepNpcs(npcTargets());
   drawNpcs();
+  if(stepActors())requestDraw();
+  drawActors();
   if(Object.keys(anims).length)requestDraw();
  }
  function requestDraw(){if(!raf)raf=requestAnimationFrame(draw)}
@@ -240,7 +274,12 @@
       view.x=mx-w0.x*view.s;view.y=my-w0.y*view.s;clampView();moved=99;requestDraw()}});
   const end=e=>{const was=pointers.size;pointers.delete(e.pointerId);
     if(was===1&&moved<8){const p=local(e);const h=hit(p.x,p.y);
-      if(h&&h.npc&&window.__KUMAR_EVO_NPC)window.__KUMAR_EVO_NPC(h.npc);
+      // режим Kumar World: тап по зданию = перейти туда, NPC и панель города не трогаем
+      if(data&&data.pick==='world'){const wp=toWorld(p.x,p.y),ac=actorAt(wp);
+        if(ac){if(window.__KUMAR_WORLD_PLAYER)window.__KUMAR_WORLD_PLAYER(ac.id)}
+        else if(h&&h.building){if(window.__KUMAR_WORLD_PICK)window.__KUMAR_WORLD_PICK(h.building.id)}
+        else if(window.__KUMAR_WORLD_GROUND)window.__KUMAR_WORLD_GROUND(Math.round(wp.x),Math.round(wp.y))}
+      else if(h&&h.npc&&window.__KUMAR_EVO_NPC)window.__KUMAR_EVO_NPC(h.npc);
       else if(h&&h.building&&window.__KUMAR_EVO_SELECT)window.__KUMAR_EVO_SELECT(h.building.id)}
     if(pointers.size<2)gesture=null};
   cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);gesture=null});
@@ -267,5 +306,5 @@
   const w=host.clientWidth||320,h=host.clientHeight||380;
   cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
  }
- window.KumarCity={mount,fit:()=>{fit();requestDraw()}};
+ window.KumarCity={mount,fit:()=>{fit();requestDraw()},setActors};
 })();

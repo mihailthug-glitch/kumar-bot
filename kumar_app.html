@@ -859,7 +859,7 @@ function viewHome(){
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
   const searchCard=`<div class="card"><div class="search-box"><input id="player-search" placeholder="🔎 Найти игрока по нику или ID" value="${esc(S.playerSearch||'')}" maxlength="40"><button class="btn alt sm" data-player-search="1">Найти</button></div>${renderSearchResults()}</div>`;
   const unread=Number(m.unread_notifications||0);
-  const quick=`<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap"><button class="btn alt sm" data-open-inbox="1">🔔 ${unread?('• '+unread):'Inbox'}</button><button class=\"btn alt sm\" data-tab=\"social\">🌐 Соцсеть</button><button class="btn alt sm" data-tab="profile">👤 Мой профиль</button><button class="btn alt sm" data-tab="city">🏙 Район</button><button class="btn alt sm" data-tab="kumreddit">🍊 Kumreddit</button><button class="btn alt sm" data-open-privacy="1">🔒 Приватность</button></div>`;
+  const quick=`<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap"><button class="btn alt sm" data-open-inbox="1">🔔 ${unread?('• '+unread):'Inbox'}</button><button class=\"btn alt sm\" data-tab=\"social\">🌐 Соцсеть</button><button class="btn alt sm" data-tab="profile">👤 Мой профиль</button><button class="btn alt sm" data-tab="city">🏙 Район</button><button class="btn alt sm" data-tab="world">🌍 Kumar World</button><button class="btn alt sm" data-tab="kumreddit">🍊 Kumreddit</button><button class="btn alt sm" data-open-privacy="1">🔒 Приватность</button></div>`;
   return `${searchCard}${quick}<div class="card hero ${frameCls}"><div class="row"><div class="ava ${m.donor_tier?`donor-${Math.min(4,Number(m.donor_tier))}`:''}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h3 style="font-size:19px">${renderPlayerName(m)} ${(m.earned_badges||[]).join(" ")}</h3>${stBadge?`<span class="tag" style="margin-top:4px">${stBadge}</span>`:''}
   <span class="tag">🏆 ${esc(m.title)}</span>${m.clan?`<span class="tag">${esc(m.clan.emoji)} ${esc(m.clan.name)}</span>`:''}</div></div>
   <div><div class="row between mu" style="margin-bottom:6px"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} pts`:'Максимальный титул'}</span><span>${m.title_pct}%</span></div><div class="bar"><div style="width:${m.title_pct}%"></div></div></div>
@@ -1490,7 +1490,7 @@ function viewWork(){
   return `<div class="card"><h2>💼 Работа</h2><p class="mu">Выбери работу. Каждая открывается в отдельном окне.</p></div>
   <div class="work-list">${WORK_JOBS.map(j=>`<button class="work-job" data-work="${j.id}"><div class="work-preview ${j.cls}">${j.art}<span class="pv-cap">Открыть</span></div><div class="work-body"><b>${j.icon} ${j.title}</b><div><span class="tag">${j.tag}</span></div><p class="mu">${j.desc}</p></div></button>`).join('')}</div>`;
 }
-const VIEWS={social:viewKumarSocial,home:viewHome,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
+const VIEWS={world:viewWorld,social:viewKumarSocial,home:viewHome,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
 function render(){
   if(!S.me)return;
   const app=$('#app');
@@ -1527,6 +1527,9 @@ function render(){
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
+  if(S.tab==='world'&&S.me&&(S.me.is_admin||S.me.is_owner)&&!S.data.worldAdmin){need('worldAdmin','admin_world')}
+  if(S.tab!=='world'&&(RT.ws||RT.retryT||RT.status!=='idle'))rtDisconnect();
+  if(S.tab==='world'){if(!RT.ws&&RT.status!=='lost')rtConnect(false);need('world','world');if(S.data.world&&S.sub.world!=='work'){if(S.evo)setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl,pick:'world'}),0);else if(!S.worldMapLoading){S.worldMapLoading=true;loadEvo().finally(()=>S.worldMapLoading=false)}}}
   if(S.tab==='city')need(S.sub.city,{top:'rating',district:'district',points:'territories',clans:'clans'}[S.sub.city]);
   if(S.tab==='more'&&S.sub.more==='admin'&&(S.me.is_admin||S.me.is_owner)&&!S.data.adminHub){loadAdminHub().then(()=>render());if(S.tab==='more'&&S.sub.more==='admin'&&(S.me.is_admin||S.me.is_owner)&&!S.evoAdmin)loadEvoAdmin().then(()=>render());if(!(S.adminPlayers&&S.adminPlayers.length))loadAdminPlayers().then(()=>render())}
 }
@@ -1930,6 +1933,18 @@ document.addEventListener('click',async e=>{
   if(d.cityAdm)return cityAdmAct(d);
   if(d.evoInvest!==undefined)return evoAct('invest',d.evoInvest);
   if(d.evoBuy!==undefined)return evoAct('buy',d.evoBuy);
+  if(d.worldMove!==undefined)return worldAct('move',{place:d.worldMove});
+  if(d.worldAvatar!==undefined)return worldAct('avatar',{avatar:d.worldAvatar});
+  if(d.worldBuyItem!==undefined)return worldAct('buy_item',{item:d.worldBuyItem,tx_id:rid()});
+  if(d.worldBuyHome!==undefined)return worldAct('buy_home',{place:d.worldBuyHome,tx_id:rid()});
+  if(d.worldTrade!==undefined){const seller=parseInt(document.getElementById('wt-seller')?.value,10),price=parseInt(document.getElementById('wt-price')?.value,10),item=document.getElementById('wt-item')?.value;if(!seller||!price||!item)return toast('Укажи ID продавца, предмет и цену','err');return worldAct('trade',{seller,item,price,tx_id:rid()})}
+  if(d.worldAdminGrant!==undefined){const uid=parseInt(document.getElementById('ag-uid')?.value,10),qty=parseInt(document.getElementById('ag-qty')?.value,10)||1,item=document.getElementById('ag-item')?.value,reason=(document.getElementById('ag-reason')?.value||'').trim();if(!uid||!item||reason.length<3)return toast('Нужны ID, предмет и причина (от 3 символов)','err');const r=await act('admin_world',{action:'grant_item',uid,item,qty,reason});if(r.ok)worldRefresh();return r}
+  if(d.worldUpgradeHome!==undefined)return worldAct('upgrade_home',{tx_id:rid()});
+  if(d.worldFurn!==undefined)return worldAct('place_furniture',{item:d.worldFurn,tx_id:rid()});
+  if(d.worldPrivacy!==undefined)return worldAct('set_privacy',{privacy:d.worldPrivacy});
+  if(d.worldClaimQuest!==undefined)return worldAct('claim_quest',{quest:d.worldClaimQuest,tx_id:rid()});
+  if(d.worldClaimEvent!==undefined)return worldAct('claim_event',{event:d.worldClaimEvent,tx_id:rid()});
+  if(d.worldClaimJob!==undefined)return worldAct('claim_job',{task:d.worldClaimJob,tx_id:rid()});
   if(d.evoTab!==undefined){S.evoTab=d.evoTab;return render()}
   if(d.evoSell!==undefined){const v=document.getElementById('sell-'+d.evoSell)?.value.replace(/\s/g,'');return evoCall('sell',d.evoSell,{price:parseInt(v,10)||null})}
   if(d.evoUnlist!==undefined)return evoCall('sell',d.evoUnlist,{price:null});
@@ -1978,7 +1993,9 @@ document.addEventListener('click',async e=>{
   if(d.roomSearch!==undefined){await roomSearch();return render()}
   if(d.roomInvite!==undefined){await roomAct('invite',{target:d.roomInvite});return render()}
   if(d.work!==undefined){S.sub.work=d.work;S.sub.mode='';if(d.work==='warehouse')S.warehouse=null;scrollTo(0,0);hap();return render()}
-  if(d.tab){if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
+  if(d.worldSub!==undefined){S.sub.world=d.worldSub;scrollTo(0,0);hap();return render()}
+  if(d.worldReconnect!==undefined){rtConnect(true);return}
+  if(d.tab){if(d.tab==='world')S.data.world=null;if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
   if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;rememberBet('casino',S.c.bet);hap();return render()}
@@ -2822,6 +2839,164 @@ function cityLifeCard(){
     <div style="margin-top:6px"><b style="font-size:12px">Последние решения</b>${res}</div>
   </div>`;
 }
+/* ---------- Kumar World (этап 1): персонаж, карта Кумаргорода, присутствие ---------- */
+/* ---------- Kumar World realtime (этап 8): WebSocket-клиент ----------
+   Сервер авторитетен: клиент шлёт только намерение (move), координаты принимает от сервера. */
+const RT={ws:null,retry:0,ping:null,retryT:null,helloT:null,online:false,status:'idle',me:null,players:{},names:{},lastRefresh:0};
+const RT_MAX_RETRY=8;
+const RT_HELLO_TIMEOUT=8000;
+function rtUrl(){const proto=location.protocol==='https:'?'wss:':'ws:';return proto+'//'+location.host+'/ws?init='+encodeURIComponent(tg?tg.initData:'')}
+function rtSend(o){if(RT.ws&&RT.ws.readyState===1&&RT.online){RT.ws.send(JSON.stringify(o));return true}return false}
+// Статус меняем без полной перерисовки: баннер обновляется на месте.
+// «Подключено» не показываем, пока сервер не подтвердил соединение (hello).
+function rtSetStatus(s){if(RT.status===s)return;RT.status=s;rtRenderBanner()}
+function connBannerHtml(){
+  const s=RT.status;
+  if(s==='idle'||s==='online')return '';
+  if(s==='connecting')return '<p class="mu" style="font-size:12px;margin:6px 0">Подключаем Kumar World…</p>';
+  if(s==='retrying')return '<p class="mu" style="font-size:12px;margin:6px 0">Нет связи, пробуем снова…</p>';
+  return '<div class="card" style="border:1px solid #e0a030;padding:10px;margin:8px 0"><b>Соединение с Kumar World потеряно</b><p class="mu" style="font-size:12px;margin:4px 0">Персонажи могут не обновляться. Кнопки действий работают.</p><button class="btn sm" data-world-reconnect="1" style="min-height:40px">Переподключить</button></div>';
+}
+function rtRenderBanner(){const el=document.getElementById('world-conn');if(el)el.innerHTML=connBannerHtml()}
+function rtConnect(manual){
+  if(!tg||!tg.initData){rtSetStatus('lost');return}
+  if(RT.ws&&RT.ws.readyState<=1)return;          // уже подключаемся или подключены: второй сокет не открываем
+  clearTimeout(RT.retryT);RT.retryT=null;
+  if(manual)RT.retry=0;
+  let ws;
+  try{ws=new WebSocket(rtUrl())}catch(_){RT.ws=null;rtScheduleRetry();return}
+  RT.ws=ws;RT.online=false;rtSetStatus('connecting');
+  clearTimeout(RT.helloT);
+  // нет hello за RT_HELLO_TIMEOUT — соединение считаем неудачным
+  RT.helloT=setTimeout(()=>{if(RT.ws===ws&&!RT.online){try{ws.close()}catch(_){}}},RT_HELLO_TIMEOUT);
+  ws.onmessage=e=>{
+    if(RT.ws!==ws)return;
+    let m=null;try{m=JSON.parse(e.data)}catch(_){m=null}
+    // невалидный ответ: закрываем, дальше обычный путь переподключения
+    if(!m||typeof m!=='object'||typeof m.t!=='string'){try{ws.close()}catch(_){}return}
+    if(!RT.online){
+      if(m.t!=='hello'){try{ws.close()}catch(_){}return}
+      rtOnline();
+    }
+    rtOnMsg(m);
+  };
+  ws.onclose=()=>{
+    clearTimeout(RT.helloT);clearInterval(RT.ping);
+    if(RT.ws!==ws)return;                        // старый сокет: текущее состояние не трогаем
+    RT.ws=null;RT.online=false;RT.players={};rtPushActors();
+    rtScheduleRetry();
+  };
+  ws.onerror=()=>{};                              // после ошибки всегда приходит onclose
+}
+function rtOnline(){
+  RT.online=true;RT.retry=0;clearTimeout(RT.helloT);
+  clearInterval(RT.ping);RT.ping=setInterval(()=>rtSend({t:'ping'}),20000);
+  rtSetStatus('online');
+  worldRefresh();                                 // после подключения восстанавливаем актуальный мир с сервера
+}
+function rtScheduleRetry(){
+  if(S.tab!=='world'){rtSetStatus('idle');return}
+  if(RT.retry>=RT_MAX_RETRY){rtSetStatus('lost');return}   // дальше только ручной «Переподключить»
+  const d=Math.min(15000,1000*2**RT.retry);RT.retry++;
+  rtSetStatus('retrying');
+  clearTimeout(RT.retryT);RT.retryT=setTimeout(()=>rtConnect(false),d);
+}
+function rtDisconnect(){
+  clearTimeout(RT.retryT);clearTimeout(RT.helloT);clearInterval(RT.ping);
+  RT.retryT=null;RT.helloT=null;
+  if(RT.ws){const w=RT.ws;RT.ws=null;w.onclose=null;w.onmessage=null;try{w.close()}catch(_){}}
+  RT.online=false;RT.retry=0;RT.players={};RT.me=null;
+  rtSetStatus('idle');rtPushActors();
+}
+function rtOnMsg(m){
+  switch(m.t){
+    case 'hello':RT.me={x:m.x,y:m.y};RT.players={};(m.nearby||[]).forEach(p=>RT.players[p.uid]={x:p.x,y:p.y});break;
+    case 'me':RT.me={x:m.x,y:m.y};break;
+    case 'join':RT.players[m.uid]={x:m.x,y:m.y};rtMaybeRefreshNames(m.uid);break;
+    case 'pos':RT.players[m.uid]={x:m.x,y:m.y};break;
+    case 'leave':delete RT.players[m.uid];break;
+    case 'error':toast(m.msg,'err');break;
+  }
+  rtPushActors();
+}
+// имя и аватар неизвестного игрока берём из снимка мира (не чаще раза в 3 секунды)
+function rtMaybeRefreshNames(uid){if(RT.names[uid])return;const now=Date.now();if(now-RT.lastRefresh<3000)return;RT.lastRefresh=now;worldRefresh()}
+function rtSyncNames(w){(w.players||[]).forEach(p=>{RT.names[p.uid]={name:p.name,avatar:p.avatar}})}
+function rtPushActors(){
+  if(!window.KumarCity||!window.KumarCity.setActors)return;
+  const list=[];
+  if(RT.me)list.push({id:'me',x:RT.me.x,y:RT.me.y,me:true,avatar:(S.data.world&&S.data.world.me&&S.data.world.me.avatar)||'🧑',name:'',online:true});
+  for(const uid of Object.keys(RT.players)){const p=RT.players[uid],n=RT.names[uid]||{};
+    list.push({id:uid,x:p.x,y:p.y,me:false,avatar:n.avatar||'🧑',name:n.name||'',online:true})}
+  KumarCity.setActors(list);
+}
+window.__KUMAR_WORLD_GROUND=(x,y)=>{if(!rtSend({t:'move',x,y}))toast('Нет связи с миром, переподключаемся…','err')};
+window.__KUMAR_WORLD_PLAYER=id=>{if(id==='me')return;ksOpenProfile('p:'+id)};
+
+function viewWorld(){
+  const w=S.data.world;
+  if(!w)return '<div class="card"><p class="mu">Загружаем Kumar World…</p></div>';
+  const me=w.me;
+  rtSyncNames(w);
+  const avatars=w.avatars.map(a=>`<button class="btn ${a===me.avatar?'':'alt'} sm" data-world-avatar="${esc(a)}" style="min-width:44px;min-height:40px">${esc(a)}</button>`).join('');
+  const places=w.places.map(p=>`<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--bd);gap:8px"><div class="grow"><b>${esc(p.title)}</b> <span class="mu" style="font-size:12px">ур. ${esc(p.level)}${p.present?` · на месте: ${esc(p.present)}`:''}</span></div>${p.here?'<span class="tag">ты здесь</span>':`<button class="btn alt sm" data-world-move="${esc(p.id)}" ${w.cooldown?'disabled':''} style="min-height:40px">Пойти</button>`}${p.home_price&&!w.home?`<button class="btn sm" data-world-buy-home="${esc(p.id)}" style="min-height:40px;margin-left:6px">🏠 ${fmt(p.home_price)}</button>`:''}</div>`).join('');
+  const players=w.players.length?w.players.map(p=>`<div class="row" style="gap:8px;padding:6px 0"><span style="font-size:20px">${esc(p.avatar)}</span><span class="grow"><b>${esc(p.name)}</b> <span class="mu" style="font-size:12px">· ${esc(p.place_title)}</span></span></div>`).join(''):'<p class="mu" style="font-size:13px">Рядом пока никого. Заходи, найдут!</p>';
+  const feed=w.feed.length?w.feed.map(f=>`<div class="mu" style="font-size:13px;padding:4px 0">${esc(f.name)} зашёл(а) в ${esc(f.place_title)}</div>`).join(''):'<p class="mu" style="font-size:13px">Тихо. Пока никто никуда не ходил.</p>';
+  const bag=w.inventory&&w.inventory.length?w.inventory.map(i=>`<div class="row between" style="padding:6px 0"><span>${esc(i.title)}</span><span class="mu">× ${esc(i.qty)}</span></div>`).join(''):'<p class="mu" style="font-size:13px">Пусто. Предметы появятся позже.</p>';
+  const shop=(w.shop||[]).map(i=>`<div class="row between" style="padding:6px 0"><span>${esc(i.title)}</span><button class="btn alt sm" data-world-buy-item="${esc(i.id)}" style="min-height:40px">${fmt(i.price)} 🚬</button></div>`).join('')||'<p class="mu" style="font-size:13px">Магазин пуст.</p>';
+  const hist=(w.history||[]).map(h=>`<div class="mu" style="font-size:12px;padding:3px 0">${h.kind==='home_buy'?'🏠 Дом':'🎒 Предмет'} · −${fmt(h.price)} 🚬</div>`).join('')||'<p class="mu" style="font-size:13px">Покупок пока не было.</p>';
+  const qs=(w.quests||[]).map(q=>`<div class="row between" style="padding:6px 0"><span><b>${esc(q.title)}</b> <span class="mu" style="font-size:12px">${esc(q.progress)}/${esc(q.goal)}</span></span>${q.done?'<span class="tag">✅ получено</span>':`<button class="btn ${q.ready?'':'alt'} sm" data-world-claim-quest="${esc(q.id)}" ${q.ready?'':'disabled'} style="min-height:40px">Забрать</button>`}</div>`).join('')||'<p class="mu" style="font-size:13px">Заданий нет.</p>';
+  const evs=(w.events||[]).map(ev=>`<div class="row between" style="padding:6px 0"><span><b>${esc(ev.title)}</b> <span class="mu" style="font-size:12px">· ${esc(ev.place)}</span></span>${ev.done?'<span class="tag">✅ получено</span>':ev.active?`<button class="btn alt sm" data-world-claim-event="${esc(ev.id)}" style="min-height:40px">Участвовать</button>`:'<span class="mu" style="font-size:12px">не идёт</span>'}</div>`).join('')||'<p class="mu" style="font-size:13px">Событий нет.</p>';
+  const jb=w.jobs||{tasks:[],paid_today:0,daily_cap:5000};
+  const placeTitle=id=>((w.places||[]).find(p=>p.id===id)||{}).title||id;
+  const fmtT=s=>{s=Math.max(0,s|0);return Math.floor(s/3600)+'ч '+Math.floor(s%3600/60)+'м'};
+  const jobList=jb.tasks.length?jb.tasks.map(t=>{const pct=Math.min(100,Math.round(t.progress/t.need*100));const st=t.ready?(t.wait_left>0?'выполнено, можно забрать через '+t.wait_left+' с':'выполнено, можно забрать'):'в процессе '+t.progress+'/'+t.need;
+    return `<div class="card" style="margin:8px 0;padding:10px"><div class="row between"><b>${esc(t.title)}</b><span class="tag">сложность ${esc(t.diff)}/3</span></div>
+    <p class="mu" style="font-size:12px;margin:4px 0">Место: ${esc(placeTitle(t.place))} · нужно визитов: ${esc(t.need)} · награда: ${fmt(t.reward)} 🚬</p>
+    <div class="bar"><div style="width:${pct}%"></div></div>
+    <div class="row between" style="margin-top:6px;gap:8px"><span class="mu" style="font-size:12px">Статус: ${esc(st)} · осталось ${fmtT(t.expires_in)}</span><button class="btn ${t.ready?'':'alt'} sm" data-world-claim-job="${esc(t.id)}" ${t.ready?'':'disabled'} style="min-height:40px">Получить</button></div></div>`}).join(''):'<p class="mu" style="font-size:13px">Новые задания появятся скоро.</p>';
+  const jobsBlock=`<h3 style="margin:14px 0 4px">💼 Работа</h3><p class="mu" style="font-size:12px;margin:0 0 4px">Дневной лимит профессий: ${fmt(jb.paid_today)} / ${fmt(jb.daily_cap)} 🚬</p><div class="bar"><div style="width:${Math.min(100,Math.round(jb.paid_today/jb.daily_cap*100))}%"></div></div>${jobList}`;
+  const hd=w.home_detail;
+  const furnOwned=(w.inventory||[]).filter(i=>i.id.startsWith('kw_furn_'));
+  const homeDetail=hd?`<div style="margin:6px 0"><span class="mu" style="font-size:12px">Уровень ${esc(hd.level)}/${esc(hd.max_level)} · приватность: ${hd.privacy==='all'?'все':'только я'}</span></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><button class="btn alt sm" data-world-upgrade-home="1" ${hd.level>=hd.max_level?'disabled':''} style="min-height:40px">⬆ Улучшить</button><button class="btn alt sm" data-world-privacy="${hd.privacy==='all'?'nobody':'all'}" style="min-height:40px">${hd.privacy==='all'?'🔒 Закрыть для гостей':'🔓 Открыть для гостей'}</button></div>
+    <div class="mu" style="font-size:12px">Интерьер: ${hd.interior.length?hd.interior.map(i=>esc(i.title)).join(', '):'пусто'}</div>
+    ${furnOwned.length?'<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">'+furnOwned.map(i=>`<button class="btn alt sm" data-world-furn="${esc(i.id)}" style="min-height:40px">Поставить: ${esc(i.title)}</button>`).join('')+'</div>':''}`:'';
+  const isAdm=!!(S.me&&(S.me.is_admin||S.me.is_owner));
+  const trade=`<div style="margin-top:14px"><h3 style="margin:14px 0 4px">🤝 Обмен с игроком</h3><p class="mu" style="font-size:12px">Ты покупаешь предмет у игрока с указанным ID. Комиссия 5% уходит в казну.</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><input id="wt-seller" type="number" inputmode="numeric" placeholder="ID продавца" style="min-width:120px;min-height:40px"><select id="wt-item" style="min-height:40px">${(w.shop||[]).map(i=>`<option value="${esc(i.id)}">${esc(i.title)}</option>`).join('')}</select><input id="wt-price" type="number" inputmode="numeric" placeholder="Цена" style="min-width:100px;min-height:40px"><button class="btn sm" data-world-trade="1" style="min-height:40px">Купить</button></div></div>`;
+  const adm=isAdm&&S.data.worldAdmin&&S.data.worldAdmin.report?(()=>{const r=S.data.worldAdmin.report;return `<div style="margin-top:14px"><h3 style="margin:14px 0 4px">🛠 Админ: экономика мира</h3>
+    <p class="mu" style="font-size:12px">Операций: ${esc(r.count)} · потрачено: ${fmt(r.spent)} 🚬 · наград: ${fmt(r.rewards_napas)} 🚬 · подозрительных: ${esc((r.suspicious||[]).length)}</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><input id="ag-uid" type="number" inputmode="numeric" placeholder="ID игрока" style="min-width:110px;min-height:40px"><select id="ag-item" style="min-height:40px">${(w.shop||[]).map(i=>`<option value="${esc(i.id)}">${esc(i.title)}</option>`).join('')}</select><input id="ag-qty" type="number" min="1" max="10" value="1" style="width:70px;min-height:40px"><input id="ag-reason" placeholder="Причина (обязательно)" style="min-width:180px;min-height:40px"><button class="btn sm" data-world-admin-grant="1" style="min-height:40px">Выдать</button></div></div>`})():'';
+  const home=w.home?`<p style="margin:4px 0">🏠 Твой дом: <b>${esc(w.home.title)}</b></p>`:'<p class="mu" style="font-size:13px">Дома пока нет.</p>';
+  const sub=S.sub.world==='work'?'work':'map';
+  const tabsHtml=`<div class="row" style="gap:6px;margin:10px 0"><button class="btn ${sub==='map'?'':'alt'} sm" data-world-sub="map" style="min-height:40px;flex:1">🗺 Карта</button><button class="btn ${sub==='work'?'':'alt'} sm" data-world-sub="work" style="min-height:40px;flex:1">💼 Работа</button></div>`;
+  const headHtml=`<div class="card">
+    <div class="row between"><h2 style="margin:0">🌍 Kumar World</h2><span class="tag">${esc(me.place_title||'Кумаргород')}</span></div>
+    <p class="mu" style="font-size:12px;margin:6px 0 0">Твой баланс: <b>${fmt(S.me?.balance||0)}</b> 🚬 · Кумаргород — основа мира</p>
+${tabsHtml}<div id="world-conn">${connBannerHtml()}</div>`;
+  const mapHtml=`    <div class="row" style="gap:6px;margin:12px 0;flex-wrap:wrap"><span class="mu" style="font-size:12px">Персонаж:</span>${avatars}</div>
+    ${w.cooldown?`<p class="mu" style="font-size:12px">Следующий шаг через ${esc(w.cooldown)} сек.</p>`:''}
+    <div id="city-map" style="width:100%;height:340px;border-radius:16px;overflow:hidden;background:#1a1f24"></div>
+    <p class="mu" style="font-size:12px">Нажми на здание на карте, чтобы пойти туда.</p>
+    <h3 style="margin:14px 0 4px">📍 Места</h3>${places}
+    <h3 style="margin:14px 0 4px">👥 Рядом</h3>${players}
+    <h3 style="margin:14px 0 4px">🛍 Магазин Kumar World</h3>${shop}<h3 style="margin:14px 0 4px">🎒 Инвентарь</h3>${bag}<h3 style="margin:14px 0 4px">📜 Задания</h3>${qs}<h3 style="margin:14px 0 4px">🎉 События</h3>${evs}<h3 style="margin:14px 0 4px">🧾 История покупок</h3>${hist}${trade}${adm}<h3 style="margin:14px 0 4px">🏠 Дом</h3>${home}${homeDetail}
+    <h3 style="margin:14px 0 4px">📰 Лента мира</h3>${feed}
+`;
+  return sub==='work'?headHtml+jobsBlock+'</div>':headHtml+mapHtml+'</div>';
+}
+window.__KUMAR_WORLD_PICK=bid=>worldAct('move',{place:bid});
+async function worldAct(action,extra){
+  const r=await act('world',Object.assign({action},extra||{}));
+  if(r.ok&&r.world){
+    S.data.world=r.world;render();
+    // после шага кнопки снова станут активными, когда кончится кулдаун
+    if(r.world.cooldown)setTimeout(()=>{if(S.tab==='world')worldRefresh()},r.world.cooldown*1000+200);
+  }
+  return r;
+}
+async function worldRefresh(){const r=await api('world');if(r.ok){S.data.world=r.world;rtSyncNames(r.world);render()}}
 function viewEvo(){
   if(!S.evo)return '<div class="card"><p class="mu">Загружаем Кумаргород…</p></div>';
   const e=S.evo;

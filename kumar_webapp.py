@@ -27,6 +27,15 @@ from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 import kumar_moves as KM
 import kumar_slots as SL
 import kumar_city_life as CL
+import kumar_world as KW
+import kumar_world_economy as KWE
+import kumar_world_rewards as KWR
+import kumar_world_home as KWH
+import kumar_world_presence as KWP
+import kumar_world_jobs as KWJ
+import kumar_world_realtime as RT
+import kumar_world_store as KWS
+from kumar_evolution import CATALOG as E_CATALOG
 
 CRASH_WAIT_MAX = 20              # сек: долгий запрос Crash не дольше (Render режет около 25 с)
 import kumar_fire as FR
@@ -35,7 +44,7 @@ import kumar_notify as NTF
 from kumar_tx import debit as _tx_debit, credit as _tx_credit, TxError
 import kumar_durak as DU
 import kumar_music as MU
-from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
+from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, daily_reward_final, capped_percent, reserve_zamut, net_shop_yield)
 
 from types import SimpleNamespace
 from urllib.parse import parse_qsl
@@ -1679,9 +1688,8 @@ class KumarWebApi:
         if left > 0:
             raise ApiError(f"Следующий подгон через {left // 3600} ч {left % 3600 // 60} мин.")
         cur = max(0, int(econ["balance"]))
-        reward = daily_reward(cur, random.uniform(0.04, 0.10))
         mult = B.privilege_multipliers(econ).get("daily", 1.0)
-        reward = int(reward * mult)
+        reward = daily_reward_final(cur, random.uniform(0.04, 0.10), mult)
         econ["balance"], econ["last_free_ts"] = cur + reward, now
         await self._save()
         return {"msg": f"🎁 +{reward} напасов", "kind": "win"}
@@ -2762,6 +2770,132 @@ class KumarWebApi:
         self._cl_tick(E, st, now)
         return {"ok": True, "msg": "Голос учтён.", "life": CL.view(st, now, int(tg["id"]), self._cl_name)}
 
+    def _world_name(self, uid):
+        """Имя игрока для Kumar World: сырое, экранирование делает фронт через esc()."""
+        try:
+            return str(self.B.resolve_user_display_name(str(uid), with_prefix=True))
+        except TypeError:
+            return str(self.B.resolve_user_display_name(str(uid)))
+
+    def _world_titles(self, E):
+        return {bid: f"{d['emoji']} {d['name']}" for bid, d in E.CATALOG.items()}
+
+    def _world_snapshot(self, root, places, titles, uid, now, st):
+        snap = KW.view(root, places, titles, uid, now, self._world_name, self._world_prices(st, places))
+        snap.update(KWR.quests_view(root, uid, now))
+        snap["home_detail"] = KWH.home_view(root, uid)
+        KWJ.issue_tasks(root, uid, time.time())     # задания создаёт только сервер
+        snap["jobs"] = KWJ.view(root, uid, time.time())
+        return snap
+
+    def _world_prices(self, st, places):
+        return {"items": dict(KWE.ITEM_PRICES),
+                "homes": {pid: KWE.home_price(st, pid) for pid in places}}
+
+    def _world_places(self, st):
+        """Открытые места = здания города с уровнем выше 0 (уровень 0 — руина)."""
+        return {bid: b for bid, b in st["buildings"].items() if int(b.get("level", 0)) > 0}
+
+    async def get_world(self, tg, _):
+        E, st, now = self._evo()
+        root, uid = self.B.get_global_data(), int(tg["id"])
+        if KW.ensure_char(root, uid, self._world_places(st), now):
+            await self._save()
+        places = self._world_places(st)
+        return {"ok": True, "world": self._world_snapshot(root, places, self._world_titles(E), uid, now, st)}
+
+    async def act_world(self, tg, b):
+        E, st, now = self._evo()
+        root, uid = self.B.get_global_data(), int(tg["id"])
+        places, titles = self._world_places(st), self._world_titles(E)
+        KW.ensure_char(root, uid, places, now)
+        action = str(b.get("action") or "")
+        try:
+            if action == "move":
+                place = str(b.get("place") or "")
+                KW.move(root, uid, place, places, now, titles)
+                msg = f"Ты у: {titles.get(place, place)}"
+            elif action == "avatar":
+                KW.set_avatar(root, uid, str(b.get("avatar") or ""), now)
+                msg = "Аватар обновлён."
+            elif action == "buy_item":
+                r = KWE.buy_item(root, st, self._econ(tg), uid,
+                                 str(b.get("item") or ""), str(b.get("tx_id") or ""), now)
+                msg = "Куплено." if not r.get("duplicate") else "Эта покупка уже проведена."
+            elif action == "claim_quest":
+                KWR.claim_quest(root, self._econ(tg), uid, str(b.get("quest") or ""),
+                                str(b.get("tx_id") or ""), now)
+                msg = "Награда за задание получена."
+            elif action == "claim_event":
+                here = root["kumar_world"]["chars"].get(str(uid), {}).get("place")
+                KWR.claim_event(root, self._econ(tg), uid, str(b.get("event") or ""),
+                                str(b.get("tx_id") or ""), now, here)
+                msg = "Награда за событие получена."
+            elif action == "claim_job":
+                r = KWJ.claim(root, self._econ(tg), uid, str(b.get("task") or ""),
+                              str(b.get("tx_id") or ""), time.time())
+                msg = f"Награда за работу: +{r['paid']} напасов." if not r.get("duplicate") else "Уже получено."
+                if r.get("capped"):
+                    msg += " Дневной лимит профессий почти исчерпан."
+            elif action == "upgrade_home":
+                r = KWH.upgrade_home(root, st, self._econ(tg), uid, str(b.get("tx_id") or ""), now)
+                msg = "Дом улучшен." if not r.get("duplicate") else "Эта операция уже проведена."
+            elif action == "place_furniture":
+                KWH.place_furniture(root, uid, str(b.get("item") or ""), str(b.get("tx_id") or ""), now)
+                msg = "Мебель установлена."
+            elif action == "set_privacy":
+                KWH.set_privacy(root, uid, str(b.get("privacy") or ""))
+                msg = "Приватность обновлена."
+            elif action == "add_friend":
+                KWH.add_friend(root, uid, _int(b.get("uid"), 1))
+                msg = "Игрок добавлен в друзья."
+            elif action == "remove_friend":
+                KWH.remove_friend(root, uid, _int(b.get("uid"), 1))
+                msg = "Игрок удалён из друзей."
+            elif action == "visit":
+                v = KWH.visit_home(root, st, uid, int(b.get("uid") or 0))
+                return {"ok": True, "msg": "", "visit": v,
+                        "world": self._world_snapshot(root, places, titles, uid, now, st)}
+            elif action == "trade":
+                from kumar_world_trade import trade_item
+                seller = _int(b.get("seller"), 1)
+                price = _int(b.get("price"), 1, 1_000_000)
+                r = trade_item(root, self._econ(tg), self.B.get_user_economy(seller), uid, seller,
+                               str(b.get("item") or ""), price, str(b.get("tx_id") or ""), now, st)
+                msg = "Покупка у игрока проведена." if not r.get("duplicate") else "Эта покупка уже проведена."
+            elif action == "buy_home":
+                r = KWE.buy_home(root, st, self._econ(tg), uid,
+                                 str(b.get("place") or ""), str(b.get("tx_id") or ""), now)
+                msg = "Дом куплен." if not r.get("duplicate") else "Эта покупка уже проведена."
+            else:
+                raise ApiError("Неизвестное действие.")
+        except (KW.WorldError, KWE.WorldEconomyError, KWR.RewardError, KWH.HomeError, KWJ.JobError) as e:
+            raise ApiError(str(e)) from e
+        return {"ok": True, "msg": msg, "kind": "ok",
+                "world": self._world_snapshot(root, places, titles, uid, now, st)}
+
+    async def get_admin_world(self, tg, _):
+        from kumar_admin_hub import AdminError
+        from kumar_world_trade import admin_report
+        try:
+            return {"ok": True, "report": admin_report(self.B, int(tg["id"]), self.B.now_local().timestamp())}
+        except AdminError as e:
+            raise ApiError(str(e), e.status) from e
+
+    async def act_admin_world(self, tg, b):
+        from kumar_admin_hub import AdminError
+        from kumar_world_trade import admin_grant_item, TradeError
+        action = str(b.get("action") or "")
+        if action != "grant_item":
+            raise ApiError("Неизвестное действие.")
+        try:
+            r = admin_grant_item(self.B, int(tg["id"]), _int(b.get("uid"), 1),
+                                 str(b.get("item") or ""), _int(b.get("qty") or 1, 1, KW.MAX_QTY),
+                                 str(b.get("reason") or ""))
+        except AdminError as e:
+            raise ApiError(str(e), e.status) from e
+        return {"ok": True, "msg": "Предмет выдан.", "kind": "ok", "bag": r["bag"]}
+
     async def act_pet_feed(self, tg, _):
         ok, msg = self.B._pet_feed(self._econ(tg))
         if not ok:
@@ -3622,6 +3756,74 @@ def register(app, B):
             print(f"[music] upload: {e!r}")
             return reply({"ok": False, "msg": "Ошибка сервера при загрузке, попробуй ещё раз."}, 500)
 
+    # ---- Kumar World realtime: WebSocket на существующем aiohttp-сервере ----
+    rt_world = KWP.World()
+
+    def _rt_primary():
+        st = getattr(api.B, "STORAGE", None)
+        return getattr(st, "primary", None)
+
+    async def _rt_persist(uid, x, y, zone):
+        # точечная запись одной строки kumar_kv; полное сохранение состояния здесь НЕ вызывается
+        return await KWS.save_position(_rt_primary(), uid, x, y, zone)
+
+    def _rt_zone(uid, zone):
+        KW.set_place(api.B.get_global_data(), uid, zone)
+
+    rt_hub = RT.Hub(rt_world, _rt_persist, on_zone=_rt_zone)
+    rt_flush = {"task": None}
+
+    async def _rt_flush_loop():
+        while True:
+            await asyncio.sleep(RT.SAVE_INTERVAL)
+            try:
+                await rt_hub.flush(time.monotonic())
+            except Exception as e:
+                print(f"[world] flush: {e!r}")
+
+    async def ws_handler(request):
+        from aiohttp import WSMsgType
+        init = request.query.get("init", "")
+        tg = validate_init_data(init, api.B.BOT_TOKEN)
+        if not tg:
+            return web.Response(status=401, text="Открой мини-апп из Telegram")
+        uid = int(tg["id"])                       # uid только из подписанных данных, не из сообщения
+        ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=RT.MAX_MSG_BYTES)
+        await ws.prepare(request)
+        root = api.B.get_global_data()
+        _E, st, _now = api._evo()
+        places = api._world_places(st)
+        KW.ensure_char(root, uid, places, time.time())
+        if rt_flush["task"] is None or rt_flush["task"].done():
+            rt_flush["task"] = asyncio.ensure_future(_rt_flush_loop())
+        # позиция: сначала точечное хранилище, затем старое поле блока (миграция), иначе стартовая точка
+        saved = await KWS.load_position(_rt_primary(), uid)
+        spawn = (saved[0], saved[1]) if saved else KW.load_pos(root, uid)
+        rt_world.places = {bid: (float(E_CATALOG[bid]["x"]), float(E_CATALOG[bid]["y"]))
+                           for bid in places if bid in E_CATALOG}
+
+        async def send(payload):
+            await ws.send_json(payload)
+
+        async def close():
+            await ws.close()
+
+        conn = await rt_hub.join(uid, send, close, time.monotonic(), spawn)
+        try:
+            async for m in ws:
+                if m.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    data = json.loads(m.data)
+                except ValueError:
+                    data = None
+                bike = KW.cooldown_for(api.B.get_global_data(), uid) < KW.MOVE_COOLDOWN   # решает сервер
+                await rt_hub.handle(uid, data, time.monotonic(), bike=bike)
+        finally:
+            await rt_hub.leave(uid, time.monotonic(), conn)
+        return ws
+
+    app.router.add_get("/ws", ws_handler)
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
     app.router.add_get("/warehouse.js", warehouse_js)
