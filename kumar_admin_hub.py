@@ -522,3 +522,291 @@ def suspicious(B, actor_id: int) -> dict[str, Any]:
             pass
     flags.sort(key=lambda x: -float(x.get("ts") or 0))
     return {"flags": flags[:50], "count": len(flags)}
+
+
+# ---------------------------------------------------------------------------
+# Social admin
+# ---------------------------------------------------------------------------
+
+def social_overview(B, actor_id: int) -> dict[str, Any]:
+    """Агрегированная статистика социальной сети."""
+    _require_admin(B, actor_id)
+    from kumar_os_roles import has_permission
+    econ = B.get_user_economy(int(actor_id))
+    if not (B.is_owner(int(actor_id)) or has_permission(int(actor_id), econ, "social_stats", B)):
+        raise AdminError("Нет права social_stats.", 403)
+
+    g = B.get_global_data()
+    economy = g.get("economy") or {}
+    users = sum(1 for u, e in economy.items() if isinstance(e, dict) and str(u).isdigit())
+    kr = g.get("kumreddit") or {}
+    posts = kr.get("posts") or []
+    active_posts = [p for p in posts if not p.get("hidden") and not p.get("generated")]
+    reports = [r for r in (kr.get("reports") or []) if r.get("status") == "pending"]
+
+    social = g.get("social") or {}
+    messenger = social.get("messenger") or {}
+    convs = messenger.get("conversations") or {}
+    msg_count = sum(len(v) for v in (messenger.get("messages") or {}).values() if isinstance(v, list))
+    communities = social.get("communities") or {}
+    community_items = [c for c in (communities.get("items") or {}).values() if not c.get("deleted")]
+    moments = social.get("moments") or {}
+    now = time.time()
+    active_stories = sum(1 for s in (moments.get("items") or {}).values() if float(s.get("expires_ts") or 0) > now)
+
+    day_ago = now - 86400
+    posts_24h = sum(1 for p in active_posts if float(p.get("created") or 0) > day_ago)
+    social_users_banned = sum(1 for e in economy.values() if isinstance(e, dict) and isinstance(e.get("social_ban"), dict))
+    msgs_24h = 0
+    for bucket in (messenger.get("messages") or {}).values():
+        if not isinstance(bucket, list):
+            continue
+        msgs_24h += sum(1 for m in bucket if float(m.get("created") or 0) > day_ago and not m.get("deleted"))
+
+    blocks = social.get("blocks") or {}
+    block_edges = sum(len(v) for v in blocks.values() if isinstance(v, list))
+    friendships = social.get("friendships") or {}
+    friend_edges = sum(len(v) for v in friendships.values() if isinstance(v, list)) // 2
+
+    # XP totals
+    total_xp = 0
+    leveled = 0
+    for e in economy.values():
+        if not isinstance(e, dict):
+            continue
+        xp = int(e.get("social_xp") or 0)
+        total_xp += xp
+        if xp > 0:
+            leveled += 1
+
+    return {
+        "users": users,
+        "posts": len(active_posts),
+        "posts_24h": posts_24h,
+        "messages": msg_count,
+        "messages_24h": msgs_24h,
+        "conversations": len(convs),
+        "communities": len(community_items),
+        "active_stories": active_stories,
+        "pending_reports": len(reports),
+        "social_banned_users": social_users_banned,
+        "blocks": block_edges,
+        "friendships": friend_edges,
+        "users_with_xp": leveled,
+        "total_social_xp": total_xp,
+        "ok": True,
+    }
+
+
+def _require_social(B, actor_id: int, action: str) -> dict:
+    """Серверная RBAC-проверка social-действия (админ, владелец или модератор с нужным правом)."""
+    from kumar_os_roles import can_social
+    econ = B.get_user_economy(int(actor_id))
+    if not can_social(int(actor_id), action, econ=econ, app=B):
+        raise AdminError("Недостаточно прав.", 403)
+    return econ
+
+
+def social_reports(B, actor_id: int, *, limit: int = 50) -> dict[str, Any]:
+    _require_social(B, actor_id, "view_reports")
+
+    kr = B.get_global_data().get("kumreddit") or {}
+    reports = list(kr.get("reports") or [])
+    pending = [r for r in reports if r.get("status") == "pending"]
+    pending.sort(key=lambda r: -float(r.get("ts") or r.get("created") or 0))
+    out = []
+    for r in pending[: max(1, min(100, limit))]:
+        entry = dict(r)
+        try:
+            if r.get("reporter") and str(r.get("reporter")).startswith("p:"):
+                entry["reporter_user"] = public_user(B, int(str(r["reporter"])[2:]), viewer_id=actor_id)
+            if r.get("target") and str(r.get("target")).startswith("p:"):
+                entry["target_user"] = public_user(B, int(str(r["target"])[2:]), viewer_id=actor_id)
+        except Exception:
+            pass
+        out.append(entry)
+    return {"reports": out, "count": len(pending), "ok": True}
+
+
+def social_resolve_report(B, actor_id: int, report_id: str, decision: str, reason: str = "") -> dict[str, Any]:
+    _require_admin(B, actor_id)
+    from kumar_os_roles import has_permission, can_social
+    econ = B.get_user_economy(int(actor_id))
+    if not can_social(int(actor_id), "resolve_report", econ=econ, app=B):
+        raise AdminError("Нет права модерации.", 403)
+
+    decision = str(decision or "").lower()
+    if decision not in ("remove", "dismiss"):
+        raise AdminError("decision: remove | dismiss")
+
+    from kumar_social import Kumreddit
+    kr = Kumreddit(B)
+    # reuse existing moderate action
+    try:
+        kr.act(int(actor_id), "moderate", {"report": report_id, "decision": decision})
+    except Exception as e:
+        raise AdminError(str(e)) from e
+
+    _log(B, actor_id, "social_resolve_report", reason=f"{decision}:{reason}", new={"report": report_id, "decision": decision})
+    return {"ok": True, "report": report_id, "decision": decision}
+
+
+def social_blocks(B, actor_id: int, *, limit: int = 50) -> dict[str, Any]:
+    _require_admin(B, actor_id)
+    social = B.get_global_data().get("social") or {}
+    blocks = social.get("blocks") or {}
+    edges = []
+    for a, lst in blocks.items():
+        if not isinstance(lst, list):
+            continue
+        for b in lst:
+            edges.append({
+                "from": public_user(B, int(a), viewer_id=actor_id) if str(a).isdigit() else {"id": a},
+                "to": public_user(B, int(b), viewer_id=actor_id) if str(b).isdigit() else {"id": b},
+            })
+            if len(edges) >= limit:
+                break
+        if len(edges) >= limit:
+            break
+    return {"blocks": edges, "ok": True}
+
+
+def social_communities_admin(B, actor_id: int, *, limit: int = 40) -> dict[str, Any]:
+    _require_admin(B, actor_id)
+    from kumar_os_roles import has_permission
+    econ = B.get_user_economy(int(actor_id))
+    if not (B.is_owner(int(actor_id)) or has_permission(int(actor_id), econ, "social_communities", B) or has_permission(int(actor_id), econ, "social_stats", B)):
+        raise AdminError("Нет права.", 403)
+
+    c = (B.get_global_data().get("social") or {}).get("communities") or {}
+    items = c.get("items") or {}
+    members = c.get("members") or {}
+    out = []
+    for cid, item in items.items():
+        if item.get("deleted"):
+            continue
+        out.append({
+            "id": cid,
+            "title": item.get("title"),
+            "slug": item.get("slug"),
+            "public": item.get("public", True),
+            "owner": item.get("owner"),
+            "members_count": len(members.get(cid) or {}),
+            "created_ts": item.get("created_ts"),
+        })
+    out.sort(key=lambda x: -int(x.get("members_count") or 0))
+    return {"communities": out[:limit], "ok": True}
+
+
+def social_force_delete_community(B, actor_id: int, cid: str, reason: str = "") -> dict[str, Any]:
+    _require_admin(B, actor_id)
+    from kumar_os_roles import has_permission
+    econ = B.get_user_economy(int(actor_id))
+    if not (B.is_owner(int(actor_id)) or has_permission(int(actor_id), econ, "social_communities", B)):
+        raise AdminError("Нет права social_communities.", 403)
+
+    c = (B.get_global_data().get("social") or {}).get("communities") or {}
+    item = (c.get("items") or {}).get(cid)
+    if not item or item.get("deleted"):
+        raise AdminError("Сообщество не найдено.", 404)
+    item["deleted"] = True
+    slug = item.get("slug")
+    if slug:
+        (c.get("slug_index") or {}).pop(slug, None)
+    _log(B, actor_id, "social_delete_community", reason=reason, new={"id": cid, "title": item.get("title")})
+    return {"ok": True, "deleted": cid}
+
+
+def social_moderation_log(B, actor_id: int, *, limit: int = 50) -> dict[str, Any]:
+    _require_admin(B, actor_id)
+    entries = list_audit(B, limit=200)
+    social_actions = [
+        e for e in entries
+        if str(e.get("action") or "").startswith("social_")
+        or str(e.get("action") or "") in ("moderate", "resolve_report", "platform_ban")
+    ]
+    return {"entries": social_actions[: max(1, min(100, limit))], "ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Social moderation: ban / moderator role / hide post (всё пишется в audit log)
+# ---------------------------------------------------------------------------
+
+def _target_econ(B, target_id: int) -> dict:
+    tid = int(target_id)
+    if str(tid) not in (B.get_global_data().get("economy") or {}):
+        raise AdminError("Пользователь не найден.", 404)
+    return B.get_user_economy(tid)
+
+
+def social_ban_user(B, actor_id: int, target_id: int, hours: float = 0, reason: str = "") -> dict[str, Any]:
+    """Платформенный бан social-функций. hours=0 — бессрочно. Админов/владельца банить нельзя."""
+    _require_social(B, actor_id, "platform_ban")
+    from kumar_os_roles import resolve_os_role, ROLE_USER, ROLE_MODERATOR
+    tid, aid = int(target_id), int(actor_id)
+    if tid == aid:
+        raise AdminError("Нельзя банить себя.")
+    tecon = _target_econ(B, tid)
+    if resolve_os_role(tid, tecon, B) not in (ROLE_USER, ROLE_MODERATOR):
+        raise AdminError("Нельзя забанить администратора или владельца.", 403)
+    hours = max(0.0, min(24 * 365.0, float(hours or 0)))
+    reason = " ".join(str(reason or "").split())[:200]
+    now = time.time()
+    tecon["social_ban"] = {"until": now + hours * 3600 if hours else 0, "reason": reason, "by": aid, "ts": now}
+    _log(B, aid, "social_ban", target_id=tid, new=tecon["social_ban"], reason=reason)
+    try:
+        from kumar_notify import notify_admin_event
+        notify_admin_event(B, tid, "block", "Ограничение social-функций", reason or "Нарушение правил.")
+    except Exception:
+        pass
+    return {"ok": True, "target": tid, "until": tecon["social_ban"]["until"]}
+
+
+def social_unban_user(B, actor_id: int, target_id: int, reason: str = "") -> dict[str, Any]:
+    _require_social(B, actor_id, "platform_unban")
+    tecon = _target_econ(B, target_id)
+    old = tecon.pop("social_ban", None)
+    _log(B, int(actor_id), "social_unban", target_id=int(target_id), old=old, reason=str(reason or "")[:200])
+    return {"ok": True, "target": int(target_id), "was_banned": bool(old)}
+
+
+def social_set_moderator(B, actor_id: int, target_id: int, enabled: bool, reason: str = "") -> dict[str, Any]:
+    """Назначить/снять модератора. Только OWNER, только сервер; на админов не влияет."""
+    _require_social(B, actor_id, "set_moderator")
+    from kumar_os_roles import resolve_os_role, ROLE_USER, ROLE_MODERATOR
+    tid = int(target_id)
+    tecon = _target_econ(B, tid)
+    cur = resolve_os_role(tid, tecon, B)
+    if cur not in (ROLE_USER, ROLE_MODERATOR):
+        raise AdminError("Роль администратора/владельца менять здесь нельзя.", 403)
+    tecon["role"] = ROLE_MODERATOR if enabled else "user"
+    _log(B, int(actor_id), "social_set_moderator", target_id=tid, old=cur, new=tecon["role"], reason=str(reason or "")[:200])
+    return {"ok": True, "target": tid, "role": tecon["role"]}
+
+
+def social_hide_post(B, actor_id: int, post_id: str, hidden: bool = True, reason: str = "") -> dict[str, Any]:
+    _require_social(B, actor_id, "hide_post")
+    posts = (B.get_global_data().get("kumreddit") or {}).get("posts") or []
+    post = next((p for p in posts if p.get("id") == post_id), None)
+    if not post:
+        raise AdminError("Пост не найден.", 404)
+    post["hidden"] = bool(hidden)
+    author = str(post.get("author") or "")
+    _log(B, int(actor_id), "social_hide_post" if hidden else "social_unhide_post",
+         target_id=int(author[2:]) if author.startswith("p:") and author[2:].isdigit() else None,
+         new={"post": post_id}, reason=str(reason or "")[:200])
+    return {"ok": True, "post": post_id, "hidden": bool(hidden)}
+
+
+def social_bans(B, actor_id: int, *, limit: int = 50) -> dict[str, Any]:
+    """Платформенные баны (social_ban) — для очереди модерации."""
+    _require_social(B, actor_id, "view_reports")
+    from kumar_os_roles import social_ban_info
+    out = []
+    for uid_s, e in (B.get_global_data().get("economy") or {}).items():
+        if isinstance(e, dict) and str(uid_s).isdigit():
+            ban = social_ban_info(e)
+            if ban:
+                out.append({"user": public_user(B, int(uid_s), viewer_id=actor_id), **ban})
+    out.sort(key=lambda x: -float(x.get("ts") or 0))
+    return {"bans": out[: max(1, min(100, limit))], "ok": True}

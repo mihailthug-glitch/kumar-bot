@@ -28,6 +28,13 @@ KIND_CATEGORY = {
     "comment": "social",
     "like": "social",
     "follow": "social",
+    "friend_request": "social",
+    "friend_accept": "social",
+    "message": "social",
+    "community_invite": "social",
+    "story_reaction": "social",
+    "story_reply": "social",
+    "repost": "social",
     "mention": "social",
     "daily_donate": "donate",
     "donate_granted": "donate",
@@ -104,12 +111,23 @@ def push(
     if not force and not _allowed(econ, kind):
         return None
 
+    # Нет уведомлений от пользователей в блоке
+    actor = (meta or {}).get("actor")
+    if actor is not None and not force:
+        try:
+            from kumar_graph import is_blocked
+            if is_blocked(B, uid, int(actor)):
+                return None
+        except Exception:
+            pass
+
     now = time.time()
     dedup_key = f"{kind}|{ref}|{title}"[:120]
     items = _user_list(B, uid)
-    # dedup
+    # Дедуп только по НЕпрочитанным: после прочтения новое событие снова уведомляет
     for it in items[-30:]:
-        if it.get("dedup") == dedup_key and now - float(it.get("ts") or 0) < DEDUP_TTL:
+        if (it.get("dedup") == dedup_key and not it.get("read")
+                and now - float(it.get("ts") or 0) < DEDUP_TTL):
             return None
 
     entry = {
@@ -129,6 +147,28 @@ def push(
     return entry
 
 
+def route_of(it: dict) -> dict:
+    """Куда вести пользователя по клику на уведомление (переход к источнику события)."""
+    kind, ref, meta = it.get("kind"), it.get("ref") or "", it.get("meta") or {}
+    actor = meta.get("actor")
+    if kind == "message":
+        return {"section": "messenger", "conv_id": meta.get("conv_id") or ref}
+    if kind in ("friend_request", "friend_accept"):
+        return {"section": "friends", "tab": "requests" if kind == "friend_request" else "friends"}
+    if kind in ("like", "comment", "reply", "mention", "repost"):
+        return {"section": "feed", "post_id": meta.get("post_id") or ref}
+    if kind == "follow":
+        return {"section": "profile", "user_id": int(actor[2:]) if isinstance(actor, str) and actor[2:].isdigit()
+                else actor}
+    if kind == "community_invite":
+        return {"section": "communities", "community_id": meta.get("community_id") or ref}
+    if kind in ("story_reaction", "story_reply"):
+        return {"section": "moments", "story_id": ref}
+    if kind == "achievement":
+        return {"section": "reputation"}
+    return {"section": "notifications"}
+
+
 def list_inbox(B, user_id: int, *, limit: int = 30, unread_only: bool = False) -> dict[str, Any]:
     items = list(_user_list(B, user_id))
     items.reverse()  # newest first
@@ -141,24 +181,50 @@ def list_inbox(B, user_id: int, *, limit: int = 30, unread_only: bool = False) -
         econ = B.get_user_economy(int(user_id))
     except Exception:
         pass
+
+    # Group similar notifications (same kind+ref within window)
+    grouped = []
+    bucket: dict[str, dict] = {}
+    for it in items[: limit * 2]:
+        key = f"{it.get('kind')}|{it.get('ref') or it.get('title')}"
+        if key in bucket and len(grouped) < limit:
+            g = bucket[key]
+            g["count"] = int(g.get("count") or 1) + 1
+            g["items"] = (g.get("items") or [g.get("id")])[:5]
+            if it.get("id") not in g["items"]:
+                g["items"].append(it.get("id"))
+            if not it.get("read"):
+                g["read"] = False
+            continue
+        entry = dict(it)
+        entry["route"] = route_of(it)
+        entry["count"] = 1
+        entry["items"] = [it.get("id")]
+        bucket[key] = entry
+        grouped.append(entry)
+        if len(grouped) >= limit:
+            break
+
     return {
-        "items": items[:limit],
+        "items": grouped[:limit],
         "unread": unread,
         "total": len(_user_list(B, user_id)),
         "prefs": ensure_prefs(econ),
     }
 
 
-def mark_read(B, user_id: int, notif_id: str | None = None, all_items: bool = False) -> int:
-    items = _user_list(B, user_id)
+def mark_read(B, user_id: int, notif_id: str | None = None, all_items: bool = False,
+              ids: list | None = None) -> int:
+    """Отметить прочитанным: одно (notif_id), несколько (ids — для сгруппированных) или всё."""
+    wanted = {str(x) for x in (ids or [])[:100]}
+    if notif_id:
+        wanted.add(str(notif_id))
     n = 0
-    for it in items:
-        if all_items or (notif_id and it.get("id") == notif_id):
+    for it in _user_list(B, user_id):
+        if all_items or it.get("id") in wanted:
             if not it.get("read"):
                 it["read"] = True
                 n += 1
-            if notif_id and not all_items:
-                break
     return n
 
 

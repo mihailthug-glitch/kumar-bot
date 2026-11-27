@@ -1235,29 +1235,233 @@ class KumarWebApi:
             raise ApiError('Выбери другого существующего игрока.')
         return uid, self.B.get_user_economy(uid)
 
-    async def act_profile(self,tg,body):
-        e=self._econ(tg); theme=str(body.get('theme','default'))
-        if theme not in THEMES or e.get('peak_authority',e['authority'])<THEMES[theme][2]:raise ApiError('Оформление ещё не открыто.')
-        e['profile_theme']=theme
+    async def get_reputation(self, tg, body_or_none):
+        from kumar_reputation import KumarReputation
+        from kumar_gameplay import RuleError
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        try:
+            return KumarReputation(self.B).view(int(tg["id"]), body)
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+
+    async def act_reputation(self, tg, body):
+        from kumar_reputation import KumarReputation
+        from kumar_gameplay import RuleError
+        try:
+            result = KumarReputation(self.B).act(int(tg["id"]), body if isinstance(body, dict) else {})
+        except (ValueError, RuleError) as e:
+            raise ApiError(str(e)) from e
         await self._save()
-        return {'msg':'Оформление сохранено.'}
+        return result
+
+    async def get_moments(self, tg, body_or_none):
+        from kumar_moments import KumarMoments
+        from kumar_gameplay import RuleError
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        try:
+            return KumarMoments(self.B).view(int(tg["id"]), body)
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+
+    async def act_moments(self, tg, body):
+        from kumar_moments import KumarMoments
+        from kumar_gameplay import RuleError
+        try:
+            result = KumarMoments(self.B).act(int(tg["id"]), body if isinstance(body, dict) else {})
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+        await self._save()
+        return result
+
+    async def get_communities(self, tg, body_or_none):
+        from kumar_communities import KumarCommunities
+        from kumar_gameplay import RuleError
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        try:
+            return KumarCommunities(self.B).view(int(tg["id"]), body)
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+
+    async def act_communities(self, tg, body):
+        from kumar_communities import KumarCommunities
+        from kumar_gameplay import RuleError
+        try:
+            result = KumarCommunities(self.B).act(int(tg["id"]), body if isinstance(body, dict) else {})
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+        await self._save()
+        return result
+
+    async def get_discover(self, tg, body_or_none):
+        from kumar_communities import KumarDiscover
+        from kumar_gameplay import RuleError
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        try:
+            return KumarDiscover(self.B).view(int(tg["id"]), body)
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+
+    async def get_messenger(self, tg, body_or_none):
+        """Messenger: list / messages / members (polling-friendly)."""
+        from kumar_messenger import KumarMessenger
+        from kumar_gameplay import RuleError
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        try:
+            return KumarMessenger(self.B).view(int(tg["id"]), body)
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+
+    async def act_messenger(self, tg, body):
+        """open_dm, create_group, send, edit, delete, react, read, typing, ..."""
+        from kumar_messenger import KumarMessenger
+        from kumar_gameplay import RuleError
+        try:
+            result = KumarMessenger(self.B).act(int(tg["id"]), body if isinstance(body, dict) else {})
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+        await self._save()
+        return result
+
+    async def get_feed(self, tg, body_or_none):
+        """Social feed: for_you / following / saved / single post."""
+        from kumar_feed import KumarFeed
+        from kumar_gameplay import RuleError
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        try:
+            return KumarFeed(self.B).view(int(tg["id"]), body)
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+
+    async def act_feed(self, tg, body):
+        """create / edit / delete / pin / react / save + legacy like/comment."""
+        from kumar_feed import KumarFeed
+        from kumar_gameplay import RuleError
+        try:
+            result = KumarFeed(self.B).act(int(tg["id"]), body if isinstance(body, dict) else {})
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+        await self._save()
+        return result
+
+    async def get_social(self, tg, body_or_none):
+        """Social graph view: friends, requests, followers, relation."""
+        from kumar_graph import SocialGraph
+        from kumar_gameplay import RuleError
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        try:
+            return SocialGraph(self.B).view(int(tg["id"]), body)
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+
+    async def act_social(self, tg, body):
+        """follow / friend_request / accept / reject / remove / block."""
+        from kumar_graph import SocialGraph
+        from kumar_gameplay import RuleError
+        from kumar_os_roles import can_social
+        uid = int(tg["id"])
+        if not isinstance(body, dict):
+            raise ApiError("Некорректный запрос.")
+        action = str(body.get("action") or "").strip().lower()
+        # Map graph actions to can_social checks
+        perm_map = {
+            "follow": "follow",
+            "unfollow": "unfollow",
+            "friend_request": "friend_request",
+            "friend_accept": "friend_request",
+            "friend_reject": "friend_request",
+            "friend_remove": "friend_request",
+            "block": "message",
+            "unblock": "message",
+        }
+        social_action = perm_map.get(action, action)
+        econ = self._econ(tg)
+        if not can_social(uid, social_action, econ=econ, app=self.B):
+            raise ApiError("Недостаточно прав.", 403)
+        try:
+            result = SocialGraph(self.B).act(uid, body if isinstance(body, dict) else {})
+        except RuleError as e:
+            raise ApiError(str(e)) from e
+        await self._save()
+        return {**result, "ok": True}
+
+    async def act_profile(self,tg,body):
+        """Редактирование профиля: theme (legacy) + bio/username/nickname/avatar/cover."""
+        from kumar_identity import update_profile_fields, ensure_social_profile
+        e = self._econ(tg)
+        uid = int(tg["id"])
+        ensure_social_profile(e, uid)
+
+        # Legacy theme switch
+        if "theme" in body and body.get("theme") is not None:
+            theme = str(body.get("theme", "default"))
+            if theme not in THEMES or e.get("peak_authority", e.get("authority", 0)) < THEMES[theme][2]:
+                raise ApiError("Оформление ещё не открыто.")
+            e["profile_theme"] = theme
+            await self._save()
+            return {"msg": "Оформление сохранено.", "profile_theme": theme}
+
+        # Full social profile update
+        avatar = body.get("avatar")
+        cover = body.get("cover")
+        # Optional image_data normalization if string/data-url passed
+        try:
+            from kumar_fun import image_data
+            if avatar is not None and not isinstance(avatar, dict):
+                mime, encoded = image_data(avatar)
+                avatar = {"mime": mime, "data": encoded}
+            if cover is not None and not isinstance(cover, dict):
+                mime, encoded = image_data(cover)
+                cover = {"mime": mime, "data": encoded}
+        except Exception:
+            pass
+
+        ok, msg, card = update_profile_fields(
+            self.B,
+            uid,
+            bio=body.get("bio") if "bio" in body else None,
+            nickname=body.get("nickname") if "nickname" in body else None,
+            username=body.get("username") if "username" in body else None,
+            avatar=avatar,
+            remove_avatar=bool(body.get("remove_avatar")),
+            cover=cover,
+            remove_cover=bool(body.get("remove_cover")),
+            custom_title=body.get("custom_title") if "custom_title" in body else None,
+            interests=body.get("interests") if "interests" in body else None,
+        )
+        if not ok:
+            raise ApiError(msg)
+        await self._save()
+        return {"msg": msg, "profile": card, "ok": True}
 
     async def get_profile(self, tg, body_or_none):
-        """Публичный профиль игрока. ?id= или body.target."""
-        from kumar_identity import public_user, ensure_privacy
+        """Публичный профиль игрока. target/id или username."""
+        from kumar_identity import public_user, ensure_privacy, ensure_social_profile, find_by_username
         B = self.B
         viewer = int(tg["id"])
         body = body_or_none if isinstance(body_or_none, dict) else {}
         target_raw = body.get("target") or body.get("id")
-        if target_raw is None:
-            # GET without body — try query via empty, fallback to self
+        username = body.get("username")
+        if target_raw is None and username:
+            found = find_by_username(B, str(username))
+            if found is None:
+                raise ApiError("Игрок не найден.", 404)
+            target = found
+        elif target_raw is None:
             target = viewer
         else:
-            target = _int(target_raw, 1)
+            # numeric id or @username string
+            try:
+                target = _int(target_raw, 1)
+            except Exception:
+                found = find_by_username(B, str(target_raw))
+                if found is None:
+                    raise ApiError("Игрок не найден.", 404)
+                target = found
         try:
             econ = B.get_user_economy(target)
         except Exception:
             raise ApiError("Игрок не найден.", 404)
+        ensure_social_profile(econ, target)
         card = public_user(B, target, viewer_id=viewer, econ=econ, include_private=(target == viewer))
         if card.get("hidden") and target != viewer and not B.is_admin(viewer):
             return {"profile": card, "ok": True}
@@ -1276,6 +1480,15 @@ class KumarWebApi:
         if target == viewer or B.is_admin(viewer):
             ensure_privacy(econ)
             card["privacy"] = dict(econ.get("privacy") or {})
+        # Social relation for profile UI
+        if target != viewer:
+            try:
+                from kumar_graph import relation_summary
+                card["relation"] = relation_summary(B, viewer, target)
+            except Exception:
+                card["relation"] = {}
+        else:
+            card["relation"] = {"self": True}
         return {"profile": card, "ok": True}
 
     async def act_privacy(self, tg, body):
@@ -2966,7 +3179,8 @@ class KumarWebApi:
         uid = int(tg["id"])
         action = str(body.get("action") or "list").lower()
         if action == "read":
-            n = mark_read(self.B, uid, str(body.get("id") or "") or None, all_items=False)
+            ids = body.get("ids") if isinstance(body.get("ids"), list) else None
+            n = mark_read(self.B, uid, str(body.get("id") or "") or None, all_items=False, ids=ids)
             await self._save()
             return {"msg": f"Прочитано: {n}", "kind": "ok", **list_inbox(self.B, uid, limit=40)}
         if action in ("read_all", "readall"):
@@ -2982,6 +3196,72 @@ class KumarWebApi:
             await self._save()
             return {"msg": "Настройки уведомлений сохранены.", "kind": "ok", "prefs": prefs, **list_inbox(self.B, uid, limit=40)}
         return list_inbox(self.B, uid, limit=40)
+
+    async def get_admin_social(self, tg, body_or_none):
+        """Social admin: overview / reports / blocks / communities / modlog."""
+        from kumar_admin_hub import (
+            social_overview, social_reports, social_blocks,
+            social_communities_admin, social_moderation_log, AdminError,
+        )
+        body = body_or_none if isinstance(body_or_none, dict) else {}
+        section = str(body.get("section") or "overview")
+        uid = int(tg["id"])
+        try:
+            if section == "reports":
+                return social_reports(self.B, uid, limit=int(body.get("limit") or 50))
+            if section == "blocks":
+                return social_blocks(self.B, uid, limit=int(body.get("limit") or 50))
+            if section == "communities":
+                return social_communities_admin(self.B, uid, limit=int(body.get("limit") or 40))
+            if section == "bans":
+                from kumar_admin_hub import social_bans
+                return social_bans(self.B, uid, limit=int(body.get("limit") or 50))
+            if section == "modlog":
+                return social_moderation_log(self.B, uid, limit=int(body.get("limit") or 50))
+            return social_overview(self.B, uid)
+        except AdminError as e:
+            raise ApiError(str(e), getattr(e, "status", 400)) from e
+
+    async def act_admin_social(self, tg, body):
+        from kumar_admin_hub import (
+            social_resolve_report, social_force_delete_community, AdminError,
+        )
+        uid = int(tg["id"])
+        action = str(body.get("action") or "").lower()
+        try:
+            if action == "resolve_report":
+                result = social_resolve_report(
+                    self.B, uid,
+                    str(body.get("report_id") or body.get("report") or ""),
+                    str(body.get("decision") or ""),
+                    str(body.get("reason") or ""),
+                )
+            elif action == "ban_user":
+                from kumar_admin_hub import social_ban_user
+                result = social_ban_user(self.B, uid, int(body.get("target") or 0), float(body.get("hours") or 0), str(body.get("reason") or ""))
+            elif action == "unban_user":
+                from kumar_admin_hub import social_unban_user
+                result = social_unban_user(self.B, uid, int(body.get("target") or 0), str(body.get("reason") or ""))
+            elif action == "set_moderator":
+                from kumar_admin_hub import social_set_moderator
+                result = social_set_moderator(self.B, uid, int(body.get("target") or 0), bool(body.get("enabled", True)), str(body.get("reason") or ""))
+            elif action == "hide_post":
+                from kumar_admin_hub import social_hide_post
+                result = social_hide_post(self.B, uid, str(body.get("post_id") or ""), bool(body.get("hidden", True)), str(body.get("reason") or ""))
+            elif action == "delete_community":
+                result = social_force_delete_community(
+                    self.B, uid,
+                    str(body.get("id") or body.get("community_id") or ""),
+                    str(body.get("reason") or ""),
+                )
+            else:
+                raise ApiError("Неизвестное действие admin_social.")
+        except AdminError as e:
+            raise ApiError(str(e), getattr(e, "status", 400)) from e
+        except (ValueError, TypeError) as e:
+            raise ApiError("Некорректные параметры.") from e
+        await self._save()
+        return result
 
     async def get_admin_hub(self, tg, _):
         """Единая админ-панель: обзор + финансы + audit + anomalies."""

@@ -1,0 +1,804 @@
+"""
+Kumar Messenger — личные и групповые чаты.
+
+Хранение: _global["social"]["messenger"]
+Realtime: polling (get_messages since_ts / since_id) + typing timestamps.
+Защита: membership check на каждый доступ, idempotency_key, rate limits.
+"""
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any
+
+from kumar_gameplay import RuleError
+from kumar_identity import public_user, display_name, ensure_social_profile
+from kumar_graph import is_blocked
+from kumar_os_roles import can_social
+from kumar_social_util import clean_text, rate_limit, safe_int, validate_attachment
+
+MAX_MESSAGE_LEN = 4000
+MAX_GROUP_MEMBERS = 50
+PAGE_SIZE = 40
+TYPING_TTL = 6.0
+RATE_MSG_PER_MIN = 40
+
+
+def _now() -> float:
+    return time.time()
+
+
+def root(B) -> dict:
+    g = B.get_global_data()
+    s = g.setdefault("social", {})
+    m = s.setdefault("messenger", {})
+    m.setdefault("conversations", {})   # id -> conv
+    m.setdefault("messages", {})        # conv_id -> [msg, ...]
+    m.setdefault("members", {})         # conv_id -> {uid_str: {role, joined_ts, last_read_id, muted}}
+    m.setdefault("user_index", {})      # uid_str -> [conv_id, ...]
+    m.setdefault("dm_index", {})        # "min:max" -> conv_id
+    m.setdefault("typing", {})          # conv_id -> {uid_str: ts}
+    m.setdefault("idempotency", {})     # key -> msg_id (TTL cleanup)
+    return m
+
+
+def _uid(v) -> str:
+    return str(int(v))
+
+
+def _dm_key(a: int, b: int) -> str:
+    x, y = sorted((int(a), int(b)))
+    return f"{x}:{y}"
+
+
+def _get_conv(m: dict, cid: str) -> dict:
+    conv = (m.get("conversations") or {}).get(cid)
+    if not conv:
+        raise RuleError("Диалог не найден.")
+    return conv
+
+
+def _require_member(m: dict, cid: str, uid: int) -> dict:
+    mem = (m.get("members") or {}).get(cid) or {}
+    info = mem.get(_uid(uid))
+    if not info or info.get("left"):
+        raise RuleError("Нет доступа к диалогу.")
+    return info
+
+
+def _user_convs(m: dict, uid: int) -> list[str]:
+    return list((m.get("user_index") or {}).get(_uid(uid), []))
+
+
+def _add_to_index(m: dict, uid: int, cid: str) -> None:
+    lst = m.setdefault("user_index", {}).setdefault(_uid(uid), [])
+    if cid not in lst:
+        lst.insert(0, cid)
+    # move to front
+    elif lst[0] != cid:
+        lst.remove(cid)
+        lst.insert(0, cid)
+
+
+def _rate_check(B, uid: int) -> None:
+    econ = B.get_user_economy(uid)
+    ensure_social_profile(econ, uid)
+    bucket = econ.setdefault("_msg_rate", {"ts": 0, "n": 0})
+    now = _now()
+    if now - float(bucket.get("ts") or 0) > 60:
+        bucket["ts"] = now
+        bucket["n"] = 0
+    bucket["n"] = int(bucket.get("n") or 0) + 1
+    if bucket["n"] > RATE_MSG_PER_MIN:
+        raise RuleError("Слишком много сообщений. Подожди минуту.")
+
+
+class _Ctx:
+    """Кэш на один API-вызов: карточки пользователей (защита от N+1) и позиции участников."""
+
+    def __init__(self, B, viewer: int, m: dict, cid: str):
+        self.B, self.viewer = B, int(viewer)
+        self.members = (m.get("members") or {}).get(cid) or {}
+        self._users: dict[int, dict] = {}
+
+    def user(self, uid: int) -> dict:
+        uid = int(uid)
+        if uid not in self._users:
+            self._users[uid] = public_user(self.B, uid, viewer_id=self.viewer)
+        return self._users[uid]
+
+    def status(self, msg: dict) -> str:
+        """sent → delivered → read. Для групп read = прочитали ВСЕ остальные участники."""
+        author = str(int(msg.get("author") or 0))
+        created = float(msg.get("created") or 0)
+        others = [i for u, i in self.members.items() if u != author and not (i or {}).get("left")]
+        if not others:
+            return "sent"
+        if all(float((i or {}).get("last_read_ts") or 0) >= created for i in others):
+            return "read"
+        if all(float((i or {}).get("last_delivered_ts") or 0) >= created
+               or float((i or {}).get("last_read_ts") or 0) >= created for i in others):
+            return "delivered"
+        return "sent"
+
+
+def _pack_member(B, uid: int, info: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
+    card = ctx.user(uid) if ctx else public_user(B, uid, viewer_id=viewer)
+    return {
+        "user": card,
+        "role": info.get("role") or "member",
+        "joined_ts": info.get("joined_ts") or 0,
+        "last_read_id": info.get("last_read_id") or "",
+        "muted": bool(info.get("muted")),
+    }
+
+
+def _pack_message(B, msg: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
+    author_id = int(msg.get("author") or 0)
+    if ctx is None:
+        ctx = _Ctx(B, viewer, root(B), msg.get("conv_id"))
+    deleted = bool(msg.get("deleted"))
+    reacts = msg.get("reactions") or {}
+    return {
+        "id": msg.get("id"),
+        "conv_id": msg.get("conv_id"),
+        "author": ctx.user(author_id) if author_id else None,
+        "type": msg.get("type") or "text",
+        "text": "" if deleted else (msg.get("text") or ""),
+        "media": None if deleted else msg.get("media"),
+        "reply_to": msg.get("reply_to"),
+        "reactions": {k: len(v) for k, v in reacts.items() if v},
+        "my_reaction": next((k for k, v in reacts.items() if _uid(viewer) in v), None),
+        "created": msg.get("created"),
+        "edited_ts": msg.get("edited_ts") or 0,
+        "deleted": deleted,
+        "pinned": bool(msg.get("pinned")),
+        "status": ctx.status(msg) if author_id == int(viewer) else None,
+    }
+
+
+def _unread_count(info: dict, msgs: list, viewer: int) -> int:
+    """Непрочитанные = чужие неудалённые сообщения новее last_read_ts (не ломается при обрезке истории)."""
+    since = float(info.get("last_read_ts") or 0)
+    if not since and info.get("last_read_id"):
+        ref = next((x for x in msgs if x.get("id") == info["last_read_id"]), None)
+        since = float((ref or {}).get("created") or 0)
+    v = int(viewer)
+    return sum(1 for x in msgs
+               if float(x.get("created") or 0) > since and not x.get("deleted") and int(x.get("author") or 0) != v)
+
+
+def _pack_conv(B, m: dict, cid: str, viewer: int) -> dict:
+    conv = _get_conv(m, cid)
+    ctx = _Ctx(B, viewer, m, cid)
+    members = ctx.members
+    my = members.get(_uid(viewer)) or {}
+    msgs = m.get("messages", {}).get(cid) or []
+    last = None
+    for msg in reversed(msgs):
+        if not msg.get("deleted"):
+            last = _pack_message(B, msg, viewer, ctx)
+            break
+
+    unread = _unread_count(my, msgs, viewer)
+
+    peer = None
+    if conv.get("type") == "dm":
+        for u_s in members:
+            if int(u_s) != int(viewer) and not (members[u_s] or {}).get("left"):
+                peer = ctx.user(int(u_s))
+                break
+
+    typing_map = (m.get("typing") or {}).get(cid) or {}
+    now = _now()
+    typing_users = []
+    for u_s, ts in typing_map.items():
+        if now - float(ts or 0) <= TYPING_TTL and int(u_s) != int(viewer):
+            typing_users.append(ctx.user(int(u_s)))
+
+    return {
+        "id": cid,
+        "type": conv.get("type") or "dm",
+        "title": conv.get("title") or (peer.get("name") if peer else "Чат"),
+        "avatar": conv.get("avatar"),
+        "peer": peer,
+        "online": bool(peer and peer.get("online")),
+        "members_count": sum(1 for info in members.values() if not info.get("left")),
+        "last_message": last,
+        "unread": unread,
+        "archived": bool(my.get("archived")),
+        "muted": bool(my.get("muted")),
+        "typing": typing_users,
+        "updated_ts": conv.get("updated_ts") or 0,
+        "created_ts": conv.get("created_ts") or 0,
+    }
+
+
+def open_dm(B, viewer: int, target: int) -> dict:
+    if int(viewer) == int(target):
+        raise RuleError("Нельзя писать себе.")
+    if is_blocked(B, viewer, target):
+        raise RuleError("Пользователь недоступен.")
+    # privacy allow_messages
+    try:
+        te = B.get_user_economy(int(target))
+        if (te.get("privacy") or {}).get("allow_messages") is False:
+            raise RuleError("Пользователь не принимает сообщения.")
+    except RuleError:
+        raise
+    except Exception:
+        pass
+
+    m = root(B)
+    key = _dm_key(viewer, target)
+    cid = (m.get("dm_index") or {}).get(key)
+    if cid and cid in (m.get("conversations") or {}):
+        # rejoin if left
+        for u in (viewer, target):
+            info = m.setdefault("members", {}).setdefault(cid, {}).setdefault(_uid(u), {})
+            info["left"] = False
+            info.setdefault("role", "member")
+            info.setdefault("joined_ts", _now())
+            _add_to_index(m, u, cid)
+        return _pack_conv(B, m, cid, viewer)
+
+    cid = uuid.uuid4().hex[:12]
+    now = _now()
+    m.setdefault("conversations", {})[cid] = {
+        "id": cid,
+        "type": "dm",
+        "title": "",
+        "avatar": None,
+        "created_ts": now,
+        "updated_ts": now,
+        "created_by": int(viewer),
+    }
+    m.setdefault("dm_index", {})[key] = cid
+    m.setdefault("messages", {})[cid] = []
+    members = m.setdefault("members", {}).setdefault(cid, {})
+    for u in (viewer, target):
+        members[_uid(u)] = {
+            "role": "member",
+            "joined_ts": now,
+            "last_read_id": "",
+            "muted": False,
+            "archived": False,
+            "left": False,
+        }
+        _add_to_index(m, u, cid)
+    return _pack_conv(B, m, cid, viewer)
+
+
+def _accepts_group_invite(B, viewer: int, target: int) -> bool:
+    """Нельзя затащить в группу того, кто закрыл личные сообщения (кроме друзей)."""
+    from kumar_graph import is_friend
+    try:
+        priv = B.get_user_economy(int(target)).get("privacy") or {}
+    except Exception:
+        return True
+    return priv.get("allow_messages") is not False or is_friend(B, viewer, target)
+
+
+def create_group(B, viewer: int, title: str, member_ids: list | None = None, avatar: Any = None) -> dict:
+    if not can_social(viewer, "message", econ=B.get_user_economy(viewer), app=B):
+        raise RuleError("Недостаточно прав.")
+    rate_limit(B, viewer, "create_group", 10, 3600)
+    title = clean_text(title, 60)
+    if len(title) < 1:
+        raise RuleError("Укажи название группы.")
+    if avatar is not None:
+        from kumar_social_util import validate_image
+        avatar = validate_image(avatar) if isinstance(avatar, dict) else None
+    m = root(B)
+    cid = uuid.uuid4().hex[:12]
+    now = _now()
+    members_set = {int(viewer)}
+    for x in member_ids or []:
+        try:
+            mid = int(x)
+        except (TypeError, ValueError):
+            continue
+        if mid == int(viewer):
+            continue
+        if is_blocked(B, viewer, mid) or not _accepts_group_invite(B, viewer, mid):
+            continue
+        members_set.add(mid)
+        if len(members_set) >= MAX_GROUP_MEMBERS:
+            break
+
+    m.setdefault("conversations", {})[cid] = {
+        "id": cid,
+        "type": "group",
+        "title": title,
+        "avatar": avatar if isinstance(avatar, dict) else None,
+        "created_ts": now,
+        "updated_ts": now,
+        "created_by": int(viewer),
+    }
+    m.setdefault("messages", {})[cid] = []
+    mem = m.setdefault("members", {}).setdefault(cid, {})
+    for u in members_set:
+        mem[_uid(u)] = {
+            "role": "owner" if int(u) == int(viewer) else "member",
+            "joined_ts": now,
+            "last_read_ts": now,
+            "last_read_id": "",
+            "muted": False,
+            "archived": False,
+            "left": False,
+        }
+        _add_to_index(m, u, cid)
+    return _pack_conv(B, m, cid, viewer)
+
+
+def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dict:
+    m = root(B)
+    ids = _user_convs(m, viewer)
+    out = []
+    for cid in ids:
+        try:
+            conv = _get_conv(m, cid)
+            info = _require_member(m, cid, viewer)
+        except RuleError:
+            continue
+        info["last_delivered_ts"] = _now()
+        if info.get("archived") and not include_archived:
+            continue
+        out.append(_pack_conv(B, m, cid, viewer))
+    out.sort(key=lambda c: -float(c.get("updated_ts") or 0))
+    total_unread = sum(int(c.get("unread") or 0) for c in out)
+    return {"conversations": out, "unread_total": total_unread, "ok": True}
+
+
+def get_messages(
+    B,
+    viewer: int,
+    cid: str,
+    *,
+    before_id: str | None = None,
+    since_id: str | None = None,
+    limit: int = PAGE_SIZE,
+) -> dict:
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    msgs = list(m.get("messages", {}).get(cid) or [])
+    limit = max(1, min(100, int(limit)))
+    info["last_delivered_ts"] = _now()
+
+    if since_id:
+        # polling: сообщения после since_id (если id уже обрезан из истории — отдаём хвост)
+        start = 0
+        for i, msg in enumerate(msgs):
+            if msg.get("id") == since_id:
+                start = i + 1
+                break
+        else:
+            start = max(0, len(msgs) - limit)
+        slice_msgs = msgs[start: start + limit]
+    elif before_id:
+        end = len(msgs)
+        for i, msg in enumerate(msgs):
+            if msg.get("id") == before_id:
+                end = i
+                break
+        slice_msgs = msgs[max(0, end - limit): end]
+    else:
+        slice_msgs = msgs[-limit:]
+
+    ctx = _Ctx(B, viewer, m, cid)
+    packed = [_pack_message(B, msg, viewer, ctx) for msg in slice_msgs]
+    # Статусы своих последних сообщений — клиенту при polling обновлять галочки
+    statuses = {x["id"]: ctx.status(x) for x in msgs[-50:] if int(x.get("author") or 0) == int(viewer)}
+    typing_map = (m.get("typing") or {}).get(cid) or {}
+    now = _now()
+    typing_users = [
+        ctx.user(int(u))
+        for u, ts in typing_map.items()
+        if now - float(ts or 0) <= TYPING_TTL and int(u) != int(viewer)
+    ]
+    first_id = slice_msgs[0].get("id") if slice_msgs else None
+    has_more = bool(first_id and msgs and msgs[0].get("id") != first_id) if not since_id else False
+    return {
+        "conv_id": cid,
+        "messages": packed,
+        "statuses": statuses,
+        "typing": typing_users,
+        "has_more": has_more,
+        "ok": True,
+    }
+
+
+def search_messages(B, viewer: int, query: str, *, cid: str | None = None, limit: int = 30) -> dict:
+    """Поиск по перепискам пользователя. Ищет только в диалогах, где он состоит."""
+    q = clean_text(query, 80).lower()
+    if len(q) < 2:
+        raise RuleError("Введите минимум 2 символа для поиска.")
+    rate_limit(B, viewer, "msg_search", 30, 60)
+    m = root(B)
+    limit = max(1, min(50, int(limit)))
+    cids = [cid] if cid else _user_convs(m, viewer)
+    hits: list[tuple[float, dict, str]] = []
+    for c in cids:
+        try:
+            info = _require_member(m, c, viewer)
+        except RuleError:
+            if cid:
+                raise
+            continue
+        joined = float(info.get("joined_ts") or 0)
+        for msg in m.get("messages", {}).get(c) or []:
+            if msg.get("deleted") or float(msg.get("created") or 0) < joined:
+                continue
+            if q in str(msg.get("text") or "").lower():
+                hits.append((float(msg.get("created") or 0), msg, c))
+    hits.sort(key=lambda t: -t[0])
+    out = []
+    ctxs: dict[str, _Ctx] = {}
+    for _, msg, c in hits[:limit]:
+        ctx = ctxs.setdefault(c, _Ctx(B, viewer, m, c))
+        out.append({"conv_id": c, "message": _pack_message(B, msg, viewer, ctx)})
+    return {"results": out, "total": len(hits), "ok": True}
+
+
+def send_message(B, viewer: int, cid: str, body: dict) -> dict:
+    if not can_social(viewer, "message", econ=B.get_user_economy(viewer), app=B):
+        raise RuleError("Недостаточно прав.")
+    m = root(B)
+    conv = _get_conv(m, cid)
+    _require_member(m, cid, viewer)
+
+    # idempotency: повтор запроса не создаёт дубль и не тратит лимит
+    idem = clean_text(body.get("idempotency_key") or body.get("client_id") or "", 64)
+    if idem:
+        existing = (m.get("idempotency") or {}).get(f"{cid}:{idem}")
+        if existing:
+            for msg in m.get("messages", {}).get(cid) or []:
+                if msg.get("id") == existing:
+                    return {"message": _pack_message(B, msg, viewer, _Ctx(B, viewer, m, cid)), "duplicate": True, "ok": True}
+
+    _rate_check(B, viewer)
+
+    # "system" клиентом отправлять нельзя (подделка системных сообщений)
+    msg_type = str(body.get("type") or "text").lower()
+    if msg_type not in ("text", "image", "file", "voice"):
+        msg_type = "text"
+
+    text = clean_text(body.get("text"), MAX_MESSAGE_LEN + 1, multiline=True)
+    media = None
+    if msg_type == "text":
+        if not text or len(text) > MAX_MESSAGE_LEN:
+            raise RuleError(f"Текст сообщения: 1–{MAX_MESSAGE_LEN} символов.")
+    else:
+        media = validate_attachment(msg_type, body.get("media"))  # MIME whitelist + magic bytes + размер
+        text = text[:500]
+
+    reply_to = str(body.get("reply_to") or "")[:20] or None
+    if reply_to and not any(x.get("id") == reply_to for x in m.get("messages", {}).get(cid) or []):
+        reply_to = None
+
+    # DM block check against peer
+    if conv.get("type") == "dm":
+        for u_s, info in (m.get("members", {}).get(cid) or {}).items():
+            if int(u_s) != int(viewer) and is_blocked(B, viewer, int(u_s)):
+                raise RuleError("Пользователь недоступен.")
+
+    mid = uuid.uuid4().hex[:12]
+    now = _now()
+    msg = {
+        "id": mid,
+        "conv_id": cid,
+        "author": int(viewer),
+        "type": msg_type,
+        "text": text,
+        "media": media,
+        "reply_to": reply_to,
+        "reactions": {},
+        "created": now,
+        "edited_ts": 0,
+        "deleted": False,
+        "pinned": False,
+    }
+    bucket = m.setdefault("messages", {}).setdefault(cid, [])
+    bucket.append(msg)
+    if len(bucket) > 2000:
+        del bucket[:-2000]
+
+    conv["updated_ts"] = now
+    me = (m.get("members", {}).get(cid) or {}).get(_uid(viewer))
+    if me:  # собственное сообщение считается прочитанным автором
+        me["last_read_ts"] = now
+        me["last_delivered_ts"] = now
+        me["left"] = False
+    if idem:
+        idemp = m.setdefault("idempotency", {})
+        idemp[f"{cid}:{idem}"] = mid
+        if len(idemp) > 5000:
+            for k in list(idemp.keys())[:2000]:
+                idemp.pop(k, None)
+
+    for u_s, info in (m.get("members", {}).get(cid) or {}).items():
+        if not info.get("left"):
+            _add_to_index(m, int(u_s), cid)
+            if int(u_s) != int(viewer) and info.get("archived"):
+                info["archived"] = False  # новое сообщение возвращает чат из архива
+
+    # счётчик сообщений для достижений + XP (раз в день)
+    try:
+        from kumar_reputation import grant_xp, social_stats
+        st = social_stats(B.get_user_economy(viewer))
+        st["messages_sent"] = int(st.get("messages_sent") or 0) + 1
+        grant_xp(B, viewer, "message_first_daily")
+    except Exception:
+        pass
+
+    try:
+        from kumar_notify import push
+        name = display_name(B, viewer)
+        preview = text[:80] if text else f"[{msg_type}]"
+        for u_s, info in (m.get("members", {}).get(cid) or {}).items():
+            if info.get("left") or int(u_s) == int(viewer) or info.get("muted"):
+                continue
+            push(
+                B, int(u_s),
+                kind="message",
+                title=name,
+                text=preview,
+                ref=cid,
+                meta={"conv_id": cid, "msg_id": mid, "actor": int(viewer)},
+            )
+    except Exception:
+        pass
+
+    return {"message": _pack_message(B, msg, viewer, _Ctx(B, viewer, m, cid)), "ok": True}
+
+
+def edit_message(B, viewer: int, cid: str, mid: str, text: str) -> dict:
+    m = root(B)
+    _require_member(m, cid, viewer)
+    msgs = m.get("messages", {}).get(cid) or []
+    msg = next((x for x in msgs if x.get("id") == mid), None)
+    if not msg or msg.get("deleted"):
+        raise RuleError("Сообщение не найдено.")
+    if int(msg.get("author") or 0) != int(viewer):
+        raise RuleError("Можно редактировать только своё сообщение.")
+    text = clean_text(text, MAX_MESSAGE_LEN + 1, multiline=True)
+    if not text or len(text) > MAX_MESSAGE_LEN:
+        raise RuleError(f"Текст: 1–{MAX_MESSAGE_LEN} символов.")
+    if msg.get("type") != "text":
+        raise RuleError("Редактировать можно только текстовые сообщения.")
+    msg["text"] = text
+    msg["edited_ts"] = _now()
+    return {"message": _pack_message(B, msg, viewer), "ok": True}
+
+
+def delete_message(B, viewer: int, cid: str, mid: str) -> dict:
+    m = root(B)
+    _require_member(m, cid, viewer)
+    msgs = m.get("messages", {}).get(cid) or []
+    msg = next((x for x in msgs if x.get("id") == mid), None)
+    if not msg:
+        raise RuleError("Сообщение не найдено.")
+    is_author = int(msg.get("author") or 0) == int(viewer)
+    mem = (m.get("members", {}).get(cid) or {}).get(_uid(viewer)) or {}
+    is_mod = mem.get("role") in ("owner", "admin")
+    if not is_author and not is_mod:
+        raise RuleError("Нельзя удалить это сообщение.")
+    msg["deleted"] = True
+    msg["text"] = ""
+    msg["media"] = None
+    return {"deleted": mid, "ok": True}
+
+
+def react_message(B, viewer: int, cid: str, mid: str, reaction: str | None, enabled: bool = True) -> dict:
+    m = root(B)
+    _require_member(m, cid, viewer)
+    msgs = m.get("messages", {}).get(cid) or []
+    msg = next((x for x in msgs if x.get("id") == mid), None)
+    if not msg or msg.get("deleted"):
+        raise RuleError("Сообщение не найдено.")
+    reaction = (reaction or "like").lower()[:16]
+    reacts = msg.setdefault("reactions", {})
+    vs = _uid(viewer)
+    for k, lst in list(reacts.items()):
+        if vs in lst:
+            lst.remove(vs)
+    if enabled:
+        lst = reacts.setdefault(reaction, [])
+        if vs not in lst:
+            lst.append(vs)
+    return {"message": _pack_message(B, msg, viewer), "ok": True}
+
+
+def pin_message(B, viewer: int, cid: str, mid: str, enabled: bool = True) -> dict:
+    m = root(B)
+    mem = _require_member(m, cid, viewer)
+    conv = _get_conv(m, cid)
+    if conv.get("type") == "group" and mem.get("role") not in ("owner", "admin"):
+        raise RuleError("Закреплять может владелец или админ группы.")
+    msgs = m.get("messages", {}).get(cid) or []
+    msg = next((x for x in msgs if x.get("id") == mid), None)
+    if not msg or msg.get("deleted"):
+        raise RuleError("Сообщение не найдено.")
+    if enabled:
+        for x in msgs:
+            x["pinned"] = False
+    msg["pinned"] = bool(enabled)
+    return {"message": _pack_message(B, msg, viewer), "ok": True}
+
+
+def mark_read(B, viewer: int, cid: str, last_id: str | None = None) -> dict:
+    """Прочитано до last_id включительно (по умолчанию — до конца). Только вперёд."""
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    msgs = m.get("messages", {}).get(cid) or []
+    target = None
+    if last_id:
+        target = next((x for x in msgs if x.get("id") == str(last_id)), None)
+    elif msgs:
+        target = msgs[-1]
+    if target is not None:
+        ts = float(target.get("created") or 0)
+        if ts >= float(info.get("last_read_ts") or 0):
+            info["last_read_ts"] = ts
+            info["last_read_id"] = target.get("id") or ""
+    info["last_delivered_ts"] = max(float(info.get("last_delivered_ts") or 0), float(info.get("last_read_ts") or 0))
+    return {"ok": True, "last_read_id": info.get("last_read_id"), "unread": _unread_count(info, msgs, viewer)}
+
+
+def set_typing(B, viewer: int, cid: str) -> dict:
+    m = root(B)
+    _require_member(m, cid, viewer)
+    now = _now()
+    t = m.setdefault("typing", {}).setdefault(cid, {})
+    t[_uid(viewer)] = now
+    for k in [k for k, ts in t.items() if now - float(ts or 0) > 60]:  # чистим устаревшее
+        t.pop(k, None)
+    return {"ok": True}
+
+
+def archive_conv(B, viewer: int, cid: str, enabled: bool = True) -> dict:
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    info["archived"] = bool(enabled)
+    return {"ok": True, "archived": bool(enabled)}
+
+
+def leave_group(B, viewer: int, cid: str) -> dict:
+    m = root(B)
+    conv = _get_conv(m, cid)
+    if conv.get("type") != "group":
+        raise RuleError("Из ЛС нельзя выйти — заархивируй или заблокируй.")
+    info = _require_member(m, cid, viewer)
+    info["left"] = True
+    # remove from index
+    lst = m.setdefault("user_index", {}).setdefault(_uid(viewer), [])
+    if cid in lst:
+        lst.remove(cid)
+    return {"ok": True, "left": cid}
+
+
+def add_members(B, viewer: int, cid: str, member_ids: list) -> dict:
+    m = root(B)
+    conv = _get_conv(m, cid)
+    if conv.get("type") != "group":
+        raise RuleError("Только для групп.")
+    mem = _require_member(m, cid, viewer)
+    if mem.get("role") not in ("owner", "admin"):
+        raise RuleError("Недостаточно прав.")
+    members = m.setdefault("members", {}).setdefault(cid, {})
+    active = sum(1 for i in members.values() if not i.get("left"))
+    added = []
+    for x in member_ids or []:
+        try:
+            mid = int(x)
+        except (TypeError, ValueError):
+            continue
+        if is_blocked(B, viewer, mid) or not _accepts_group_invite(B, viewer, mid):
+            continue
+        if active >= MAX_GROUP_MEMBERS:
+            break
+        info = members.get(_uid(mid))
+        if info and not info.get("left"):
+            continue
+        members[_uid(mid)] = {
+            "role": "member",
+            "joined_ts": _now(),
+            "last_read_ts": _now(),
+            "last_read_id": "",
+            "muted": False,
+            "archived": False,
+            "left": False,
+        }
+        _add_to_index(m, mid, cid)
+        added.append(mid)
+        active += 1
+    return {"ok": True, "added": added}
+
+
+def update_group(B, viewer: int, cid: str, title: str | None = None, avatar: Any = None) -> dict:
+    m = root(B)
+    conv = _get_conv(m, cid)
+    if conv.get("type") != "group":
+        raise RuleError("Только для групп.")
+    mem = _require_member(m, cid, viewer)
+    if mem.get("role") not in ("owner", "admin"):
+        raise RuleError("Недостаточно прав.")
+    if title is not None:
+        t = clean_text(title, 60)
+        if len(t) < 1:
+            raise RuleError("Название слишком короткое.")
+        conv["title"] = t
+    if avatar is not None:
+        from kumar_social_util import validate_image
+        conv["avatar"] = validate_image(avatar) if isinstance(avatar, dict) else None
+    conv["updated_ts"] = _now()
+    return _pack_conv(B, m, cid, viewer)
+
+
+class KumarMessenger:
+    def __init__(self, B):
+        self.B = B
+
+    def view(self, uid: int, body: dict | None = None) -> dict:
+        body = body or {}
+        section = str(body.get("section") or "list")
+        cid = str(body.get("conv_id") or body.get("id") or "")
+
+        if section == "messages":
+            return get_messages(
+                self.B, uid, cid,
+                before_id=body.get("before_id"),
+                since_id=body.get("since_id"),
+                limit=safe_int(body.get("limit"), PAGE_SIZE, 1, 100),
+            )
+        if section == "search":
+            return search_messages(self.B, uid, str(body.get("q") or ""), cid=cid or None,
+                                   limit=safe_int(body.get("limit"), 30, 1, 50))
+        if section == "conv":
+            m = root(self.B)
+            _require_member(m, cid, uid)
+            return {"conversation": _pack_conv(self.B, m, cid, uid), "ok": True}
+        if section == "members":
+            m = root(self.B)
+            _require_member(m, cid, uid)
+            members = m.get("members", {}).get(cid) or {}
+            ctx = _Ctx(self.B, uid, m, cid)
+            out = [_pack_member(self.B, int(u), info, uid, ctx) for u, info in members.items() if not info.get("left")]
+            return {"members": out, "ok": True}
+
+        return list_conversations(self.B, uid, include_archived=bool(body.get("archived")))
+
+    def act(self, uid: int, body: dict) -> dict:
+        action = str(body.get("action") or "").strip().lower()
+        cid = str(body.get("conv_id") or body.get("id") or "")
+
+        if action == "open_dm":
+            if not can_social(uid, "message", econ=self.B.get_user_economy(uid), app=self.B):
+                raise RuleError("Недостаточно прав.")
+            return {"conversation": open_dm(self.B, uid, safe_int(body.get("target"), 0, 1, 10**15)), "ok": True}
+        if action == "create_group":
+            return {"conversation": create_group(self.B, uid, body.get("title") or "", body.get("members") or [], body.get("avatar")), "ok": True}
+        if action == "send":
+            return send_message(self.B, uid, cid, body)
+        if action == "edit":
+            return edit_message(self.B, uid, cid, str(body.get("msg_id") or ""), body.get("text") or "")
+        if action == "delete":
+            return delete_message(self.B, uid, cid, str(body.get("msg_id") or ""))
+        if action == "react":
+            return react_message(self.B, uid, cid, str(body.get("msg_id") or ""), body.get("reaction"), bool(body.get("enabled", True)))
+        if action == "pin":
+            return pin_message(self.B, uid, cid, str(body.get("msg_id") or ""), bool(body.get("enabled", True)))
+        if action == "read":
+            return mark_read(self.B, uid, cid, body.get("last_id"))
+        if action == "typing":
+            return set_typing(self.B, uid, cid)
+        if action == "archive":
+            return archive_conv(self.B, uid, cid, bool(body.get("enabled", True)))
+        if action == "leave":
+            return leave_group(self.B, uid, cid)
+        if action == "add_members":
+            return add_members(self.B, uid, cid, body.get("members") or [])
+        if action == "update_group":
+            return {"conversation": update_group(self.B, uid, cid, body.get("title"), body.get("avatar")), "ok": True}
+
+        raise RuleError("Неизвестное действие мессенджера.")
