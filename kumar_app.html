@@ -790,7 +790,7 @@ function viewHome(){
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
   const searchCard=`<div class="card"><div class="search-box"><input id="player-search" placeholder="🔎 Найти игрока по нику или ID" value="${esc(S.playerSearch||'')}" maxlength="40"><button class="btn alt sm" data-player-search="1">Найти</button></div>${renderSearchResults()}</div>`;
   const unread=Number(m.unread_notifications||0);
-  const quick=`<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap"><button class="btn alt sm" data-open-inbox="1">🔔 ${unread?('• '+unread):'Inbox'}</button><button class="btn alt sm" data-tab="profile">👤 Мой профиль</button><button class="btn alt sm" data-tab="city">🏙 Район</button><button class="btn alt sm" data-tab="kumreddit">🍊 Kumreddit</button><button class="btn alt sm" data-open-privacy="1">🔒 Приватность</button></div>`;
+  const quick=`<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap"><button class="btn alt sm" data-open-inbox="1">🔔 ${unread?('• '+unread):'Inbox'}</button><button class=\"btn alt sm\" data-tab=\"social\">🌐 Соцсеть</button><button class="btn alt sm" data-tab="profile">👤 Мой профиль</button><button class="btn alt sm" data-tab="city">🏙 Район</button><button class="btn alt sm" data-tab="kumreddit">🍊 Kumreddit</button><button class="btn alt sm" data-open-privacy="1">🔒 Приватность</button></div>`;
   return `${searchCard}${quick}<div class="card hero ${frameCls}"><div class="row"><div class="ava ${m.donor_tier?`donor-${Math.min(4,Number(m.donor_tier))}`:''}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h3 style="font-size:19px">${renderPlayerName(m)} ${(m.earned_badges||[]).join(" ")}</h3>${stBadge?`<span class="tag" style="margin-top:4px">${stBadge}</span>`:''}
   <span class="tag">🏆 ${esc(m.title)}</span>${m.clan?`<span class="tag">${esc(m.clan.emoji)} ${esc(m.clan.name)}</span>`:''}</div></div>
   <div><div class="row between mu" style="margin-bottom:6px"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} pts`:'Максимальный титул'}</span><span>${m.title_pct}%</span></div><div class="bar"><div style="width:${m.title_pct}%"></div></div></div>
@@ -1718,7 +1718,7 @@ document.addEventListener('click',async e=>{
   /* Gate / Kumar OS shell */
   if(d.shell){
     if(d.shell==='gate'){S.shell='gate';S.osView='home';render();return}
-    if(d.shell==='kumar'){S.shell='kumar';header();tabs();render();return}
+    if(d.shell==='kumar'){S.shell='kumar';if(d.ksEntry){S.tab='social';K.sec='feed';scrollTo(0,0);hap()}header();tabs();render();return}
     if(d.shell==='os'){S.shell='os';S.osView='home';await loadOs(true);render();return}
   }
   if(d.osView){
@@ -4116,6 +4116,9 @@ function viewGate(){
       <span class="arrow">→</span>
       <h2>Kumar OS</h2>
       <p>Personal Control Center · модули, ИИ, автоматизации и тарифы.</p>
+    </div>
+    <div class="gate-card" data-shell="kumar" data-ks-entry="1" style="border:1px solid rgba(168,85,247,.45);background:linear-gradient(135deg,rgba(168,85,247,.16),rgba(59,130,246,.10))">
+      <span class="arrow">→</span><h2>🌐 Соцсеть</h2><p>Лента, сообщения, Discover, друзья, сообщества и истории.</p>
     </div>
     <div class="gate-card" data-donate-open="1" style="border:1px solid rgba(245,197,75,.35);background:linear-gradient(135deg,rgba(245,197,75,.13),rgba(115,78,190,.12))">
       <span class="arrow">→</span><h2>💎 Донат</h2><p>Поддержать Kumar, получить эксклюзивные темы, рамки и статусы.</p>
