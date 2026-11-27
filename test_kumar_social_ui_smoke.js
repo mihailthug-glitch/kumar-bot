@@ -1,7 +1,7 @@
-// Smoke-тест UI соцсети: запускать `node test_kumar_social_ui_smoke.js` (нужен разбор блока из kumar_app.html).
+// Smoke-тест UI соцсети (DOM-стабы): node test_kumar_social_ui_smoke.js
 
 const calls=[];let responses={};
-globalThis.document={addEventListener(){},getElementById(){return null},activeElement:null,hidden:false};
+globalThis.document={addEventListener(){},getElementById(){return null},querySelector(){return null},querySelectorAll(){return []},createElement(){return {canPlayType:()=>'probably'}},activeElement:null,hidden:false};
 globalThis.confirm=()=>true;globalThis.localStorage={getItem(){return null},setItem(){}};
 globalThis.navigator={};
 const $=()=>({innerHTML:'',style:{},classList:{add(){},remove(){},toggle(){}},insertAdjacentHTML(){}});
@@ -19,7 +19,7 @@ const KS_NAV=[['feed','🏠','Лента'],['messages','💬','Сообщени�
 const KS_PRIVACY=[['profile_public','Публичный профиль'],['show_stats','Показывать статистику'],['show_activity','Показывать активность'],['show_achievements','Показывать достижения'],['allow_messages','Разрешить сообщения'],['allow_friend_requests','Заявки в друзья'],['show_online','Показывать онлайн'],['personalized_recs','Персональные рекомендации']];
 const KS_REASON={mutual_friends:'общие друзья',common_follows:'общие подписки',common_communities:'общие сообщества',interests:'интересы',interactions:'взаимодействия'};
 const KS_MIME_OK=/^(image\/(png|jpeg|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|x-wav))$/;
-const K={sec:'feed',loaded:{},loading:{},d:{},lastTab:'',timer:null,pollN:0,typingAt:0,
+const K={sec:'feed',loaded:{},loading:{},d:{},lastTab:'',timer:null,pollN:0,typingAt:0,tgOn:true,
  feed:{mode:'for_you',posts:[],cursor:null,openPost:null,post:null,files:[],err:'',replyTo:null},
  conv:{list:[],open:null,msgs:[],statuses:{},typing:[],last:'',hasMore:false,replyTo:null,editId:null,recording:null,err:'',creating:false,search:null,scrollEnd:false},
  disc:{tab:'popular',users:[],communities:[],recs:true,err:''},
@@ -37,10 +37,17 @@ const ksMine=u=>!!u&&String(ksUid(u.id))===String(S.me&&S.me.id);
 function ksLink(u){const id=ksUid(u&&u.id),name=esc((u&&u.name)||'Игрок');return id?`<span class="ks-link" data-ks="profile" data-ks-id="${id}">${name}</span>`:`<span>${name}</span>`}
 function ksAva(u){return typeof socialAvatar==='function'?socialAvatar(u||{avatar:'👤'},true):`<span class="social-avatar tiny">${esc((u&&u.avatar)||'👤')}</span>`}
 function ksTime(v){if(!v)return '';const n=Number(v);if(Number.isFinite(n)&&n>0){const d=new Date(n<1e12?n*1000:n);return d.toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}return esc(String(v))}
+function ksAudioHtml(m){
+ const mime=String(m.mime||'');
+ const can=document.createElement('audio').canPlayType(mime);
+ const src=`data:${esc(mime)};base64,${esc(m.data)}`;
+ if(!can)return `<div class="ks-unsup">🎤 Устройство не воспроизводит формат ${esc(mime)}. <a href="${src}" download="voice">Скачать файл</a></div>`;
+ return `<audio controls playsinline preload="auto" src="${src}"></audio>`;
+}
 function ksMediaHtml(m){
  if(!ksOk(m))return '';
  const src=`data:${esc(m.mime)};base64,${esc(m.data)}`;
- if(String(m.mime).startsWith('audio/'))return `<audio controls preload="none" src="${src}"></audio>`;
+ if(String(m.mime).startsWith('audio/'))return ksAudioHtml(m);
  return `<img loading="lazy" alt="" src="${src}">`;
 }
 function ksPreview(m){if(!m)return 'Нет сообщений';if(m.deleted)return 'Сообщение удалено';return m.type==='image'?'📷 Фото':m.type==='voice'?'🎤 Голосовое':m.type==='file'?'📎 Файл':esc(m.text||'')}
@@ -91,6 +98,7 @@ async function ksLoadProfile(){
  const r=await ksReq('profile',{target:Number(id)});
  if(!r.ok){K.prof.card=null;K.prof.err=r.msg||'Профиль не найден';return}
  K.prof.card=r.profile;K.prof.err='';K.prof.common=null;
+ if(ksMine(r.profile)){const pr=await api('notifications',{action:'prefs'});if(pr.ok&&pr.prefs)K.tgOn=pr.prefs.telegram_social!==false}
  if(!ksMine(r.profile)){
   const rel=r.profile.relation||{};
   const c=await ksReq('social',{section:'common',other:Number(id)});
@@ -158,7 +166,7 @@ function ksRenderHook(){
  if(!K.loaded[K.sec]&&!K.loading[K.sec])ksLoadAndRender(K.sec);
  const chat=document.getElementById('ks-chat-scroll');
  if(chat&&K.conv.scrollEnd){chat.scrollTop=chat.scrollHeight;K.conv.scrollEnd=false}
- if(K.sec==='messages'&&K.conv.open){if(!K.timer)K.timer=setInterval(ksTick,4000)}
+ if(K.sec==='messages'&&K.conv.open){ksBindViewport();if(!K.timer)K.timer=setInterval(ksTick,4000)}
  else if(K.timer){clearInterval(K.timer);K.timer=null}
 }
 async function ksTick(){
@@ -175,7 +183,137 @@ async function ksTick(){
  if(fresh.length||before!==JSON.stringify([K.conv.typing,K.conv.statuses]))ksRerenderSoft();
 }
 /* не перерисовываем, пока пользователь печатает в поле — иначе теряется фокус */
-function ksRerenderSoft(){const a=document.activeElement;if(a&&a.id&&a.id.startsWith('ks-')&&/INPUT|TEXTAREA/.test(a.tagName))return;render()}
+function ksDur(sec){const n=Number(sec);if(!Number.isFinite(n)||n<0)return '0:00';return Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')}
+function ksBars(id){let h=7;for(const c of String(id))h=(h*31+c.charCodeAt(0))|0;let out='';for(let i=0;i<28;i++){h=(h*1103515245+12345)&0x7fffffff;out+=`<i style="height:${28+(h%62)}%"></i>`}return out}
+function ksVoiceHtml(m,id){
+ const mime=String(m.mime||'');
+ if(!document.createElement('audio').canPlayType(mime))return ksAudioHtml(m);
+ const src=`data:${esc(mime)};base64,${esc(m.data)}`;
+ return `<div class="ks-voice" style="--p:0"><button class="ks-vplay" data-ks="voice-play" data-ks-id="${esc(id)}" aria-label="Воспроизвести">▶</button>`+
+  `<div class="ks-wave" data-ks="voice-seek" data-ks-id="${esc(id)}">${ksBars(id)}</div>`+
+  `<span class="ks-vtime">${ksDur(m.duration)}</span><audio class="ks-a" id="ks-a-${esc(id)}" preload="auto" playsinline src="${src}"></audio></div>`;
+}
+function ksVoicePlay(id){
+ const a=document.getElementById('ks-a-'+id);if(!a)return;
+ document.querySelectorAll('audio.ks-a').forEach(x=>{if(x!==a)x.pause()});
+ if(a.paused)a.play().catch(()=>toast('Не получилось включить голосовое','err'));else a.pause();
+}
+function ksVoiceSeek(id,e,el){
+ const a=document.getElementById('ks-a-'+id);if(!a||!Number.isFinite(a.duration)||!e)return;
+ const r=el.getBoundingClientRect();
+ a.currentTime=a.duration*Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+}
+if(typeof document!=='undefined'){
+ ['timeupdate','loadedmetadata','ended','pause','play'].forEach(ev=>document.addEventListener(ev,e=>{
+  const a=e.target;if(!a||a.tagName!=='AUDIO'||!a.classList.contains('ks-a'))return;
+  const w=a.closest('.ks-voice');if(!w)return;
+  const d=Number.isFinite(a.duration)?a.duration:0;
+  w.style.setProperty('--p',d?String(Math.min(1,a.currentTime/d)):'0');
+  w.classList.toggle('playing',!a.paused);
+  const t=w.querySelector('.ks-vtime');
+  if(t)t.textContent=ksDur(a.paused&&a.currentTime===0?d:Math.max(0,d-a.currentTime));
+  if((ev==='ended'||ev==='pause')&&K.pendingRender&&!document.querySelector('audio.ks-a:not([paused])')){K.pendingRender=false;render()}
+ },true));
+}
+function ksRerenderSoft(){
+ if(document.querySelector('audio.ks-a:not([paused])')){K.pendingRender=true;return}
+ const a=document.activeElement;if(a&&a.id&&a.id.startsWith('ks-')&&/INPUT|TEXTAREA/.test(a.tagName))return;
+ render();
+}
+function ksSyncAction(){
+ const b=document.getElementById('ks-action');if(!b)return;
+ const has=!!(ksD('ks-chat-text').trim()||K.conv.editId);
+ b.dataset.ks=has?'send':'mic';b.className='ks-ibtn '+(has?'send':'mic');b.textContent=has?'➤':'🎙';
+}
+function ksBindViewport(){
+ if(K.vvBound||typeof window==='undefined')return;K.vvBound=true;
+ const vv=window.visualViewport;
+ const fit=()=>{
+  const h=vv?vv.height:window.innerHeight,top=vv?vv.offsetTop:0;
+  document.documentElement.style.setProperty('--ks-vh',h+'px');
+  document.documentElement.style.setProperty('--ks-top',top+'px');
+  const sc=document.getElementById('ks-chat-scroll');if(sc)sc.scrollTop=sc.scrollHeight;
+ };
+ if(vv){vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit)}
+ window.addEventListener('resize',fit);
+ fit();
+}
+function ksChatRoom(){
+ const c=K.conv.list.find(x=>x.id===K.conv.open)||{title:'Чат',type:'dm'};
+ const msgs=K.conv.msgs.map(m=>ksMsgHtml(m,c)).join('');
+ const typers=K.conv.typing||[];
+ const typing=typers.length?`<div class="ks-typing">${typers.map(u=>esc(u.name)).join(', ')} печатает <i></i><i></i><i></i></div>`:'';
+ const rep=K.conv.replyTo?K.conv.msgs.find(x=>x.id===K.conv.replyTo):null;
+ const sub=c.type==='dm'?(c.peer&&c.peer.online?'<span style="color:#34d399">● онлайн</span>':'личный чат'):`${c.members_count||0} участн.`;
+ const has=!!(ksD('ks-chat-text').trim()||K.conv.editId);
+ const banners=[
+  K.conv.editId?`<div class="ks-banner">✏️<span class="grow">Редактирование сообщения</span><button data-ks="msg-cancel">✕</button></div>`:'',
+  rep?`<div class="ks-banner">↩<span class="grow">${esc((rep.text||ksPreview(rep)).slice(0,90))}</span><button data-ks="msg-cancel">✕</button></div>`:''
+ ].join('');
+ const dock=K.conv.recording
+  ?`<div class="ks-recbar"><span class="ks-recdot"></span><span id="ks-rec-t">0:00</span><span class="grow"></span><button class="ks-ibtn ghost" data-ks="mic-cancel" aria-label="Отмена">✕</button><button class="ks-ibtn rec" data-ks="mic" aria-label="Отправить">➤</button></div>`
+  :`<label class="ks-ibtn ghost" aria-label="Фото">📎<input id="ks-chat-img" type="file" accept="image/jpeg,image/png"></label>
+    <div class="ks-inputwrap">${banners}<textarea id="ks-chat-text" rows="1" placeholder="Сообщение…">${esc(ksD('ks-chat-text'))}</textarea></div>
+    <button id="ks-action" class="ks-ibtn ${has?'send':'mic'}" data-ks="${has?'send':'mic'}" aria-label="${has?'Отправить':'Голосовое'}">${has?'➤':'🎙'}</button>`;
+ return `<div class="ks-screen" id="ks-screen">
+  <div class="ks-screen-head"><button class="ks-ibtn ghost" data-ks="conv-back" aria-label="Назад">‹</button>
+   ${c.peer?ksAva(c.peer):'<span class="ks-ava-g">👥</span>'}
+   <div class="grow"><b>${esc(c.title||'Чат')}</b><div class="mu ks-small">${sub}</div></div></div>
+  ${K.conv.err?`<div style="padding:8px 12px">${ksErr(K.conv.err)}</div>`:''}
+  <div id="ks-chat-scroll" class="ks-thread">${msgs||ksEmpty('Пока пусто','Напиши первым ✨')}${typing}</div>
+  <div class="ks-dock">${dock}</div>
+ </div>`;
+}
+function ksMsgHtml(m,c){
+ const mine=ksMine(m.author);
+ if(m.deleted)return `<div class="ks-msg ${mine?'me':'them'}"><i class="mu">Сообщение удалено</i></div>`;
+ const orig=m.reply_to?K.conv.msgs.find(x=>x.id===m.reply_to):null;
+ const quote=orig?`<div class="ks-quote">${esc((orig.text||ksPreview(orig)||'…')).slice(0,120)}</div>`:'';
+ let body='';
+ if(m.media&&ksOk(m.media)){
+  if(m.type==='image')body=`<img class="ks-msg-img" alt="" src="data:${esc(m.media.mime)};base64,${esc(m.media.data)}">`;
+  else if(m.type==='voice')body=ksVoiceHtml(m.media,m.id);
+ }
+ const st=mine?(()=>{const s=K.conv.statuses[m.id]||m.status;return s==='read'?'<span class="ks-read">✓✓</span>':s==='delivered'?'✓✓':s?'✓':''})():'';
+ const rx=Object.entries(m.reactions||{}).map(([e,n])=>`<button class="${m.my_reaction===e?'on':''}" data-ks="msg-react" data-ks-id="${esc(m.id)}" data-ks-v="${esc(e)}" data-ks-on="${m.my_reaction===e?0:1}">${esc(e)} ${n}</button>`).join('');
+ return `<div class="ks-msg ${mine?'me':'them'}" id="ks-m-${esc(m.id)}">
+  ${!mine&&c.type!=='dm'?`<div class="ks-small" style="margin-bottom:2px">${ksLink(m.author)}</div>`:''}
+  ${quote}${m.text?`<div class="ks-msg-text">${esc(m.text)}</div>`:''}${body}
+  <div class="ks-meta">${m.edited_ts?'изм. · ':''}${ksTime(m.created)} ${st}</div>
+  <div class="ks-msg-act">${rx}
+   <button data-ks="msg-react" data-ks-id="${esc(m.id)}" data-ks-v="👍" data-ks-on="1">👍</button>
+   <button data-ks="msg-react" data-ks-id="${esc(m.id)}" data-ks-v="🔥" data-ks-on="1">🔥</button>
+   <button data-ks="msg-reply" data-ks-id="${esc(m.id)}">↩</button>
+   ${mine?`<button data-ks="msg-edit" data-ks-id="${esc(m.id)}">✏️</button><button data-ks="msg-del" data-ks-id="${esc(m.id)}">🗑</button>`:''}
+  </div></div>`;
+}
+async function ksMic(){
+ if(K.conv.recording){K.conv.recording.stop();return}
+ if(!navigator.mediaDevices||!window.MediaRecorder)return toast('Запись голоса не поддерживается здесь','err');
+ let stream;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){return toast('Нет доступа к микрофону','err')}
+ const chunks=[];const t0=Date.now();
+ const pick=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t));
+ const rec=pick?new MediaRecorder(stream,{mimeType:pick}):new MediaRecorder(stream);
+ rec.ksCancel=false;
+ rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+ rec.onstop=async()=>{
+  clearInterval(K.conv.recTimer);clearTimeout(K.conv.recMax);
+  stream.getTracks().forEach(t=>t.stop());K.conv.recording=null;
+  if(rec.ksCancel){render();return}
+  const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});
+  const mime=(blob.type||'audio/webm').split(';')[0];
+  const dur=Math.max(1,Math.round((Date.now()-t0)/1000));
+  if(blob.size>300000){toast('Голосовое слишком длинное','err');return render()}
+  const data=await ksBlobB64(blob);
+  await ksSendMsg({type:'voice',media:{mime,data,duration:dur}});
+ };
+ rec.start();K.conv.recording=rec;K.conv.recStart=t0;
+ K.conv.recTimer=setInterval(()=>{const el=document.getElementById('ks-rec-t');if(el)el.textContent=ksDur((Date.now()-t0)/1000)},250);
+ K.conv.recMax=setTimeout(()=>{if(K.conv.recording)K.conv.recording.stop()},120000);
+ render();
+}
+function ksMicCancel(){if(K.conv.recording){K.conv.recording.ksCancel=true;K.conv.recording.stop()}}
 
 /* ---------- ЛЕНТА ---------- */
 function ksPostCard(p){
@@ -220,49 +358,6 @@ function viewKsFeed(){
 }
 
 /* ---------- СООБЩЕНИЯ ---------- */
-function ksMsgHtml(m,c){
- const mine=ksMine(m.author);
- if(m.deleted)return `<div class="ks-msg ${mine?'me':'them'}"><i class="mu">🗑 Сообщение удалено</i></div>`;
- const orig=m.reply_to?K.conv.msgs.find(x=>x.id===m.reply_to):null;
- const quote=orig?`<div class="ks-quote">${esc(orig.text||ksPreview(orig)||'…').slice(0,120)}</div>`:'';
- let body='';
- if(m.media&&ksOk(m.media)){
-  if(m.type==='image')body=`<img class="ks-msg-img" alt="" src="data:${esc(m.media.mime)};base64,${esc(m.media.data)}">`;
-  else if(m.type==='voice')body=`<audio controls preload="none" src="data:${esc(m.media.mime)};base64,${esc(m.media.data)}"></audio>`;
- }
- const st=mine?(()=>{const s=K.conv.statuses[m.id]||m.status;return s==='read'?'<span class="ks-read">✓✓</span>':s==='delivered'?'✓✓':s?'✓':''})():'';
- const rx=Object.entries(m.reactions||{}).map(([e,n])=>`<button class="${m.my_reaction===e?'on':''}" data-ks="msg-react" data-ks-id="${esc(m.id)}" data-ks-v="${esc(e)}" data-ks-on="${m.my_reaction===e?0:1}">${esc(e)} ${n}</button>`).join('');
- return `<div class="ks-msg ${mine?'me':'them'}" id="ks-m-${esc(m.id)}">
-  ${!mine&&c.type!=='dm'?`<div class="ks-small">${ksLink(m.author)}</div>`:''}
-  ${quote}${m.text?`<div class="ks-msg-text">${esc(m.text)}</div>`:''}${body}
-  <div class="ks-meta">${m.edited_ts?'изм. · ':''}${ksTime(m.created)} ${st}</div>
-  <div class="ks-msg-act">${rx}
-   <button data-ks="msg-react" data-ks-id="${esc(m.id)}" data-ks-v="👍" data-ks-on="1">👍</button>
-   <button data-ks="msg-react" data-ks-id="${esc(m.id)}" data-ks-v="🔥" data-ks-on="1">🔥</button>
-   <button data-ks="msg-reply" data-ks-id="${esc(m.id)}">↩</button>
-   ${mine?`<button data-ks="msg-edit" data-ks-id="${esc(m.id)}">✏️</button><button data-ks="msg-del" data-ks-id="${esc(m.id)}">🗑</button>`:''}
-  </div></div>`;
-}
-function ksChatRoom(){
- const c=K.conv.list.find(x=>x.id===K.conv.open)||{title:'Чат',type:'dm'};
- const msgs=K.conv.msgs.map(m=>ksMsgHtml(m,c)).join('');
- const typing=(K.conv.typing||[]).length?`<div class="mu ks-small">✍ ${(K.conv.typing||[]).map(u=>esc(u.name)).join(', ')} печатает…</div>`:'';
- const rep=K.conv.replyTo?K.conv.msgs.find(x=>x.id===K.conv.replyTo):null;
- const sub=c.type==='dm'?(c.peer&&c.peer.online?'● онлайн':''):`${c.members_count||0} участн.`;
- return `<div class="row ks-chat-head"><button class="btn alt sm" data-ks="conv-back">←</button>${c.peer?ksAva(c.peer):'<span class="ks-ava-g">👥</span>'}
-  <div class="grow"><b>${esc(c.title||'Чат')}</b><div class="mu ks-small">${sub}</div></div></div>
-  ${K.conv.err?ksErr(K.conv.err):''}
-  <div id="ks-chat-scroll" class="ks-chat-scroll">${msgs||ksEmpty('Пока пусто','Напиши первым.')}${typing}</div>
-  ${K.conv.hasMore?'':''}
-  ${rep?`<div class="ks-banner">↩ ${esc((rep.text||ksPreview(rep)).slice(0,80))} <button class="btn alt sm" data-ks="msg-cancel">✕</button></div>`:''}
-  ${K.conv.editId?`<div class="ks-banner">✏️ Редактирование <button class="btn alt sm" data-ks="msg-cancel">✕</button></div>`:''}
-  <div class="ks-composer">
-   <label class="btn alt sm ks-icon">🖼<input id="ks-chat-img" type="file" accept="image/jpeg,image/png" hidden></label>
-   <button class="btn alt sm ks-icon ${K.conv.recording?'rec':''}" data-ks="mic">${K.conv.recording?'⏹':'🎙'}</button>
-   <textarea id="ks-chat-text" rows="1" maxlength="2000" placeholder="Сообщение">${esc(ksD('ks-chat-text'))}</textarea>
-   <button class="btn sm" data-ks="send">${K.conv.editId?'Сохранить':'➤'}</button>
-  </div>`;
-}
 function viewKsMessages(){
  if(!K.loaded.messages)return ksSkel();
  if(K.conv.open)return ksChatRoom();
@@ -334,6 +429,7 @@ function viewKsProfile(){
    <label class="btn alt sm ks-file" style="margin-top:8px">🖼 Новый аватар<input id="ks-avatar-file" type="file" accept="image/jpeg,image/png" hidden></label>
    ${K.d.__avatar?'<span class="mu ks-small"> · выбран</span>':''}
    <div class="row" style="margin-top:10px"><span class="grow"></span><button class="btn sm" data-ks="profile-save">Сохранить</button></div>
+   <div class="row ks-row"><span class="grow">📨 Соцсеть в ЛС бота</span><button class="btn alt sm" data-ks="tgpref" data-ks-on="${K.tgOn?0:1}">${K.tgOn?'Вкл':'Выкл'}</button></div>
    <h3 style="margin-top:16px">Приватность</h3>${ksPrivacyRows(c.privacy||{})}</div>`:'';
  const list=K.prof.list?`<div class="card"><h3>${esc(K.prof.listKind==='followers'?'Подписчики':K.prof.listKind==='following'?'Подписки':'Друзья')}</h3>${K.prof.list.length?K.prof.list.map(ksUserRow).join(''):'<p class="mu">Пусто</p>'}<button class="btn alt sm" data-ks="plist-close">Закрыть</button></div>`:'';
  const hidden=c.hidden&&!me?ksEmpty('Профиль закрыт','Владелец ограничил просмотр.'):'';
@@ -420,7 +516,7 @@ function viewKumarSocial(){
  if(!S.me)return ksSkel();
  const nav=`<div class="ks-nav">${KS_NAV.map(([id,ic,t])=>`<button class="${K.sec===id?'on':''}" data-ks="sec" data-ks-v="${id}">${ic} ${t}</button>`).join('')}<button data-open-inbox="1">🔔 Уведомления</button></div>`;
  const views={feed:viewKsFeed,messages:viewKsMessages,discover:viewKsDiscover,profile:viewKsProfile,friends:viewKsFriends,communities:viewKsCommunities,stories:viewKsStories};
- return `<div class="ks-hero"><h2>🌐 Kumar Social</h2><p class="mu">Лента, сообщения, друзья и сообщества. Всё хранится на сервере.</p></div>${nav}${(views[K.sec]||viewKsFeed)()}`;
+ return `<div class="ks-root"><div class="ks-hero"><h2>🌐 Kumar Social</h2><p class="mu">Лента, сообщения, друзья и сообщества. Всё хранится на сервере.</p></div>${nav}${(views[K.sec]||viewKsFeed)()}</div>`;
 }
 
 /* ---------- действия ---------- */
@@ -450,23 +546,6 @@ async function ksSendMsg(extra){
  K.d['ks-chat-text']='';K.conv.replyTo=null;
  if(r.message&&!K.conv.msgs.some(m=>m.id===r.message.id)){K.conv.msgs.push(r.message);K.conv.last=r.message.id}
  K.conv.scrollEnd=true;render();
-}
-async function ksMic(){
- if(K.conv.recording){K.conv.recording.stop();return}
- if(!navigator.mediaDevices||!window.MediaRecorder)return toast('Запись голоса не поддерживается здесь','err');
- let stream;
- try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){return toast('Нет доступа к микрофону','err')}
- const chunks=[];const rec=new MediaRecorder(stream);const t0=Date.now();
- rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
- rec.onstop=async()=>{
-  stream.getTracks().forEach(t=>t.stop());K.conv.recording=null;
-  const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});
-  const mime=(blob.type||'audio/webm').split(';')[0];
-  if(blob.size>300000){toast('Голосовое слишком длинное','err');return render()}
-  const data=await ksBlobB64(blob);
-  await ksSendMsg({type:'voice',media:{mime,data,duration:Math.round((Date.now()-t0)/1000)}});
- };
- rec.start();K.conv.recording=rec;render();
 }
 async function ksConvSearch(){
  const q=ksD('ks-conv-q').trim();
@@ -528,6 +607,9 @@ async function ksDispatch(a,id,v,on,el){
   case 'conv-back':K.conv.open=null;K.conv.msgs=[];K.conv.replyTo=null;K.conv.editId=null;return ksReload('messages');
   case 'send':return ksSendMsg();
   case 'mic':return ksMic();
+  case 'mic-cancel':return ksMicCancel();
+  case 'voice-play':return ksVoicePlay(id);
+  case 'voice-seek':return ksVoiceSeek(id,K.lastEv,el);
   case 'msg-cancel':K.conv.replyTo=null;K.conv.editId=null;K.d['ks-chat-text']='';return render();
   case 'msg-reply':K.conv.replyTo=id;return render();
   case 'msg-edit':{const m=K.conv.msgs.find(x=>x.id===id);K.conv.editId=id;K.d['ks-chat-text']=m?.text||'';return render()}
@@ -557,6 +639,7 @@ async function ksDispatch(a,id,v,on,el){
    return render();
   }
   case 'profile-save':return ksSaveProfile();
+  case 'tgpref':{const r=await api('notifications',{action:'prefs',telegram_social:on});if(r.ok){K.tgOn=on;toast(on?'Уведомления в ЛС бота включены':'Уведомления в ЛС бота выключены')}else toast(r.msg||'Не сохранено','err');return render()}
   case 'priv':{const r=await ksWrite('privacy',{[v]:on},'Сохранено');if(r.ok){K.prof.card.privacy=r.privacy||K.prof.card.privacy;render()}return}
   case 'dm':{
    const r=await api('messenger',{action:'open_dm',target:Number(id)});
@@ -622,12 +705,14 @@ function ksReplacePost(p){
 document.addEventListener('click',async e=>{
  const el=e.target.closest&&e.target.closest('[data-ks]');
  if(!el||el.disabled)return;
+ K.lastEv=e;
  try{await ksDispatch(el.dataset.ks,el.dataset.ksId||'',el.dataset.ksV||'',el.dataset.ksOn==='1',el)}
  catch(err){console.error('[ks]',err);toast('Что-то пошло не так','err')}
 });
 document.addEventListener('input',e=>{
  const t=e.target;if(!t||!t.id||!t.id.startsWith('ks-'))return;
  K.d[t.id]=t.value;
+ if(t.id==='ks-chat-text'){ksSyncAction();t.style.height='auto';t.style.height=Math.min(t.scrollHeight,120)+'px'}
  if(t.id==='ks-chat-text'&&K.conv.open&&Date.now()-K.typingAt>3000){K.typingAt=Date.now();api('messenger',{action:'typing',conv_id:K.conv.open})}
  if(t.id==='ks-disc-q'){clearTimeout(K.tDisc);K.tDisc=setTimeout(()=>ksReload('discover'),350)}
  if(t.id==='ks-comm-q'){clearTimeout(K.tComm);K.tComm=setTimeout(()=>ksReload('communities'),350)}
@@ -679,6 +764,7 @@ const sample={
  console.log(JSON.stringify(out));
  // XSS: user text must be escaped
  console.log('escaped:', !viewKsFeed().includes('<b>x</b>'));
+ K.conv.recording=null; const scr=viewKsMessages(); console.log('screen:', scr.includes('ks-screen'), 'voice:', scr.includes('ks-voice'), 'dock:', scr.includes('ks-dock'), 'action:', scr.includes('id="ks-action"'));
  // one click path: dispatch sec + react through api stub
  responses.feed={ok:true,post:{...sample.feed.posts[0],my_reaction:null,likes:0}};
  await ksDispatch('react','p1','like',false,null);
