@@ -76,6 +76,8 @@ UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
 
 from kumar_storage import build_storage
+import kumar_instance_lock as IL
+import kumar_write_fence as WF
 STORAGE = build_storage(os.environ)
 
 
@@ -1347,6 +1349,7 @@ async def save_backups_list(backups: list[dict]):
     trimmed = backups[-MAX_BACKUPS:]
     raw_json = json.dumps(trimmed, ensure_ascii=False)
     try:
+        WF.check()  # локальная запись тоже не выполняется после потери блокировки
         with open(BACKUP_FILE, "w", encoding="utf-8") as f:
             f.write(raw_json)
     except Exception:
@@ -1622,6 +1625,7 @@ async def save_memory_to_storage(force: bool = False, reason: str | None = None)
         tmp_path = f"{MEMORY_FILE}.tmp"
         saved_anywhere = False
         try:
+            WF.check()
             with open(tmp_path, "w", encoding="utf-8") as f:
                 f.write(raw_json)
                 f.flush()
@@ -6558,15 +6562,49 @@ async def admin_callback_handler(callback: types.CallbackQuery):
         return
 
     if action == "restart_do":
-        await save_memory_to_storage()
-        await create_memory_backup(reason=f"Перед перезапуском из админки ({get_player_name(user)})")
-        await callback.message.edit_text(
-            "🔄 <b>Сохранил всю память и бэкап в облако, ща перезагружусь!</b> Через 5 секунд снова на связи...",
-            parse_mode="HTML",
-        )
-        await callback.answer("Перезапускаюсь...")
+        # Повторное нажатие (или второй админ) не запускает вторую процедуру.
+        if not RESTART_GATE.try_take():
+            await callback.answer("Перезапуск уже идёт.", show_alert=True)
+            return
+        if INSTANCE_LOST:
+            RESTART_GATE.reset()
+            await callback.answer("Блокировка потеряна: перезапуск не нужен, процесс уже завершается.", show_alert=True)
+            return
+        try:
+            # Порядок: сохранить память → бэкап → завершить личные клиенты → выход.
+            # Исключение на любом шаге отменяет рестарт: иначе данные могли бы потеряться.
+            await save_memory_to_storage(force=True, reason=f"Перед перезапуском из админки ({get_player_name(user)})")
+            await create_memory_backup(reason=f"Перед перезапуском из админки ({get_player_name(user)})")
+        except Exception as exc:
+            RESTART_GATE.reset()
+            print(f"[restart] отменён: сохранение не удалось: {type(exc).__name__}", flush=True)
+            await callback.answer("Перезапуск отменён: не удалось сохранить память.", show_alert=True)
+            return
+        # Ошибки интерфейса (устаревшее сообщение, уже отвеченный callback) не должны блокировать рестарт.
+        try:
+            await callback.message.edit_text(
+                "🔄 <b>Сохранил всю память и бэкап в облако, ща перезагружусь!</b> Через 5 секунд снова на связи...",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        try:
+            await callback.answer("Перезапускаюсь...")
+        except Exception:
+            pass
         await asyncio.sleep(0.5)
-        await bot.session.close()
+        # Финальное сохранение после паузы: изменения, сделанные за это время, тоже попадают в базу.
+        await _graceful_stop()
+        # Блокировку не отпускаем явно: PostgreSQL снимет её сам при завершении процесса,
+        # поэтому второй экземпляр не сможет начать polling раньше, чем этот процесс умрёт.
+        try:
+            await ACCOUNT_AI.shutdown()
+        except Exception as exc:
+            print(f"[restart] shutdown личных режимов: {type(exc).__name__}", flush=True)
+        try:
+            await bot.session.close()
+        except Exception:
+            pass
         os._exit(1)
         return
 
@@ -9579,8 +9617,76 @@ async def setup_webapp_menu():
         print(f"[Мини-апп] не удалось поставить кнопку меню: {e}")
 
 
+INSTANCE_LOCK = None                 # блокировка polling (PostgreSQL advisory lock), см. kumar_instance_lock
+INSTANCE_LOST = False                # блокировка потеряна: состояние больше не записываем
+RESTART_GATE = IL.OneShotGate()      # защита от повторного рестарта из админки
+
+
+dp.update.outer_middleware(WF.update_guard)   # обновления после потери блокировки отбрасываются
+
+
+async def _disconnect_personal_clients():
+    """Только сетевые отключения личных аккаунтов, без записи состояния."""
+    for uid, client in list(ACCOUNT_AI.clients.items()):
+        try:
+            await asyncio.wait_for(client.disconnect(), 5)
+        except Exception:
+            pass
+    ACCOUNT_AI.clients.clear()
+
+
+async def _on_instance_lock_lost():
+    """Соединение с блокировкой потеряно: немедленно останавливаем polling и выходим.
+    Состояние НЕ сохраняем: другой экземпляр мог уже стать ведущим, и наша память устарела."""
+    global INSTANCE_LOST
+    INSTANCE_LOST = True
+    print("[instance-lock] блокировка потеряна: polling останавливается, запись состояния пропущена", flush=True)
+    try:
+        await asyncio.wait_for(dp.stop_polling(), 2)
+    except Exception:
+        pass
+    await _disconnect_personal_clients()
+    os._exit(3)
+
+
+async def _start_standby_stub():
+    """Режим ожидания: отвечает на health check, но НЕ трогает состояние игры и не polling."""
+    app = web.Application()
+    app.router.add_route("*", "/", lambda request: web.Response(
+        text="Кумар в режиме ожидания: другой экземпляр уже опрашивает Telegram."))
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", int(os.environ.get("PORT", 8080)))
+    await site.start()
+    return runner
+
+
+async def _acquire_instance_lock():
+    # Session advisory lock требует прямого соединения с PostgreSQL. Пулер (PgBouncer в transaction mode,
+    # например адрес Neon с "-pooler") переназначает серверные сессии и не удерживает блокировку.
+    try:
+        dsn = IL.resolve_lock_dsn(os.environ)
+    except IL.LockConfigError as exc:
+        raise SystemExit(f"[instance-lock] запуск остановлен: {exc}")  # fail closed
+    if not dsn:
+        print("[instance-lock] DATABASE_URL не задан: защита от второго экземпляра ОТКЛЮЧЕНА", flush=True)
+        return None
+    lock = IL.InstanceLock(dsn, BOT_TOKEN, on_lost=_on_instance_lock_lost)
+    # Блокировка берётся ДО любой записи памяти, бэкапа и восстановления личных аккаунтов.
+    if await lock.try_acquire():
+        return lock
+    standby = await _start_standby_stub()
+    await lock.acquire_blocking(retry_seconds=20)
+    # Захват уже закрыл запись старого экземпляра (через эпоху в БД). Даём старому процессу время
+    # остановить polling, чтобы не было двух опрашивающих Telegram одновременно.
+    await asyncio.sleep(IL.TAKEOVER_GRACE_SECONDS)
+    await standby.cleanup()
+    return lock
+
+
 async def main():
-    global BOT_INFO
+    global BOT_INFO, INSTANCE_LOCK
+    INSTANCE_LOCK = await _acquire_instance_lock()
     await discover_working_models()
     await load_memory_from_storage()
     if STORAGE.enabled and not STORAGE.read_ok:
@@ -9613,8 +9719,13 @@ async def main():
     try:
         await dp.start_polling(bot)
     finally:
-        await _graceful_stop()
-        await ACCOUNT_AI.shutdown()
+        if INSTANCE_LOST:
+            await _disconnect_personal_clients()
+        else:
+            await _graceful_stop()
+            await ACCOUNT_AI.shutdown()
+        if INSTANCE_LOCK is not None:
+            await INSTANCE_LOCK.release()
 
 
 async def _graceful_stop():

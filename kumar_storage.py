@@ -16,9 +16,12 @@ from __future__ import annotations
 import logging
 import time
 
+import kumar_write_fence as WF
+
 log = logging.getLogger("kumar.storage")
 
 MIRROR_INTERVAL = 300.0   # сек: как часто обновлять зеркало в Upstash при обычных сохранениях
+MIRROR_WRITE_TIMEOUT = 4  # сек: короче TAKEOVER_GRACE_SECONDS, чтобы поздняя запись зеркала не дошла после захвата
 
 
 class PgKV:
@@ -52,12 +55,22 @@ class PgKV:
         return row["value"] if row else None
 
     async def set(self, key: str, raw: str) -> None:
+        WF.check()  # быстрый отказ; гарантия ниже, в БД
         pool = await self._get_pool()
-        await pool.execute(
-            "INSERT INTO kumar_kv (key, value, updated_at) VALUES ($1, $2, now()) "
-            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
-            key, raw,
-        )
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                if WF.enforced():
+                    # Fencing token. FOR SHARE держит строку эпохи до фиксации этой транзакции:
+                    # захват новой эпохи (UPDATE той же строки) дождётся её завершения.
+                    row = await conn.fetchval(
+                        "SELECT value FROM kumar_kv WHERE key = $1 FOR SHARE", WF.EPOCH_KEY)
+                    if row is None or str(row) != WF.epoch():
+                        raise WF.FencedWrite("устаревший токен эпохи: запись отклонена БД")
+                await conn.execute(
+                    "INSERT INTO kumar_kv (key, value, updated_at) VALUES ($1, $2, now()) "
+                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                    key, raw,
+                )
 
     async def close(self) -> None:
         if self._pool is not None:
@@ -83,11 +96,12 @@ class UpstashKV:
                 return data.get("result")
 
     async def set(self, key: str, raw: str) -> None:
+        WF.check()
         import aiohttp
         headers = {"Authorization": f"Bearer {self.token}"}
         async with aiohttp.ClientSession() as session:
             async with session.post(f"{self.url}/set/{key}", headers=headers,
-                                    data=raw.encode("utf-8"), timeout=12) as resp:
+                                    data=raw.encode("utf-8"), timeout=MIRROR_WRITE_TIMEOUT) as resp:
                 resp.raise_for_status()
 
 
