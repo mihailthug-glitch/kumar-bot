@@ -3456,7 +3456,10 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     """Ядро обработки запроса: возвращает (http_status, dict)."""
     B, is_get = api.B, method == "GET"
     name = name.replace("/", "_")
-    fn = None if name.startswith("_") else getattr(api, ("get_" if is_get else "act_") + name, None)
+    # Чтение с параметрами: GET не передаёт тело, поэтому мини-апп шлёт POST с {"_view": true}.
+    # Такой запрос идёт в get_<name> (только чтение, без сохранения), а не в act_<name>.
+    is_view = (not is_get) and isinstance(body, dict) and body.get("_view") is True
+    fn = None if name.startswith("_") else getattr(api, ("get_" if (is_get or is_view) else "act_") + name, None)
     if not fn:
         return 404, {"ok": False, "msg": "Нет такого метода"}
     tg = validate_init_data(auth_header[4:] if auth_header.lower().startswith("tma ") else "", B.BOT_TOKEN)
@@ -3487,7 +3490,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
                 await api._save()
         res = await fn(tg, body)
         is_warehouse_move = (not is_get and name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') in ('move', 'sync'))
-        if not is_warehouse_move and not is_get:
+        if not is_warehouse_move and not is_get and not is_view:
             # Sync ONLY the acting player — full-economy walk was O(n) on every click
             try:
                 econ = B.get_user_economy(int(tg['id']))

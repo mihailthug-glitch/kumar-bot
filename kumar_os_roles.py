@@ -99,14 +99,15 @@ def resolve_os_role(user_id: int, econ: dict | None = None, app: Any = None) -> 
         try:
             if app.is_admin(int(user_id)):
                 return ROLE_ADMIN
-        except Exception:
-            pass
-        if econ is None:
-            try:
+            if econ is None:
                 econ = app.get_user_economy(int(user_id))
-            except Exception:
-                econ = None
-        return ROLE_MODERATOR if str((econ or {}).get("role") or "").lower() == ROLE_MODERATOR else ROLE_USER
+            # Модератор (social-only) назначается сервером; legacy os_role не трогаем.
+            if str((econ or {}).get("role") or "").lower() == ROLE_MODERATOR:
+                return ROLE_MODERATOR
+            return ROLE_USER
+        except Exception:
+            # Нет полноценного app (изолированные тесты): падаем в fallback ниже, как в оригинале.
+            pass
     # Fallback для изолированных модульных тестов без полноценного bot.py.
     role = str((econ or {}).get("role") or ROLE_USER).lower()
     if role == ROLE_ADMIN:
