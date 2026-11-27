@@ -1519,9 +1519,10 @@ function render(){
   }
   app.classList.remove('os-mode','os-low-power','os-overheated');
   ['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach((k,i)=>document.documentElement.style.removeProperty(k));document.documentElement.style.fontFamily='';
-  $('#tabs').style.display='';
-  $('#top').style.display='';
-  if($('#player-fab'))$('#player-fab').style.display='';
+  const ksChat=S.tab==='social'&&K.sec==='messages'&&!!K.conv.open;
+  $('#tabs').style.display=ksChat?'none':'';
+  $('#top').style.display=ksChat?'none':'';
+  if($('#player-fab'))$('#player-fab').style.display=ksChat?'none':'';
   $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;ksRenderHook();
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
@@ -3748,18 +3749,21 @@ function ksSyncAction(){
  b.dataset.ks=has?'send':'mic';b.className='ks-ibtn '+(has?'send':'mic');b.textContent=has?'➤':'🎙';
 }
 function ksBindViewport(){
- if(K.vvBound||typeof window==='undefined')return;K.vvBound=true;
- const vv=window.visualViewport;
- const fit=()=>{
-  const h=vv?vv.height:window.innerHeight,top=vv?vv.offsetTop:0;
-  document.documentElement.style.setProperty('--ks-vh',h+'px');
-  document.documentElement.style.setProperty('--ks-top',top+'px');
-  const sc=document.getElementById('ks-chat-scroll');if(sc)sc.scrollTop=sc.scrollHeight;
- };
- if(vv){vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit)}
- window.addEventListener('resize',fit);
- fit();
+ if(typeof window==='undefined')return;
+ if(!K.fit){
+  const vv=window.visualViewport;
+  K.fit=()=>{
+   const h=vv?vv.height:window.innerHeight,top=vv&&vv.offsetTop>0?vv.offsetTop:0;
+   document.documentElement.style.setProperty('--ks-vh',h+'px');
+   document.documentElement.style.setProperty('--ks-top',top+'px');
+   const sc=document.getElementById('ks-chat-scroll');if(sc&&K.conv.scrollEnd){sc.scrollTop=sc.scrollHeight;K.conv.scrollEnd=false}
+  };
+  if(vv){vv.addEventListener('resize',K.fit);vv.addEventListener('scroll',K.fit)}
+  window.addEventListener('resize',K.fit);
+ }
+ K.fit();
 }
+
 function ksChatRoom(){
  const c=K.conv.list.find(x=>x.id===K.conv.open)||{title:'Чат',type:'dm'};
  const msgs=K.conv.msgs.map(m=>ksMsgHtml(m,c)).join('');
