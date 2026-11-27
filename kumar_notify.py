@@ -21,6 +21,7 @@ DEFAULT_PREFS = {
     "admin": True,
     "achievements": True,
     "system": True,
+    "telegram_social": True,  # дублировать социальные события в ЛС бота
 }
 
 KIND_CATEGORY = {
@@ -49,6 +50,63 @@ KIND_CATEGORY = {
     "evolution_level": "economy",
     "evolution_event": "economy",
 }
+
+
+# Социальные события, которые дублируются в ЛС бота (без текста сообщений — только факт)
+TG_SOCIAL_KINDS = {
+    "friend_request", "friend_accept", "follow", "message", "community_invite",
+    "story_reaction", "story_reply", "repost", "like", "comment", "reply", "mention",
+}
+# Анти-спам: минимальный интервал между сообщениями бота одного типа одному игроку (сек.)
+TG_COOLDOWN = {"friend_request": 0, "friend_accept": 0, "community_invite": 0}
+_TG_LAST: dict = {}
+_TG_QUEUE_MAX = 300
+
+
+def _queue_tg(B, uid: int, kind: str, title: str, text: str, now: float) -> None:
+    if kind not in TG_SOCIAL_KINDS:
+        return
+    try:
+        econ = B.get_user_economy(uid)
+    except Exception:
+        return
+    if not ensure_prefs(econ).get("telegram_social", True):
+        return
+    key = (uid, kind)
+    if now - _TG_LAST.get(key, 0.0) < TG_COOLDOWN.get(kind, 60):
+        return
+    _TG_LAST[key] = now
+    if kind == "message":
+        # в Telegram не отправляем текст чужих сообщений: только факт и где открыть
+        msg = f"💬 Новое сообщение от {title}\nОткрой Kumar → Соцсеть → Сообщения."
+    else:
+        msg = f"{title}\n{text}\nОткрой Kumar → Соцсеть." if text else f"{title}\nОткрой Kumar → Соцсеть."
+    queue = getattr(B, "_tg_outbox", None)
+    if queue is None:
+        queue = []
+        setattr(B, "_tg_outbox", queue)
+    if len(queue) < _TG_QUEUE_MAX:
+        queue.append((uid, msg[:900]))
+
+
+async def flush_tg(B, limit: int = 30) -> int:
+    """Отправить накопленные сообщения в ЛС бота. Вызывать как фоновую задачу, не в polling-цикле."""
+    import asyncio
+    bot = getattr(B, "bot", None)
+    queue = getattr(B, "_tg_outbox", None)
+    if not bot or not queue:
+        return 0
+    batch = queue[:limit]
+    del queue[:limit]
+    sent = 0
+    for uid, text in batch:
+        try:
+            await asyncio.wait_for(bot.send_message(chat_id=uid, text=text), timeout=3)
+            sent += 1
+        except Exception:
+            pass
+        await asyncio.sleep(0.05)
+    return sent
 
 
 def _bucket(B) -> dict:
@@ -142,6 +200,7 @@ def push(
         "dedup": dedup_key,
     }
     items.append(entry)
+    _queue_tg(B, uid, kind, title, text, now)
     if len(items) > MAX_PER_USER:
         del items[:-MAX_PER_USER]
     return entry

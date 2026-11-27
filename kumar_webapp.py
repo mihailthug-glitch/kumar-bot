@@ -3489,6 +3489,10 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
             if B.accrue_kebab_shops():
                 await api._save()
         res = await fn(tg, body)
+        if not is_get and not is_view and getattr(B, "_tg_outbox", None):
+            # Социальные уведомления уходят в ЛС бота фоном, не задерживая ответ
+            from kumar_notify import flush_tg
+            asyncio.create_task(flush_tg(B))
         is_warehouse_move = (not is_get and name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') in ('move', 'sync'))
         if not is_warehouse_move and not is_get and not is_view:
             # Sync ONLY the acting player — full-economy walk was O(n) on every click

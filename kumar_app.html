@@ -3472,7 +3472,7 @@ const KS_NAV=[['feed','🏠','Лента'],['messages','💬','Сообщени�
 const KS_PRIVACY=[['profile_public','Публичный профиль'],['show_stats','Показывать статистику'],['show_activity','Показывать активность'],['show_achievements','Показывать достижения'],['allow_messages','Разрешить сообщения'],['allow_friend_requests','Заявки в друзья'],['show_online','Показывать онлайн'],['personalized_recs','Персональные рекомендации']];
 const KS_REASON={mutual_friends:'общие друзья',common_follows:'общие подписки',common_communities:'общие сообщества',interests:'интересы',interactions:'взаимодействия'};
 const KS_MIME_OK=/^(image\/(png|jpeg|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|x-wav))$/;
-const K={sec:'feed',loaded:{},loading:{},d:{},lastTab:'',timer:null,pollN:0,typingAt:0,
+const K={sec:'feed',loaded:{},loading:{},d:{},lastTab:'',timer:null,pollN:0,typingAt:0,tgOn:true,
  feed:{mode:'for_you',posts:[],cursor:null,openPost:null,post:null,files:[],err:'',replyTo:null},
  conv:{list:[],open:null,msgs:[],statuses:{},typing:[],last:'',hasMore:false,replyTo:null,editId:null,recording:null,err:'',creating:false,search:null,scrollEnd:false},
  disc:{tab:'popular',users:[],communities:[],recs:true,err:''},
@@ -3490,10 +3490,17 @@ const ksMine=u=>!!u&&String(ksUid(u.id))===String(S.me&&S.me.id);
 function ksLink(u){const id=ksUid(u&&u.id),name=esc((u&&u.name)||'Игрок');return id?`<span class="ks-link" data-ks="profile" data-ks-id="${id}">${name}</span>`:`<span>${name}</span>`}
 function ksAva(u){return typeof socialAvatar==='function'?socialAvatar(u||{avatar:'👤'},true):`<span class="social-avatar tiny">${esc((u&&u.avatar)||'👤')}</span>`}
 function ksTime(v){if(!v)return '';const n=Number(v);if(Number.isFinite(n)&&n>0){const d=new Date(n<1e12?n*1000:n);return d.toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}return esc(String(v))}
+function ksAudioHtml(m){
+ const mime=String(m.mime||'');
+ const can=document.createElement('audio').canPlayType(mime);
+ const src=`data:${esc(mime)};base64,${esc(m.data)}`;
+ if(!can)return `<div class="ks-unsup">🎤 Устройство не воспроизводит формат ${esc(mime)}. <a href="${src}" download="voice">Скачать файл</a></div>`;
+ return `<audio controls playsinline preload="auto" src="${src}"></audio>`;
+}
 function ksMediaHtml(m){
  if(!ksOk(m))return '';
  const src=`data:${esc(m.mime)};base64,${esc(m.data)}`;
- if(String(m.mime).startsWith('audio/'))return `<audio controls preload="none" src="${src}"></audio>`;
+ if(String(m.mime).startsWith('audio/'))return ksAudioHtml(m);
  return `<img loading="lazy" alt="" src="${src}">`;
 }
 function ksPreview(m){if(!m)return 'Нет сообщений';if(m.deleted)return 'Сообщение удалено';return m.type==='image'?'📷 Фото':m.type==='voice'?'🎤 Голосовое':m.type==='file'?'📎 Файл':esc(m.text||'')}
@@ -3544,6 +3551,7 @@ async function ksLoadProfile(){
  const r=await ksReq('profile',{target:Number(id)});
  if(!r.ok){K.prof.card=null;K.prof.err=r.msg||'Профиль не найден';return}
  K.prof.card=r.profile;K.prof.err='';K.prof.common=null;
+ if(ksMine(r.profile)){const pr=await api('notifications',{action:'prefs'});if(pr.ok&&pr.prefs)K.tgOn=pr.prefs.telegram_social!==false}
  if(!ksMine(r.profile)){
   const rel=r.profile.relation||{};
   const c=await ksReq('social',{section:'common',other:Number(id)});
@@ -3681,7 +3689,7 @@ function ksMsgHtml(m,c){
  let body='';
  if(m.media&&ksOk(m.media)){
   if(m.type==='image')body=`<img class="ks-msg-img" alt="" src="data:${esc(m.media.mime)};base64,${esc(m.media.data)}">`;
-  else if(m.type==='voice')body=`<audio controls preload="none" src="data:${esc(m.media.mime)};base64,${esc(m.media.data)}"></audio>`;
+  else if(m.type==='voice')body=ksAudioHtml(m.media);
  }
  const st=mine?(()=>{const s=K.conv.statuses[m.id]||m.status;return s==='read'?'<span class="ks-read">✓✓</span>':s==='delivered'?'✓✓':s?'✓':''})():'';
  const rx=Object.entries(m.reactions||{}).map(([e,n])=>`<button class="${m.my_reaction===e?'on':''}" data-ks="msg-react" data-ks-id="${esc(m.id)}" data-ks-v="${esc(e)}" data-ks-on="${m.my_reaction===e?0:1}">${esc(e)} ${n}</button>`).join('');
@@ -3787,6 +3795,7 @@ function viewKsProfile(){
    <label class="btn alt sm ks-file" style="margin-top:8px">🖼 Новый аватар<input id="ks-avatar-file" type="file" accept="image/jpeg,image/png" hidden></label>
    ${K.d.__avatar?'<span class="mu ks-small"> · выбран</span>':''}
    <div class="row" style="margin-top:10px"><span class="grow"></span><button class="btn sm" data-ks="profile-save">Сохранить</button></div>
+   <div class="row ks-row"><span class="grow">📨 Соцсеть в ЛС бота</span><button class="btn alt sm" data-ks="tgpref" data-ks-on="${K.tgOn?0:1}">${K.tgOn?'Вкл':'Выкл'}</button></div>
    <h3 style="margin-top:16px">Приватность</h3>${ksPrivacyRows(c.privacy||{})}</div>`:'';
  const list=K.prof.list?`<div class="card"><h3>${esc(K.prof.listKind==='followers'?'Подписчики':K.prof.listKind==='following'?'Подписки':'Друзья')}</h3>${K.prof.list.length?K.prof.list.map(ksUserRow).join(''):'<p class="mu">Пусто</p>'}<button class="btn alt sm" data-ks="plist-close">Закрыть</button></div>`:'';
  const hidden=c.hidden&&!me?ksEmpty('Профиль закрыт','Владелец ограничил просмотр.'):'';
@@ -3909,7 +3918,9 @@ async function ksMic(){
  if(!navigator.mediaDevices||!window.MediaRecorder)return toast('Запись голоса не поддерживается здесь','err');
  let stream;
  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){return toast('Нет доступа к микрофону','err')}
- const chunks=[];const rec=new MediaRecorder(stream);const t0=Date.now();
+ const chunks=[];const t0=Date.now();
+ const pick=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t));
+ const rec=pick?new MediaRecorder(stream,{mimeType:pick}):new MediaRecorder(stream);
  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
  rec.onstop=async()=>{
   stream.getTracks().forEach(t=>t.stop());K.conv.recording=null;
@@ -4010,6 +4021,7 @@ async function ksDispatch(a,id,v,on,el){
    return render();
   }
   case 'profile-save':return ksSaveProfile();
+  case 'tgpref':{const r=await api('notifications',{action:'prefs',telegram_social:on});if(r.ok){K.tgOn=on;toast(on?'Уведомления в ЛС бота включены':'Уведомления в ЛС бота выключены')}else toast(r.msg||'Не сохранено','err');return render()}
   case 'priv':{const r=await ksWrite('privacy',{[v]:on},'Сохранено');if(r.ok){K.prof.card.privacy=r.privacy||K.prof.card.privacy;render()}return}
   case 'dm':{
    const r=await api('messenger',{action:'open_dm',target:Number(id)});
