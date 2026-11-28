@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import timedelta
 
 import asyncpg
 from aiogram import Bot, Dispatcher, types
@@ -63,6 +62,17 @@ async def init(database_url: str) -> None:
 
 
 def register(dp: Dispatcher, bot: Bot, is_owner) -> None:
+    @dp.message(Command("jarviss_me"))
+    async def my_jarviss_id(message: types.Message):
+        user = message.from_user
+        if not user or message.chat.type != "private":
+            return
+        await message.answer(
+            f"Твой Telegram ID: <code>{user.id}</code>\\n"
+            "Отправь этот ID администратору, если хочешь получить приглашение Jarviss.",
+            parse_mode="HTML",
+        )
+
     @dp.message(Command("jarviss_invite"))
     async def invite_user(message: types.Message, command: CommandObject):
         user = message.from_user
