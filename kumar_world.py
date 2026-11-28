@@ -78,8 +78,9 @@ def ensure_char(root: dict, uid, places: dict, now: float) -> bool:
             start = DEFAULT_PLACE
         else:
             start = sorted(opened)[0]
-        w["chars"][key] = {"avatar": AVATARS[0], "place": start, "last_move": 0.0, "seen": now}
+        w["chars"][key] = {"avatar": AVATARS[0], "place": start, "last_move": 0.0, "seen": now, "health": 100}
         return True
+    ch.setdefault("health", 100)
     ch["seen"] = now
     return False
 
@@ -193,6 +194,9 @@ def view(root: dict, places: dict, titles: dict, uid, now: float, name_of, price
             "id": pid,
             "title": titles.get(pid, pid),
             "level": int(b.get("level", 0)),
+            # Static map coordinates are safe to expose; the server still validates interaction range.
+            "x": float(b.get("x", 0)),
+            "y": float(b.get("y", 0)),
             "present": present.get(pid, 0),
             "here": bool(me) and me.get("place") == pid,
             "home_price": prices["homes"].get(pid) if pid not in taken else None,
@@ -226,10 +230,13 @@ def view(root: dict, places: dict, titles: dict, uid, now: float, name_of, price
         "shop": [{"id": i, "title": WORLD_ITEMS[i]["title"], "price": prices["items"][i]}
                  for i in sorted(prices["items"]) if i in WORLD_ITEMS],
         "history": [h for h in reversed(w.get("history", [])) if h.get("uid") == me_key][:10],
+        "bank_funds": int(w.get("bank_accounts", {}).get(me_key, 0)),
         "me": {
+            "uid": int(uid),
             "avatar": me["avatar"] if me else AVATARS[0],
             "place": me.get("place") if me else None,
             "place_title": titles.get(me.get("place"), "") if me else "",
+            "health": max(0, min(100, int(me.get("health", 100)))) if me else 100,
         },
         "avatars": list(AVATARS),
         "cooldown": cooldown,

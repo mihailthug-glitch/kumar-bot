@@ -35,7 +35,10 @@ import kumar_world_home as KWH
 import kumar_world_presence as KWP
 import kumar_world_jobs as KWJ
 import kumar_world_realtime as RT
+import kumar_world_interiors as KWI
+import kumar_world_services as KWServices
 import kumar_world_store as KWS
+import kumar_world_update12 as KW12
 from kumar_evolution import CATALOG as E_CATALOG
 
 CRASH_WAIT_MAX = 20              # сек: долгий запрос Crash не дольше (Render режет около 25 с)
@@ -2788,6 +2791,8 @@ class KumarWebApi:
     def _world_snapshot(self, root, places, titles, uid, now, st):
         snap = KW.view(root, places, titles, uid, now, self._world_name, self._world_prices(st, places))
         snap.update(KWR.quests_view(root, uid, now))
+        snap["market_catalog"] = [{"id": k, **v} for k, v in KW12.CATALOG.items()]
+        snap["player_ledger"] = KW12.player_stats(root, uid)
         snap["home_detail"] = KWH.home_view(root, uid)
         KWJ.issue_tasks(root, uid, time.time())     # задания создаёт только сервер
         snap["jobs"] = KWJ.view(root, uid, time.time())
@@ -2823,6 +2828,12 @@ class KumarWebApi:
             elif action == "avatar":
                 KW.set_avatar(root, uid, str(b.get("avatar") or ""), now)
                 msg = "Аватар обновлён."
+            elif action == "checkout":
+                result = KW12.checkout(root, st, self._econ(tg), uid, b.get("cart"), str(b.get("tx_id") or ""), now)
+                msg = "Корзина оплачена." if not result.get("duplicate") else "Эта корзина уже оплачена."
+            elif action == "consume_item":
+                result = KW12.consume(root, uid, str(b.get("item") or ""), now)
+                msg = "Предмет использован."
             elif action == "buy_item":
                 r = KWE.buy_item(root, st, self._econ(tg), uid,
                                  str(b.get("item") or ""), str(b.get("tx_id") or ""), now)
@@ -2851,14 +2862,48 @@ class KumarWebApi:
             elif action == "set_privacy":
                 KWH.set_privacy(root, uid, str(b.get("privacy") or ""))
                 msg = "Приватность обновлена."
+            elif action == "move_furniture":
+                KWH.move_furniture(root, uid, _int(b.get("index"), 0, KWH.MAX_FURNITURE - 1),
+                                   _int(b.get("x"), 8, 92), _int(b.get("y"), 8, 92),
+                                   _int(b.get("rotation"), 0, 359))
+                msg = "Положение мебели сохранено."
             elif action == "add_friend":
                 KWH.add_friend(root, uid, _int(b.get("uid"), 1))
                 msg = "Игрок добавлен в друзья."
             elif action == "remove_friend":
                 KWH.remove_friend(root, uid, _int(b.get("uid"), 1))
                 msg = "Игрок удалён из друзей."
+            elif action in ("bank_deposit", "bank_withdraw", "hospital_heal", "police_report"):
+                char = root.get("kumar_world", {}).get("chars", {}).get(str(uid), {})
+                required_place = {"bank_deposit": "bank", "bank_withdraw": "bank", "hospital_heal": "hospital", "police_report": "police"}[action]
+                if char.get("place") != required_place:
+                    raise KW.WorldError("Для этого действия нужно находиться в соответствующем здании.")
+                if action.startswith("bank_"):
+                    result = KWServices.bank(root, self._econ(tg), uid, action.removeprefix("bank_"),
+                                      _int(b.get("amount"), 1, 1_000_000), str(b.get("tx_id") or ""), now)
+                    msg = "Операция уже была проведена." if result.get("duplicate") else "Банковская операция выполнена."
+                elif action == "hospital_heal":
+                    result = KWServices.heal(root, self._econ(tg), uid, str(b.get("tx_id") or ""), now)
+                    msg = "Лечение уже было проведено." if result.get("duplicate") else f"Здоровье восстановлено: +{result['restored']}."
+                else:
+                    result = KWServices.police_report(root, uid, b.get("text"), now)
+                    msg = f"Обращение зарегистрировано: {result['report_id']}"
+            elif action == "enter_public":
+                place = str(b.get("place") or "")
+                if place not in places:
+                    raise KW.WorldError("Здание закрыто или недоступно.")
+                char = root.get("kumar_world", {}).get("chars", {}).get(str(uid), {})
+                if char.get("place") != place:
+                    raise KW.WorldError("Сначала подойди к этому зданию на карте.")
+                try:
+                    interior = KWI.get_public_interior(place)
+                except ValueError as exc:
+                    raise KW.WorldError(str(exc)) from exc
+                return {"ok": True, "msg": "", "interior": interior,
+                        "world": self._world_snapshot(root, places, titles, uid, now, st)}
             elif action == "visit":
                 v = KWH.visit_home(root, st, uid, int(b.get("uid") or 0))
+                v["kind"] = "home"
                 return {"ok": True, "msg": "", "visit": v,
                         "world": self._world_snapshot(root, places, titles, uid, now, st)}
             elif action == "trade":
@@ -2874,7 +2919,7 @@ class KumarWebApi:
                 msg = "Дом куплен." if not r.get("duplicate") else "Эта покупка уже проведена."
             else:
                 raise ApiError("Неизвестное действие.")
-        except (KW.WorldError, KWE.WorldEconomyError, KWR.RewardError, KWH.HomeError, KWJ.JobError) as e:
+        except (KW.WorldError, KWE.WorldEconomyError, KWR.RewardError, KWH.HomeError, KWJ.JobError, KWServices.ServiceError, ValueError) as e:
             raise ApiError(str(e)) from e
         return {"ok": True, "msg": msg, "kind": "ok",
                 "world": self._world_snapshot(root, places, titles, uid, now, st)}
@@ -2883,23 +2928,40 @@ class KumarWebApi:
         from kumar_admin_hub import AdminError
         from kumar_world_trade import admin_report
         try:
-            return {"ok": True, "report": admin_report(self.B, int(tg["id"]), self.B.now_local().timestamp())}
+            rep = admin_report(self.B, int(tg["id"]), self.B.now_local().timestamp())
+            root = self.B.get_global_data(); world = KW12._world(root)
+            rep["police_reports"] = list(reversed(world.get("police_reports", [])))[:100]
+            rep["wanted"] = world.get("police_wanted", {})
+            rep["fines"] = list(reversed(world.get("police_fines", [])))[:100]
+            return {"ok": True, "report": rep}
         except AdminError as e:
             raise ApiError(str(e), e.status) from e
 
     async def act_admin_world(self, tg, b):
-        from kumar_admin_hub import AdminError
-        from kumar_world_trade import admin_grant_item, TradeError
+        from kumar_admin_hub import AdminError, _require_admin, _log
+        from kumar_world_trade import admin_grant_item
         action = str(b.get("action") or "")
-        if action != "grant_item":
-            raise ApiError("Неизвестное действие.")
+        actor = int(tg["id"])
         try:
-            r = admin_grant_item(self.B, int(tg["id"]), _int(b.get("uid"), 1),
-                                 str(b.get("item") or ""), _int(b.get("qty") or 1, 1, KW.MAX_QTY),
-                                 str(b.get("reason") or ""))
-        except AdminError as e:
-            raise ApiError(str(e), e.status) from e
-        return {"ok": True, "msg": "Предмет выдан.", "kind": "ok", "bag": r["bag"]}
+            if action == "grant_item":
+                r = admin_grant_item(self.B, actor, _int(b.get("uid"), 1), str(b.get("item") or ""),
+                                     _int(b.get("qty") or 1, 1, KW.MAX_QTY), str(b.get("reason") or ""))
+                return {"ok": True, "msg": "Предмет выдан.", "kind": "ok", "bag": r["bag"]}
+            _require_admin(self.B, actor)
+            root = self.B.get_global_data(); target = _int(b.get("uid"), 1); now = self.B.now_local().timestamp()
+            if action in ("wanted_add", "wanted_remove"):
+                r = KW12.police_action(root, actor, action, target, now, reason=str(b.get("reason") or ""))
+            elif action == "fine":
+                r = KW12.fine(root, self.B.get_user_economy(target), actor, target,
+                              _int(b.get("amount"), 1, 100000), str(b.get("reason") or ""), now)
+            elif action == "resolve_report":
+                r = KW12.resolve_report(root, actor, str(b.get("report_id") or ""),
+                                        str(b.get("status") or "in_progress"), str(b.get("response") or ""))
+            else: raise ApiError("Неизвестное действие Kumar World Admin.")
+            _log(self.B, actor, "world_" + action, target_id=target, new=r, reason=str(b.get("reason") or ""))
+            return {"ok": True, "msg": "Операция полиции выполнена.", "kind": "ok", "result": r}
+        except AdminError as e: raise ApiError(str(e), e.status) from e
+        except ValueError as e: raise ApiError(str(e)) from e
 
     async def act_pet_feed(self, tg, _):
         ok, msg = self.B._pet_feed(self._econ(tg))
@@ -3788,7 +3850,7 @@ def register(app, B):
             return reply({"ok": False, "msg": "Ошибка сервера при загрузке, попробуй ещё раз."}, 500)
 
     # ---- Kumar World realtime: WebSocket на существующем aiohttp-сервере ----
-    rt_world = KWP.World()
+    rt_world = KWP.World(obstacles=KWP.city_obstacles(E_CATALOG))
 
     def _rt_primary():
         st = getattr(api.B, "STORAGE", None)
@@ -3801,7 +3863,37 @@ def register(app, B):
     def _rt_zone(uid, zone):
         KW.set_place(api.B.get_global_data(), uid, zone)
 
-    rt_hub = RT.Hub(rt_world, _rt_persist, on_zone=_rt_zone)
+    async def _rt_authorize_room(visitor_uid, owner_uid):
+        # Каждое WS-вступление повторно проверяет владение дома и приватность на сервере.
+        try:
+            root_now = api.B.get_global_data()
+            _E_now, st_now, _now_now = api._evo()
+            KWH.visit_home(root_now, st_now, int(visitor_uid), int(owner_uid))
+            return True
+        except Exception:
+            return False
+
+    async def _rt_room_layout(owner_uid):
+        # Загружаем сохранённую расстановку для серверной проверки столкновений.
+        root_now = api.B.get_global_data()
+        _E_now, st_now, _now_now = api._evo()
+        visit = KWH.visit_home(root_now, st_now, int(owner_uid), int(owner_uid))
+        return visit.get("room", {})
+
+    async def _rt_authorize_public_room(visitor_uid, place):
+        # Публичное помещение доступно только у открытого здания и только рядом с его входом.
+        if place not in rt_world.places or not KWI.is_public_interior(place):
+            return False
+        x, y = rt_world.places[place]
+        return rt_world.can_interact(int(visitor_uid), x, y)
+
+    async def _rt_public_room_layout(place):
+        return KWI.get_public_interior(place)
+
+    rt_hub = RT.Hub(rt_world, _rt_persist, on_zone=_rt_zone,
+                    authorize_room=_rt_authorize_room, room_layout=_rt_room_layout,
+                    authorize_public_room=_rt_authorize_public_room,
+                    public_room_layout=_rt_public_room_layout)
     rt_flush = {"task": None}
     # Short-lived, one-use WebSocket tickets keep reusable Telegram initData out of URLs/logs.
     ws_tickets: dict[str, tuple[int, float]] = {}

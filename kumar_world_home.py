@@ -31,8 +31,10 @@ class HomeError(ValueError):
 
 def _home_state(root: dict, uid) -> dict:
     w = KW._root(root)
-    w.setdefault("home_meta", {})          # str(uid) -> {"level": int, "privacy": str, "interior": [item]}
-    return w["home_meta"].setdefault(KW._key(uid), {"level": 1, "privacy": "all", "interior": []})
+    w.setdefault("home_meta", {})          # str(uid) -> level/privacy/interior/furniture_positions
+    meta = w["home_meta"].setdefault(KW._key(uid), {"level": 1, "privacy": "all", "interior": []})
+    meta.setdefault("furniture_positions", [])  # миграция старых домов без изменения схемы БД
+    return meta
 
 
 def _owned_place(root: dict, uid) -> str:
@@ -50,6 +52,37 @@ def _take_item(root: dict, uid, item: str) -> None:
     if bag[item] == 0:
         del bag[item]
 
+
+
+def _room_layout(interior: list[str], level: int, positions: list[dict] | None = None) -> dict:
+    """Стабильная схема комнаты для отрисовки на клиенте; старые сохранения не меняются."""
+    slots = (
+        (22, 28), (50, 24), (78, 28), (22, 68), (50, 72), (78, 68),
+        (36, 48), (64, 48), (14, 48), (86, 48), (38, 84), (62, 84),
+    )
+    furniture = []
+    # Positions are saved per slot. Old homes receive deterministic default positions.
+    positions = positions or []
+    for index, item_id in enumerate(list(interior)[:MAX_FURNITURE]):
+        item = KW.WORLD_ITEMS.get(item_id)
+        if not item or not item_id.startswith("kw_furn_"):
+            continue
+        x, y = slots[index % len(slots)]
+        rotation = (index % 4) * 90
+        if positions and index < len(positions) and isinstance(positions[index], dict):
+            pos = positions[index]
+            x = max(8, min(92, int(pos.get("x", x))))
+            y = max(8, min(92, int(pos.get("y", y))))
+            rotation = int(pos.get("rotation", rotation)) % 360
+        furniture.append({"index": index, "id": item_id, "title": item["title"], "x": x, "y": y,
+                          "rotation": rotation})
+    return {"width": 100, "height": 100, "level": max(1, min(HOME_MAX_LEVEL, int(level or 1))),
+            "furniture": furniture, "capacity": MAX_FURNITURE}
+
+
+def _saved_room(meta: dict) -> dict:
+    return _room_layout(meta.get("interior", []), meta.get("level", 1),
+                         meta.get("furniture_positions", []))
 
 def upgrade_home(root: dict, st: dict, econ: dict, uid, tx_id: str, now: float) -> dict:
     tx_id = KWE._check_tx(root, tx_id)
@@ -85,6 +118,8 @@ def place_furniture(root: dict, uid, item: str, tx_id: str, now: float) -> dict:
         raise HomeError("В доме уже нет места для мебели.")
     _take_item(root, uid, item)
     meta["interior"].append(item)
+    # Preserve the old deterministic slot for newly installed furniture.
+    meta.setdefault("furniture_positions", []).append({})
     KWE._record(root, tx_id, now, "furniture_place", uid, item=item, price=0)
     return {"interior": list(meta["interior"])}
 
@@ -95,6 +130,28 @@ def set_privacy(root: dict, uid, privacy: str) -> str:
     _owned_place(root, uid)
     _home_state(root, uid)["privacy"] = privacy
     return privacy
+
+
+def move_furniture(root: dict, uid, index: int, x: int, y: int, rotation: int | None = None) -> dict:
+    """Сохраняет положение предмета в собственном доме. Индекс — слот в interior."""
+    _owned_place(root, uid)
+    meta = _home_state(root, uid)
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(meta["interior"]):
+        raise HomeError("Предмет мебели не найден.")
+    if not str(meta["interior"][index]).startswith("kw_furn_"):
+        raise HomeError("Этот объект нельзя перемещать.")
+    try:
+        x, y = int(x), int(y)
+        rotation = int(rotation if rotation is not None else 0) % 360
+    except (TypeError, ValueError):
+        raise HomeError("Неверные координаты мебели.")
+    if not (8 <= x <= 92 and 8 <= y <= 92):
+        raise HomeError("Нельзя поставить мебель за пределами комнаты.")
+    positions = meta.setdefault("furniture_positions", [])
+    while len(positions) < len(meta["interior"]):
+        positions.append({})
+    positions[index] = {"x": x, "y": y, "rotation": rotation}
+    return {"room": _saved_room(meta)}
 
 
 def _friends(root: dict, uid) -> set:
@@ -142,7 +199,8 @@ def visit_home(root: dict, st: dict, visitor, owner) -> dict:
     if not is_owner and meta["privacy"] == "friends" and not is_friend(root, owner, visitor):
         raise HomeError("Дом открыт только для друзей владельца.")
     return {"place": place, "level": meta["level"], "interior": list(meta["interior"]),
-            "owner_is_me": is_owner}
+            "owner_is_me": is_owner, "owner_uid": KW._key(owner),
+            "room": _saved_room(meta)}
 
 
 def home_view(root: dict, uid) -> dict | None:
@@ -151,7 +209,8 @@ def home_view(root: dict, uid) -> dict | None:
     meta = _home_state(root, uid)
     return {"level": meta["level"], "max_level": HOME_MAX_LEVEL, "privacy": meta["privacy"],
             "interior": [{"id": i, "title": KW.WORLD_ITEMS[i]["title"]} for i in meta["interior"]
-                         if i in KW.WORLD_ITEMS]}
+                         if i in KW.WORLD_ITEMS],
+            "room": _saved_room(meta)}
 
 
 def suspicious(root: dict, now: float) -> list[dict]:
