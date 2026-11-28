@@ -64,6 +64,21 @@ class MovementTests(unittest.TestCase):
         w.move(1, 600.0, 420.0, now=1.0, bike=True)
         self.assertEqual(w.authoritative(1), (600.0, 420.0))
 
+    def test_player_can_leave_building_spawn_via_access_path(self):
+        w = world()
+        w.connect(1, now=0.0, spawn=(200.0, 150.0))
+        # Для тестовой геометрии bank (200,150) ближайшая дорога — диагональная.
+        w.move(1, 135.0, 150.0, now=1.0)
+        self.assertEqual(w.authoritative(1), (135.0, 150.0))
+
+    def test_path_cannot_cut_across_unwalkable_block_between_roads(self):
+        w = world()
+        # Обе точки находятся на вертикальных дорогах, но между ними — квартал.
+        w.connect(1, now=0.0, spawn=(500.0, 100.0))
+        with self.assertRaisesRegex(P.MoveRejected, "Маршрут перекрыт"):
+            w.move(1, 120.0, 100.0, now=10.0)
+        self.assertEqual(w.authoritative(1), (500.0, 100.0))
+
     def test_point_off_walkable_zone_rejected(self):
         w = world()
         w.connect(1, now=0.0, spawn=(500.0, 420.0))
@@ -140,3 +155,38 @@ class PersistenceIsolationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildingCollisionTests(unittest.TestCase):
+    def test_building_body_blocks_player_but_door_corridor_is_open(self):
+        obstacle = {"id": "school", "x": 300, "y": 330, "half_w": 25,
+                    "half_h": 25, "door_x": 300, "door_y": 420}
+        w = P.World({"school": (300.0, 330.0)}, [obstacle])
+        self.assertTrue(w.walkable(300.0, 330.0))  # центр/дверной коридор доступен
+        self.assertFalse(w.walkable(320.0, 330.0))  # корпус здания — стена
+        self.assertTrue(w.walkable(300.0, 390.0))  # путь от двери к улице
+
+    def test_player_cannot_walk_through_building_wall(self):
+        obstacle = {"id": "school", "x": 300, "y": 330, "half_w": 25,
+                    "half_h": 25, "door_x": 300, "door_y": 420}
+        w = P.World({"school": (300.0, 330.0)}, [obstacle])
+        w.connect(7, now=0.0, spawn=(300.0, 330.0))
+        with self.assertRaisesRegex(P.MoveRejected, "Маршрут перекрыт"):
+            w.move(7, 320.0, 330.0, now=1.0)
+        self.assertEqual(w.authoritative(7), (300.0, 330.0))
+
+    def test_player_can_walk_through_building_doorway(self):
+        obstacle = {"id": "school", "x": 300, "y": 330, "half_w": 25,
+                    "half_h": 25, "door_x": 300, "door_y": 420}
+        w = P.World({"school": (300.0, 330.0)}, [obstacle])
+        w.connect(7, now=0.0, spawn=(300.0, 330.0))
+        w.move(7, 300.0, 370.0, now=1.0)
+        self.assertEqual(w.authoritative(7), (300.0, 370.0))
+
+    def test_city_obstacles_skip_buildings_overlapping_main_roads(self):
+        catalog = {
+            "intersection": {"x": 500, "y": 420, "tier": "central"},
+            "school": {"x": 300, "y": 330, "tier": "medium"},
+        }
+        colliders = P.city_obstacles(catalog)
+        self.assertEqual([x["id"] for x in colliders], ["school"])

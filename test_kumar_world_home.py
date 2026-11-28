@@ -171,3 +171,63 @@ class SuspiciousTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RoomLayoutTests(unittest.TestCase):
+    def test_room_layout_exposes_stable_positions_for_owned_furniture(self):
+        root, st, econ = owned_home()
+        KWE.buy_item(root, st, econ, 1, "kw_furn_sofa", "room-buy-sofa", NOW)
+        KWH.place_furniture(root, 1, "kw_furn_sofa", "room-place-sofa", NOW)
+        room = KWH.home_view(root, 1)["room"]
+        self.assertEqual(room["level"], 1)
+        self.assertEqual(room["capacity"], KWH.MAX_FURNITURE)
+        self.assertEqual(room["furniture"][0]["id"], "kw_furn_sofa")
+        self.assertGreaterEqual(room["furniture"][0]["x"], 0)
+        self.assertLessEqual(room["furniture"][0]["x"], 100)
+        self.assertGreaterEqual(room["furniture"][0]["y"], 0)
+        self.assertLessEqual(room["furniture"][0]["y"], 100)
+
+    def test_guest_visit_returns_same_room_layout_without_mutating_home(self):
+        root, st, econ = owned_home()
+        KWE.buy_item(root, st, econ, 1, "kw_furn_lamp", "room-buy-lamp", NOW)
+        KWH.place_furniture(root, 1, "kw_furn_lamp", "room-place-lamp", NOW)
+        owner_room = KWH.home_view(root, 1)["room"]
+        guest_visit = KWH.visit_home(root, st, 2, 1)
+        self.assertEqual(guest_visit["room"], owner_room)
+        self.assertEqual(guest_visit["owner_uid"], "1")
+        self.assertFalse(guest_visit["owner_is_me"])
+
+class FurniturePlacementTests(unittest.TestCase):
+    def test_owner_can_move_and_rotate_furniture_and_layout_is_persisted(self):
+        root, st, econ = owned_home()
+        KWE.buy_item(root, st, econ, 1, "kw_furn_sofa", "move-buy", NOW)
+        KWH.place_furniture(root, 1, "kw_furn_sofa", "move-place", NOW)
+        result = KWH.move_furniture(root, 1, 0, 34, 62, 90)
+        self.assertEqual(result["room"]["furniture"][0]["x"], 34)
+        self.assertEqual(result["room"]["furniture"][0]["y"], 62)
+        self.assertEqual(result["room"]["furniture"][0]["rotation"], 90)
+        self.assertEqual(KWH.visit_home(root, st, 2, 1)["room"], result["room"])
+
+    def test_guest_cannot_move_furniture(self):
+        root, st, econ = owned_home()
+        KWE.buy_item(root, st, econ, 1, "kw_furn_lamp", "guest-buy", NOW)
+        KWH.place_furniture(root, 1, "kw_furn_lamp", "guest-place", NOW)
+        with self.assertRaisesRegex(KWH.HomeError, "нет дома"):
+            KWH.move_furniture(root, 2, 0, 40, 40, 0)
+
+    def test_invalid_slot_and_out_of_room_coordinates_rejected(self):
+        root, st, econ = owned_home()
+        KWE.buy_item(root, st, econ, 1, "kw_furn_lamp", "bounds-buy", NOW)
+        KWH.place_furniture(root, 1, "kw_furn_lamp", "bounds-place", NOW)
+        with self.assertRaisesRegex(KWH.HomeError, "не найден"):
+            KWH.move_furniture(root, 1, 3, 40, 40, 0)
+        with self.assertRaisesRegex(KWH.HomeError, "за пределами"):
+            KWH.move_furniture(root, 1, 0, 2, 40, 0)
+
+    def test_legacy_home_without_saved_positions_still_has_layout(self):
+        root, st, econ = owned_home()
+        KWE.buy_item(root, st, econ, 1, "kw_furn_lamp", "legacy-buy", NOW)
+        KWH.place_furniture(root, 1, "kw_furn_lamp", "legacy-place", NOW)
+        root["kumar_world"]["home_meta"]["1"].pop("furniture_positions", None)
+        room = KWH.home_view(root, 1)["room"]
+        self.assertEqual(len(room["furniture"]), 1)
+        self.assertEqual(room["furniture"][0]["x"], 22)

@@ -278,3 +278,236 @@ class PositionStorageTests(unittest.TestCase):
         root = {"kumar_world": {"chars": {"1": {"pos": ["x", None]}}}}
         self.assertIsNone(KW.load_pos(root, 1))
         self.assertIsNone(KW.load_pos({}, 9))
+
+
+class InteractionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_interaction_is_accepted_only_inside_server_radius(self):
+        h = hub()
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        a.inbox.clear()
+        await h.handle(1, {"t": "interact", "place": "park"}, now=1.0)
+        self.assertEqual(a.last("interaction"), {"t": "interaction", "place": "park"})
+
+    async def test_interaction_out_of_range_is_rejected(self):
+        h = hub()
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        a.inbox.clear()
+        await h.handle(1, {"t": "interact", "place": "bank"}, now=1.0)
+        self.assertIsNone(a.last("interaction"))
+        self.assertEqual(a.last("error")["msg"], "Подойди ближе к зданию.")
+
+    async def test_interaction_cannot_target_unknown_or_closed_place(self):
+        h = hub()
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        a.inbox.clear()
+        await h.handle(1, {"t": "interact", "place": "not-a-building"}, now=1.0)
+        self.assertIsNone(a.last("interaction"))
+        self.assertEqual(a.last("error")["msg"], "Объект недоступен.")
+
+class SharedRoomTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authorized_players_share_room_presence(self):
+        async def allow(visitor, owner):
+            return owner == 1 and visitor in (1, 2)
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a, b = Client(), Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.join(2, b.send, b.close, now=0.0, spawn=(540.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(2, {"t": "room_enter", "owner": 1}, now=1.0)
+        self.assertEqual(a.last("room_join")["uid"], 2)
+        self.assertEqual(b.last("room_state")["owner"], "1")
+
+    async def test_private_room_denies_entry(self):
+        async def deny(visitor, owner):
+            return visitor == owner
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=deny)
+        a = Client()
+        await h.join(2, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(2, {"t": "room_enter", "owner": 1}, now=1.0)
+        self.assertEqual(a.last("error")["msg"], "Нет доступа к этому дому.")
+        self.assertNotIn(2, h._room_of)
+
+    async def test_room_movement_is_bounded_and_broadcast(self):
+        async def allow(visitor, owner):
+            return True
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a, b = Client(), Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.join(2, b.send, b.close, now=0.0, spawn=(540.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(2, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(1, {"t": "room_move", "x": 95, "y": 76}, now=1.1)
+        pos = b.last("room_pos")
+        self.assertEqual(pos["uid"], 1)
+        self.assertLess(pos["x"], 95)  # speed cap clamps the attempted teleport
+        await h.handle(1, {"t": "room_move", "x": 999, "y": 76}, now=1.2)
+        self.assertEqual(a.last("error")["msg"], "Некорректная позиция в комнате.")
+
+    async def test_disconnect_removes_room_presence(self):
+        async def allow(visitor, owner):
+            return True
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a, b = Client(), Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.join(2, b.send, b.close, now=0.0, spawn=(540.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(2, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.leave(1, now=2.0)
+        await asyncio.sleep(0)
+        self.assertNotIn(1, h._room_of)
+        self.assertEqual(b.last("room_leave")["uid"], 1)
+
+    async def test_reconnect_clears_previous_room_membership(self):
+        async def allow(visitor, owner):
+            return True
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a, b, replacement = Client(), Client(), Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.join(2, b.send, b.close, now=0.0, spawn=(540.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(2, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.join(1, replacement.send, replacement.close, now=2.0, spawn=(500.0, 420.0))
+        await asyncio.sleep(0)
+        self.assertNotIn(1, h._room_of)
+        self.assertEqual(b.last("room_leave")["uid"], 1)
+
+class RoomFurnitureCollisionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_server_blocks_movement_through_furniture(self):
+        async def allow(visitor, owner):
+            return True
+        async def layout(owner):
+            return {"furniture": [{"x": 60, "y": 50, "rotation": 0}]}
+        h = RT.Hub(P.World(PLACES), lambda *a: None,
+                   authorize_room=allow, room_layout=layout)
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(1, {"t": "room_move", "x": 60, "y": 50}, now=2.0)
+        pos = a.last("room_me")
+        self.assertIsNotNone(pos)
+        self.assertFalse(abs(pos["x"] - 60) <= 6.8 and abs(pos["y"] - 50) <= 8.8)
+
+    async def test_rotated_furniture_uses_rotated_footprint(self):
+        async def allow(visitor, owner):
+            return True
+        async def layout(owner):
+            return {"furniture": [{"x": 60, "y": 50, "rotation": 90}]}
+        h = RT.Hub(P.World(PLACES), lambda *a: None,
+                   authorize_room=allow, room_layout=layout)
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(1, {"t": "room_move", "x": 60, "y": 50}, now=2.0)
+        pos = a.last("room_me")
+        self.assertFalse(abs(pos["x"] - 60) <= 8.8 and abs(pos["y"] - 50) <= 6.8)
+
+    async def test_room_without_layout_keeps_previous_free_movement(self):
+        async def allow(visitor, owner):
+            return True
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(1, {"t": "room_move", "x": 60, "y": 70}, now=2.0)
+        self.assertEqual((a.last("room_me")["x"], a.last("room_me")["y"]), (60.0, 70.0))
+
+    async def test_fast_step_cannot_tunnel_through_furniture(self):
+        async def allow(visitor, owner):
+            return True
+        async def layout(owner):
+            return {"furniture": [{"x": 60, "y": 50, "rotation": 0}]}
+        h = RT.Hub(P.World(PLACES), lambda *a: None,
+                   authorize_room=allow, room_layout=layout)
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(1, {"t": "room_move", "x": 50, "y": 50}, now=2.0)
+        await h.handle(1, {"t": "room_move", "x": 70, "y": 50}, now=3.0)
+        pos = a.last("room_me")
+        self.assertLess(pos["x"], 54.0)
+        self.assertAlmostEqual(pos["y"], 50.0)
+
+class PublicInteriorRoomTests(unittest.IsolatedAsyncioTestCase):
+    async def test_open_public_room_is_shared_by_nearby_players(self):
+        async def allow(visitor, place):
+            return place == "bank" and visitor in (1, 2)
+        async def layout(place):
+            return {"furniture": [{"x": 50, "y": 24, "rotation": 0}]}
+        h = RT.Hub(P.World(PLACES), lambda *a: None,
+                   authorize_public_room=allow, public_room_layout=layout)
+        a, b = Client(), Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(200.0, 150.0))
+        await h.join(2, b.send, b.close, now=0.0, spawn=(210.0, 150.0))
+        await h.handle(1, {"t": "room_enter", "kind": "public", "place": "bank"}, now=1.0)
+        await h.handle(2, {"t": "room_enter", "kind": "public", "place": "bank"}, now=1.0)
+        self.assertEqual(a.last("room_join")["uid"], 2)
+        self.assertEqual(b.last("room_state")["owner"], "public:bank")
+        self.assertEqual(b.last("room_state")["kind"], "public")
+
+    async def test_public_room_denies_unapproved_building(self):
+        async def deny(visitor, place):
+            return False
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_public_room=deny)
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(200.0, 150.0))
+        await h.handle(1, {"t": "room_enter", "kind": "public", "place": "bank"}, now=1.0)
+        self.assertEqual(a.last("error")["msg"], "Подойди ко входу в открытое здание.")
+        self.assertNotIn(1, h._room_of)
+
+    async def test_public_room_uses_server_side_obstacle_layout(self):
+        async def allow(visitor, place):
+            return True
+        async def layout(place):
+            return {"furniture": [{"x": 60, "y": 50, "rotation": 0}]}
+        h = RT.Hub(P.World(PLACES), lambda *a: None,
+                   authorize_public_room=allow, public_room_layout=layout)
+        a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(200.0, 150.0))
+        await h.handle(1, {"t": "room_enter", "kind": "public", "place": "bank"}, now=1.0)
+        await h.handle(1, {"t": "room_move", "x": 60, "y": 50}, now=2.0)
+        pos = a.last("room_me")
+        self.assertFalse(abs(pos["x"] - 60) <= 6.8 and abs(pos["y"] - 50) <= 8.8)
+
+
+class RoomEmoteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_emote_is_broadcast_only_to_players_in_same_room(self):
+        async def allow(visitor, owner):
+            return True
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a, b, outsider = Client(), Client(), Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.join(2, b.send, b.close, now=0.0, spawn=(510.0, 420.0))
+        await h.join(3, outsider.send, outsider.close, now=0.0, spawn=(900.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(2, {"t": "room_enter", "owner": 1}, now=1.0)
+        a.inbox.clear(); b.inbox.clear(); outsider.inbox.clear()
+        await h.handle(1, {"t": "room_emote", "emote": "wave"}, now=2.0)
+        self.assertEqual(a.last("room_emote")["emoji"], "👋")
+        self.assertEqual(b.last("room_emote")["uid"], 1)
+        self.assertNotIn("room_emote", outsider.types())
+
+    async def test_emote_requires_room_membership_and_whitelist(self):
+        h = hub(); a = Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(1, {"t": "room_emote", "emote": "wave"}, now=1.0)
+        self.assertEqual(a.last("error")["msg"], "Сначала войди в помещение.")
+        async def allow(visitor, owner): return True
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a = Client(); await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        await h.handle(1, {"t": "room_emote", "emote": "<script>"}, now=2.0)
+        self.assertEqual(a.last("error")["msg"], "Такое действие недоступно.")
+
+    async def test_emotes_have_server_side_cooldown(self):
+        async def allow(visitor, owner): return True
+        h = RT.Hub(P.World(PLACES), lambda *a: None, authorize_room=allow)
+        a = Client(); await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.handle(1, {"t": "room_enter", "owner": 1}, now=1.0)
+        a.inbox.clear()
+        await h.handle(1, {"t": "room_emote", "emote": "dance"}, now=2.0)
+        await h.handle(1, {"t": "room_emote", "emote": "dance"}, now=2.5)
+        self.assertEqual(a.types().count("room_emote"), 1)
+        self.assertEqual(a.last("error")["msg"], "Не так быстро — подожди немного.")
