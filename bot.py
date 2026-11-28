@@ -42,7 +42,6 @@ import kumar_webapp
 import kumar_chat
 import kumar_welcome
 import kumar_account_ai
-import jarviss_auth
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -386,9 +385,6 @@ def is_admin(user_id: int) -> bool:
 
 def is_owner(user_id: int) -> bool:
     return int(user_id) == OWNER_TELEGRAM_ID
-
-
-jarviss_auth.register(dp, bot, is_owner)
 
 
 def grant_admin(user_id: int):
@@ -9621,6 +9617,7 @@ async def kumar_donor_daily_rewards_loop():
             print(f"[donate] daily reward loop error: {exc!r}")
         await asyncio.sleep(3600)
 
+JARVIS_TOKEN = os.environ.get("JARVIS_TOKEN", "").strip()
 JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Джарвис на Android-телефоне хозяина. Ты управляешь телефоном командами.
 Отвечай СТРОГО одним JSON-объектом без markdown и пояснений:
 {"say": "короткая фраза для озвучки на русском в стиле Кумара (до 12 слов)", "actions": [ ... ], "continue": false}
@@ -9628,12 +9625,6 @@ JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Д
 {"type":"open_app","name":"название приложения как на телефоне, например YouTube, Telegram, Chrome, Настройки"}
 {"type":"call","contact":"имя из контактов"} или {"type":"call","number":"+48123456789"}
 {"type":"sms","to":"номер или имя","text":"текст"}  (откроет окно SMS, отправляет человек)
-{"type":"open_chat","app":"WhatsApp|Telegram|Viber","contact":"имя","phone":"+48123456789","username":"telegram_username"}  (открывает чат; используй только реально известный номер/username)
-{"type":"messenger_message","app":"WhatsApp|Telegram|Viber","contact":"имя","phone":"+48123456789","username":"telegram_username","text":"сообщение"}  (только подготавливает сообщение; пользователь проверяет и отправляет сам)
-{"type":"messenger_call","app":"WhatsApp|Telegram|Viber","contact":"имя","phone":"+48123456789","username":"telegram_username"}  (открывает чат; пользователь сам нажимает вызов и подтверждает)
-{"type":"media","command":"play|pause|play_pause|next|previous"}  (управление текущим медиаплеером)
-{"type":"lock_screen"}  (блокирует экран, если включены специальные возможности)
-{"type":"power_menu"}  (открывает системное меню питания, если включены специальные возможности)
 {"type":"alarm","hour":7,"minute":30,"label":""}
 {"type":"timer","seconds":300}
 {"type":"open_url","url":"https://..."}
@@ -9643,18 +9634,22 @@ JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Д
 {"type":"enter"}  (нажать Enter/Поиск в поле)
 {"type":"scroll","dir":"down"|"up"}
 {"type":"back"} {"type":"home"} {"type":"recents"} {"type":"notifications"}
+{"type":"open_chat","app":"whatsapp|telegram|viber","contact":"имя","phone":"+48...","username":"ник без @"}
+{"type":"messenger_message","app":"whatsapp|telegram|viber","contact":"имя","phone":"+48...","username":"ник","text":"текст"}  (откроет чат с готовым текстом, отправляет человек)
+{"type":"messenger_call","app":"whatsapp|telegram|viber","contact":"имя","phone":"+48...","username":"ник"}
+{"type":"media","command":"play|pause|next|previous"}
+{"type":"volume","dir":"up|down","percent":50,"delta":-10}  (percent — выставить громкость в %, delta — изменить на N% вверх/вниз)
+{"type":"flashlight","on":true}
+{"type":"lock_screen"}
 {"type":"wait","ms":1000}
-Если для следующего шага нужно ВИДЕТЬ экран (нажать кнопку внутри приложения), выполни доступные действия и поставь "continue": true — в ответ придёт список текста с экрана (поле "Экран"). Когда задача выполнена, ставь "continue": false.
-Для простых команд (открыть приложение, чат, подготовить сообщение, будильник, таймер, медиа, блокировка экрана) сразу continue=false. Для звонков в мессенджерах открывай нужный чат, не пытайся совершить звонок скрытно. Сообщения только подготавливай, никогда не отправляй без явного подтверждения человека.
-Если нет номера с кодом страны или username, не выдумывай их: попроси уточнить контакт. Не подменяй WhatsApp, Telegram и Viber друг другом.
-Если команда непонятна или это просто болтовня — actions пустой, в "say" ответь по-кумарски кратко.
+Команды отвечай максимально быстро: никаких лишних действий и пауз. Если для следующего шага нужно ВИДЕТЬ экран (нажать кнопку внутри приложения), выполни доступные действия и поставь "continue": true — в ответ придёт список текста с экрана (поле "Экран"). Когда задача выполнена, ставь "continue": false.
+Для простых команд (открыть приложение, будильник, звонок) сразу continue=false. Если команда непонятна или это просто болтовня — actions пустой, в "say" ответь по-кумарски кратко.
 Никогда не придумывай номера телефонов. Опасные действия (платежи, удаление данных) не выполняй, скажи об этом в say."""
 
 
 async def jarvis_handler(request):
-    jarviss_user_id = await jarviss_auth.authenticate_request(request)
-    if jarviss_user_id is None:
-        return web.json_response({"say": "Нет доступа. Получи личный токен через Telegram-приглашение Jarviss.", "actions": [], "continue": False}, status=401)
+    if not JARVIS_TOKEN or request.headers.get("Authorization", "") != f"Bearer {JARVIS_TOKEN}":
+        return web.json_response({"say": "Нет доступа, братан. Проверь токен.", "actions": [], "continue": False}, status=401)
     try:
         data = await request.json()
     except Exception:
@@ -9663,7 +9658,7 @@ async def jarvis_handler(request):
     screen = str(data.get("screen", ""))[:3000]
     history = str(data.get("history", ""))[:1500]
     step = int(data.get("step", 0) or 0)
-    prompt = f"Команда пользователя Telegram ID {jarviss_user_id}: {text}\nШаг: {step}\nУже выполнено: {history or '—'}\nЭкран:\n{screen or '(не запрашивался)'}"
+    prompt = f"Команда хозяина: {text}\nШаг: {step}\nУже выполнено: {history or '—'}\nЭкран:\n{screen or '(не запрашивался)'}"
     raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM)
     result = None
     try:
@@ -9790,11 +9785,6 @@ async def main():
         # первое сохранение перезаписало бы настоящие данные. Render перезапустит сервис.
         raise SystemExit("Хранилище недоступно при старте (Neon/Upstash). Запуск остановлен, чтобы не затереть данные.")
     await ACCOUNT_AI.restore_active()
-    try:
-        await jarviss_auth.init(os.environ.get("DATABASE_URL", "").strip())
-        print("[Jarviss auth] PostgreSQL invite-only auth ready", flush=True)
-    except Exception as exc:
-        print(f"[Jarviss auth] DISABLED (fail-closed): {type(exc).__name__}", flush=True)
     await save_memory_to_storage(reason="Начисления при запуске")
     await create_memory_backup(reason="Авто-бэкап при запуске после обновы")
     await start_web_server()
