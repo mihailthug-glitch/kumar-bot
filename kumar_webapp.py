@@ -11,6 +11,7 @@ import json
 import os
 import random
 import re
+import secrets
 import time
 import uuid
 from collections import defaultdict, deque
@@ -47,7 +48,7 @@ import kumar_music as MU
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, daily_reward_final, capped_percent, reserve_zamut, net_shop_yield)
 
 from types import SimpleNamespace
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_app.html")
 
@@ -73,7 +74,11 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int = 86400, now
     """Проверка подписи Telegram WebApp initData. Возвращает dict пользователя или None."""
     if not init_data or not bot_token:
         return None
-    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    parsed_pairs = parse_qsl(init_data, keep_blank_values=True)
+    # Duplicate fields make signature interpretation ambiguous across parsers.
+    if len({key for key, _ in parsed_pairs}) != len(parsed_pairs):
+        return None
+    pairs = dict(parsed_pairs)
     got = pairs.pop("hash", None)
     if not got:
         return None
@@ -3573,13 +3578,37 @@ class KumarWebApi:
 
 
 class RateLimiter:
+    CLEANUP_INTERVAL = 60.0
+    MAX_KEYS = 100_000
+
     def __init__(self, limit=30, window=10.0):
         self.limit, self.window, self.hits = limit, window, defaultdict(deque)
+        self._last_cleanup = 0.0
+
+    def _cleanup(self, now: float, force: bool = False) -> None:
+        if not force and now - self._last_cleanup < self.CLEANUP_INTERVAL:
+            return
+        self._last_cleanup = now
+        cutoff = now - self.window
+        for key, q in list(self.hits.items()):
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if not q:
+                self.hits.pop(key, None)
 
     def allow(self, key) -> bool:
-        now, q = time.monotonic(), self.hits[key]
+        now = time.monotonic()
+        self._cleanup(now)
+        if key not in self.hits and len(self.hits) >= self.MAX_KEYS:
+            self._cleanup(now, force=True)
+            if len(self.hits) >= self.MAX_KEYS:
+                return False
+        q = self.hits[key]
         while q and now - q[0] > self.window:
             q.popleft()
+        if not q:
+            self.hits.pop(key, None)
+            q = self.hits[key]
         if len(q) >= self.limit:
             return False
         q.append(now)
@@ -3609,6 +3638,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
             audit(B,actor_id=int(tg["id"]),actor_role=resolve_os_role(int(tg["id"]),rate_econ,B),action="api_rate_limited",target_id=int(tg["id"]),result="throttled")
         except Exception: pass
         return 429, {"ok": False, "msg": "Не так быстро, братан."}
+    http_status = 200
     try:
         if not isinstance(body, dict):
             raise ApiError("Неверный запрос.")
@@ -3644,12 +3674,13 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     except Exception as e:  # не роняем бота из-за мини-аппа
         print(f"[webapp] {name}: {e!r}")
         res = {"ok": False, "msg": "Ошибка сервера, попробуй ещё раз."}
+        http_status = 500
     if not is_get and not (name in ('warehouse', 'wh_room', 'lg_room') and isinstance(body, dict) and body.get('action') in ('move', 'sync')):
         try:
             res["me"] = api.snapshot(tg)
         except Exception as e:
             print(f"[webapp] snapshot: {e!r}")
-    return 200, res
+    return http_status, res
 
 
 def register(app, B):
@@ -3772,6 +3803,38 @@ def register(app, B):
 
     rt_hub = RT.Hub(rt_world, _rt_persist, on_zone=_rt_zone)
     rt_flush = {"task": None}
+    # Short-lived, one-use WebSocket tickets keep reusable Telegram initData out of URLs/logs.
+    ws_tickets: dict[str, tuple[int, float]] = {}
+    ws_ticket_limiter = RateLimiter(limit=20, window=60.0)
+
+    def _same_origin(request):
+        origin = request.headers.get("Origin", "")
+        if not origin:
+            return False
+        try:
+            parsed = urlsplit(origin)
+            return parsed.scheme in ("https", "http") and parsed.netloc.lower() == request.host.lower()
+        except Exception:
+            return False
+
+    async def ws_ticket_handler(request):
+        if not _same_origin(request):
+            return reply({"ok": False, "msg": "Недопустимый источник запроса."}, 403)
+        auth = request.headers.get("Authorization", "")
+        init = auth[4:] if auth.lower().startswith("tma ") else ""
+        tg = validate_init_data(init, api.B.BOT_TOKEN)
+        if not tg:
+            return reply({"ok": False, "msg": "Открой мини-апп из Telegram."}, 401)
+        uid = int(tg["id"])
+        if not ws_ticket_limiter.allow(uid):
+            return reply({"ok": False, "msg": "Слишком много подключений."}, 429)
+        now_mono = time.monotonic()
+        for old_ticket, (_, expires) in list(ws_tickets.items()):
+            if expires <= now_mono:
+                ws_tickets.pop(old_ticket, None)
+        ticket = secrets.token_urlsafe(32)
+        ws_tickets[ticket] = (uid, now_mono + 30.0)
+        return reply({"ok": True, "ticket": ticket, "expires_in": 30})
 
     async def _rt_flush_loop():
         while True:
@@ -3783,11 +3846,13 @@ def register(app, B):
 
     async def ws_handler(request):
         from aiohttp import WSMsgType
-        init = request.query.get("init", "")
-        tg = validate_init_data(init, api.B.BOT_TOKEN)
-        if not tg:
-            return web.Response(status=401, text="Открой мини-апп из Telegram")
-        uid = int(tg["id"])                       # uid только из подписанных данных, не из сообщения
+        if not _same_origin(request):
+            return web.Response(status=403, text="Недопустимый источник запроса")
+        ticket = request.query.get("ticket", "")
+        ticket_data = ws_tickets.pop(ticket, None) if ticket else None
+        if ticket_data is None or ticket_data[1] <= time.monotonic():
+            return web.Response(status=401, text="Сессия WebSocket истекла. Переподключись.")
+        uid = int(ticket_data[0])                # uid выдан только после проверки подписанного initData
         ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=RT.MAX_MSG_BYTES)
         await ws.prepare(request)
         root = api.B.get_global_data()
@@ -3796,11 +3861,15 @@ def register(app, B):
         KW.ensure_char(root, uid, places, time.time())
         if rt_flush["task"] is None or rt_flush["task"].done():
             rt_flush["task"] = asyncio.ensure_future(_rt_flush_loop())
-        # позиция: сначала точечное хранилище, затем старое поле блока (миграция), иначе стартовая точка
-        saved = await KWS.load_position(_rt_primary(), uid)
-        spawn = (saved[0], saved[1]) if saved else KW.load_pos(root, uid)
+        # Позиция: сначала точечное хранилище, затем legacy pos. Для нового персонажа
+        # используем координаты его стартового здания (DEFAULT_PLACE), а не случайный первый dict item.
         rt_world.places = {bid: (float(E_CATALOG[bid]["x"]), float(E_CATALOG[bid]["y"]))
                            for bid in places if bid in E_CATALOG}
+        saved = await KWS.load_position(_rt_primary(), uid)
+        spawn = (saved[0], saved[1]) if saved else KW.load_pos(root, uid)
+        if spawn is None:
+            char = root.get("kumar_world", {}).get("chars", {}).get(str(uid), {})
+            spawn = rt_world.places.get(char.get("place"))
 
         async def send(payload):
             await ws.send_json(payload)
@@ -3823,6 +3892,7 @@ def register(app, B):
             await rt_hub.leave(uid, time.monotonic(), conn)
         return ws
 
+    app.router.add_post("/ws-ticket", ws_ticket_handler)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)

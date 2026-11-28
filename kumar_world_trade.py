@@ -19,7 +19,7 @@ import kumar_world_economy as KWE
 import kumar_world_home as KWH
 import kumar_world_rewards as KWR
 from kumar_admin_hub import AdminError, _require_admin, _log
-from kumar_tx import debit, credit, TxError
+from kumar_tx import transfer, TxError
 
 TRADE_FEE_PERCENT = 5   # комиссия казны за обмен, % от цены (как SALE_FEE=5% при перепродаже здания)
 MAX_PRICE = 1_000_000
@@ -32,7 +32,7 @@ class TradeError(ValueError):
 def trade_item(root: dict, buyer_econ: dict, seller_econ: dict, buyer, seller, item: str,
                price: int, tx_id: str, now: float, st: dict | None = None) -> dict:
     tx_id = KWE._check_tx(root, tx_id)
-    if KWE._seen(root, tx_id):
+    if KWE._seen(root, tx_id, buyer, "trade"):
         return {"duplicate": True}
     if KW._key(buyer) == KW._key(seller):
         raise TradeError("Нельзя купить предмет у самого себя.")
@@ -47,12 +47,12 @@ def trade_item(root: dict, buyer_econ: dict, seller_econ: dict, buyer, seller, i
     buyer_bag = w["inventory"].get(KW._key(buyer), {})
     if item not in buyer_bag and len(buyer_bag) >= KW.MAX_SLOTS:
         raise TradeError("Инвентарь покупателя полон.")
+    fee = price * TRADE_FEE_PERCENT // 100
     try:
-        debit(buyer_econ, price, reason=f"Kumar World: покупка у игрока {item}", now=now)
+        transfer(buyer_econ, seller_econ, price - fee, fee=fee,
+                 reason=f"Kumar World: покупка у игрока {item}", now=now)
     except TxError as e:
         raise TradeError(str(e)) from e
-    fee = price * TRADE_FEE_PERCENT // 100
-    credit(seller_econ, price - fee, reason=f"Kumar World: продажа {item}", now=now)
     if st is not None and fee:
         E._tre(st, now, fee, f"Kumar World: комиссия за обмен {item}")
     # предмет переходит: продавец -1, покупатель +1

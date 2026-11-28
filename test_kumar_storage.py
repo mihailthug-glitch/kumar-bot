@@ -104,8 +104,8 @@ class StorageTests(unittest.TestCase):
         clock = Clock()
         p, m = Fake(fail_set=True), Fake()
         st = Storage(primary=p, mirror=m, mirror_interval=300, clock=clock)
-        self.assertTrue(run(st.save("k", "a")))
-        self.assertEqual(m.data["k"], "a")
+        self.assertFalse(run(st.save("k", "a")))
+        self.assertEqual(m.data["k"], "a")  # mirror got a recovery copy, but primary commit failed
 
     def test_no_primary_behaves_like_old_upstash_only(self):
         m = Fake()

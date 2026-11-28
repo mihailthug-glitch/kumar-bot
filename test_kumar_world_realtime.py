@@ -205,6 +205,29 @@ class PersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b.last("hello")["x"], 530.0)
 
 
+class SpatialIndexTests(unittest.IsolatedAsyncioTestCase):
+    async def test_index_tracks_join_move_leave(self):
+        h = hub()
+        a, b = Client(), Client()
+        await h.join(1, a.send, a.close, now=0.0, spawn=(500.0, 420.0))
+        await h.join(2, b.send, b.close, now=0.0, spawn=(540.0, 420.0))
+        self.assertIn(2, h._near(1, 500.0, 420.0))
+        await h.handle(2, {"t": "move", "x": 800.0, "y": 420.0}, now=2.0)
+        self.assertNotIn(2, h._near(1, 500.0, 420.0))
+        await h.leave(2, now=3.0)
+        self.assertNotIn(2, h._player_cell)
+        self.assertNotIn(2, h._near(1, 500.0, 420.0))
+
+    async def test_far_players_are_not_scanned_by_global_player_iteration(self):
+        h = hub()
+        clients = []
+        for uid, x in ((1, 500.0), (2, 540.0), (3, 900.0)):
+            c = Client(); clients.append(c)
+            await h.join(uid, c.send, c.close, now=0.0, spawn=(x, 420.0))
+        self.assertEqual(set(h._near(1, 500.0, 420.0)), {2})
+        self.assertEqual(sum(len(v) for v in h._spatial.values()), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
 

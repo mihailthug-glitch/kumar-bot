@@ -11,7 +11,7 @@
 - Потеря соединения (termination listener или heartbeat): лог `INSTANCE_LOCK_LOST`, polling останавливается,
   состояние НЕ сохраняется (другой экземпляр мог стать ведущим), процесс завершается с кодом 3.
 - Штатная остановка: `release()` отпускает блокировку.
-- Без `DATABASE_URL` защита отключена (лог `DATABASE_URL не задан`).
+- Без `DATABASE_URL` или `INSTANCE_LOCK_DATABASE_URL` запуск по умолчанию останавливается (fail closed). Для осознанного локального одиночного запуска допускается `ALLOW_UNSAFE_SINGLE_INSTANCE=1`; на Production не использовать.
 - Для блокировки нужен ПРЯМОЙ адрес PostgreSQL. Задай `INSTANCE_LOCK_DATABASE_URL` (прямой адрес Neon без `-pooler`),
   если `DATABASE_URL` указывает на пулер. Иначе session lock не удерживается надёжно.
 
@@ -76,7 +76,7 @@ Upstash (зеркало):
 - Записи в основное состояние зеркало не возвращает (кроме случая пустой основной базы).
 
 Telegram polling:
-- `TAKEOVER_GRACE_SECONDS` = 12 с — эвристика, НЕ гарантия. Telegram отвечает новому getUpdates 409 Conflict,
+- `TAKEOVER_GRACE_SECONDS` = 15 с — эвристика, НЕ гарантия. Telegram отвечает новому getUpdates 409 Conflict,
   пока открыт старый long poll; aiogram повторяет попытку. Двойная обработка одного обновления через Telegram не
   происходит, но старый процесс может ещё обрабатывать уже полученные обновления.
 - Такие обновления отбрасываются `WF.update_guard` после потери блокировки. Работа aiogram-middleware
@@ -87,3 +87,13 @@ PostgreSQL:
   в одну базу (проверка `same_database`). Запись через пулер допустима: она транзакционная.
 - Порядок записи: BEGIN → SELECT ... FOR SHARE (строка эпохи) → сверка токена → INSERT ... ON CONFLICT → COMMIT.
 - Реальные тесты: `test_instance_lock_pg.py` (11). Запускать только на тестовой базе или ветке Neon.
+
+
+## Деплой и TelegramConflictError
+
+- В Production должен быть ровно один активный worker для одного `BOT_TOKEN`.
+- `DATABASE_URL` должен вести к основной PostgreSQL. Если это Neon/PgBouncer pooler, дополнительно задай `INSTANCE_LOCK_DATABASE_URL` с прямым адресом той же базы (без `-pooler`).
+- Все экземпляры с одним `BOT_TOKEN` обязаны использовать одну и ту же базу блокировки.
+- Новый процесс ждёт 15 секунд перед запуском polling, чтобы дать старому long-poll завершиться при rolling deploy.
+- `delete_webhook(drop_pending_updates=False)` сохраняет очередь ожидающих Telegram updates при перезапуске.
+- Если после этих мер Telegram продолжает выдавать 409, проверь другие сервисы/локальные процессы, использующие тот же `BOT_TOKEN` или другую базу блокировки.

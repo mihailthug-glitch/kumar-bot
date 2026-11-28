@@ -193,6 +193,15 @@ class Kumreddit:
             ids = [p['id'] for p in self.data['posts'] if p['generated'] == generated][-cap:]
             keep = set(ids)
             self.data['posts'] = [p for p in self.data['posts'] if p['generated'] != generated or p['id'] in keep]
+        # Never discard unresolved moderation work or reports still participating in the
+        # 24-hour duplicate-report rule. Bound only older, already-processed history.
+        reports = self.data['reports']
+        cutoff = self.now - 86400
+        protected_ids = {id(r) for r in reports
+                         if r.get('status') == 'pending' or float(r.get('created', 0)) >= cutoff}
+        closed_old = [r for r in reports if id(r) not in protected_ids]
+        keep_closed_ids = {id(r) for r in closed_old[-2000:]}
+        self.data['reports'] = [r for r in reports if id(r) in protected_ids or id(r) in keep_closed_ids]
 
     def view(self, uid, target=None, mode='mixed', page=0, section='posts', pid='', search=''):
         from kumar_fun import DistrictFun
@@ -322,6 +331,7 @@ class Kumreddit:
             count = len({r['reporter'] for r in reports if r['post']==pid and r['status']=='pending'})
             threshold = 4 + min(6,max(0,self.account(target).get('authority',0))//1000)
             if count >= threshold: p['hidden'] = True
+        self.trim()
 
     def act(self, uid, action, body):
         self.seed()

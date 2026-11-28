@@ -17,6 +17,7 @@ from aiogram import BaseMiddleware, F
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import CommandObject
 from aiogram.types import ChatPermissions, InlineKeyboardMarkup, InlineKeyboardButton
+from kumar_tx import transfer as tx_transfer, TxError as TxError
 
 RANKS = ("Житель", "Смотрящий", "Бригадир", "Авторитет", "Правая рука", "Хозяин района")
 PERMS = {
@@ -413,10 +414,10 @@ class ChatAssistant:
         if uid == target or not 1 <= amount <= 100000000:
             raise ChatError("Выбери другого участника и сумму 1–100000000.")
         a, b = self.econ(uid), self.econ(target)
-        if a["balance"] < amount:
-            raise ChatError("Не хватает напасов.")
-        a["balance"] -= amount
-        b["balance"] += amount
+        try:
+            tx_transfer(a, b, amount, reason="Перевод в чате", now=self.now)
+        except TxError as exc:
+            raise ChatError(str(exc)) from exc
 
     def cooldown(self, uid, key, seconds):
         k = f"{uid}:{key}"

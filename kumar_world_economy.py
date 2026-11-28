@@ -16,7 +16,7 @@ import kumar_evolution as E
 import kumar_world as KW
 from kumar_tx import debit, TxError
 
-TX_KEEP = 2000
+TX_KEEP = 20000
 HISTORY_KEEP = 500
 MAX_TX_ID = 64
 
@@ -52,13 +52,22 @@ def _check_tx(root: dict, tx_id: str) -> str:
     return tx_id
 
 
-def _seen(root: dict, tx_id: str) -> bool:
-    return tx_id in _state(root)["txs"]
+def _tx_key(tx_id: str, uid, kind: str) -> str:
+    return f"{KW._key(uid)}:{kind}:{tx_id}"
+
+
+def _seen(root: dict, tx_id: str, uid=None, kind: str | None = None) -> bool:
+    txs = _state(root)["txs"]
+    # Raw IDs are legacy entries from previous releases. Keep honoring them during rollout;
+    # new entries are scoped by player and operation type to avoid cross-player collisions.
+    if tx_id in txs:
+        return True
+    return uid is not None and kind is not None and _tx_key(tx_id, uid, kind) in txs
 
 
 def _record(root: dict, tx_id: str, now: float, kind: str, uid, **extra) -> None:
     w = _state(root)
-    w["txs"].append(tx_id)
+    w["txs"].append(_tx_key(tx_id, uid, kind))
     del w["txs"][:-TX_KEEP]
     w["history"].append({"ts": int(now), "tx": tx_id, "kind": kind, "uid": str(int(uid)), **extra})
     del w["history"][:-HISTORY_KEEP]
@@ -82,7 +91,7 @@ def home_price(st: dict, bid: str) -> int:
 
 def buy_item(root: dict, st: dict, econ: dict, uid, item: str, tx_id: str, now: float) -> dict:
     tx_id = _check_tx(root, tx_id)
-    if _seen(root, tx_id):
+    if _seen(root, tx_id, uid, "item_buy"):
         return {"duplicate": True}
     if item not in KW.WORLD_ITEMS or item not in ITEM_PRICES:
         raise WorldEconomyError("Такого предмета нет в магазине Kumar World.")
@@ -95,7 +104,8 @@ def buy_item(root: dict, st: dict, econ: dict, uid, item: str, tx_id: str, now: 
     try:
         KW.grant_item(root, uid, item, 1)
     except KW.WorldError as e:  # не должно случиться после проверки, но если случилось — возвращаем деньги
-        econ["balance"] = int(econ.get("balance", 0)) + price
+        from kumar_tx import credit
+        credit(econ, price, reason=f"Возврат: Kumar World {item}", now=now)
         raise WorldEconomyError(str(e)) from e
     _to_treasury(st, now, price, f"Kumar World: покупка {item}")
     _record(root, tx_id, now, "item_buy", uid, item=item, price=price)
@@ -104,7 +114,7 @@ def buy_item(root: dict, st: dict, econ: dict, uid, item: str, tx_id: str, now: 
 
 def buy_home(root: dict, st: dict, econ: dict, uid, place: str, tx_id: str, now: float) -> dict:
     tx_id = _check_tx(root, tx_id)
-    if _seen(root, tx_id):
+    if _seen(root, tx_id, uid, "home_buy"):
         return {"duplicate": True}
     place = str(place or "")
     if place not in st["buildings"]:

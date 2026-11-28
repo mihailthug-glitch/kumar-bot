@@ -36,6 +36,36 @@ def test_no_negative_credit():
         pass
 
 
+def test_credit_ledger_records_actual_capped_amount():
+    from kumar_tx import MAX_BALANCE
+    e = {"balance": MAX_BALANCE - 5, "authority": 0}
+    credit(e, 10, reason="cap test", now=123.0)
+    assert e["balance"] == MAX_BALANCE
+    assert e["ledger"][-1]["money"] == 5
+
+
+def test_transfer_rejects_recipient_overflow_without_mutation():
+    from kumar_tx import MAX_BALANCE
+    a, b = {"balance": 100}, {"balance": MAX_BALANCE - 5}
+    try:
+        transfer(a, b, 10)
+        assert False, "must reject transfer that would overflow recipient balance"
+    except TxError:
+        pass
+    assert a["balance"] == 100
+    assert b["balance"] == MAX_BALANCE - 5
+
+
+def test_transfer_rejects_same_account_without_mutation():
+    a = {"balance": 100}
+    try:
+        transfer(a, a, 10)
+        assert False, "must reject self-transfer"
+    except TxError:
+        pass
+    assert a["balance"] == 100
+
+
 if __name__ == "__main__":
     test_credit_debit()
     test_debit_insufficient()

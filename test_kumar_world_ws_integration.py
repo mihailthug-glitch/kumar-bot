@@ -63,11 +63,21 @@ class WsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await self.server.close()
         await self._start()
 
-    def ws_url(self, uid, name="Тест"):
-        return self.server.make_url("/ws").with_query(init=make_init(uid, name))
+    def origin(self):
+        return str(self.server.make_url("/").origin())
+
+    async def issue_ticket(self, uid, name="Тест", token=None):
+        init = make_init(uid, name, token=token) if token else make_init(uid, name)
+        headers = {"Authorization": "tma " + init, "Origin": self.origin()}
+        async with self.session.post(self.server.make_url("/ws-ticket"), headers=headers) as response:
+            payload = await response.json()
+            return response.status, payload
 
     async def connect(self, uid):
-        ws = await self.session.ws_connect(self.ws_url(uid))
+        status, payload = await self.issue_ticket(uid)
+        self.assertEqual(status, 200, payload)
+        ws_url = self.server.make_url("/ws").with_query(ticket=payload["ticket"])
+        ws = await self.session.ws_connect(ws_url, origin=self.origin())
         hello = await ws.receive_json(timeout=3)
         self.assertEqual(hello["t"], "hello")
         return ws, hello
@@ -81,10 +91,28 @@ class WsIntegrationTests(unittest.IsolatedAsyncioTestCase):
     # --- авторизация ---
 
     async def test_unauthenticated_client_is_rejected(self):
-        bad = self.server.make_url("/ws").with_query(init=make_init(1, "x", token="999:WRONG"))
+        status, payload = await self.issue_ticket(1, "x", token="999:WRONG")
+        self.assertEqual(status, 401)
+        self.assertFalse(payload.get("ok"))
+
+    async def test_websocket_ticket_is_one_time(self):
+        status, payload = await self.issue_ticket(1)
+        self.assertEqual(status, 200)
+        url = self.server.make_url("/ws").with_query(ticket=payload["ticket"])
+        ws = await self.session.ws_connect(url, origin=self.origin())
+        await ws.receive_json(timeout=3)
+        await ws.close()
         with self.assertRaises(aiohttp.WSServerHandshakeError) as ctx:
-            await self.session.ws_connect(bad)
+            await self.session.ws_connect(url, origin=self.origin())
         self.assertEqual(ctx.exception.status, 401)
+
+    async def test_websocket_rejects_foreign_origin(self):
+        status, payload = await self.issue_ticket(1)
+        self.assertEqual(status, 200)
+        url = self.server.make_url("/ws").with_query(ticket=payload["ticket"])
+        with self.assertRaises(aiohttp.WSServerHandshakeError) as ctx:
+            await self.session.ws_connect(url, origin="https://attacker.example")
+        self.assertEqual(ctx.exception.status, 403)
 
     # --- два игрока: видимость, движение, отключение, переподключение ---
 

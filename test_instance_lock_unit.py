@@ -252,8 +252,12 @@ class LockDsnTests(unittest.TestCase):
         self.assertEqual(IL.resolve_lock_dsn({"DATABASE_URL": "postgres://u@ep-x.neon.tech/db"}),
                          "postgres://u@ep-x.neon.tech/db")
 
-    def test_no_database_disables_lock(self):
-        self.assertIsNone(IL.resolve_lock_dsn({}))
+    def test_no_database_fails_closed_by_default(self):
+        with self.assertRaises(IL.LockConfigError):
+            IL.resolve_lock_dsn({})
+
+    def test_unsafe_single_instance_requires_explicit_opt_in(self):
+        self.assertIsNone(IL.resolve_lock_dsn({"ALLOW_UNSAFE_SINGLE_INSTANCE": "1"}))
 
 
 import kumar_storage as KS2

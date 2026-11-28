@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import math
+import time
 from collections import deque
 from dataclasses import dataclass
 
@@ -67,6 +68,9 @@ class Hub:
         self._last_save: dict[int, float] = {}
         self._zone: dict[int, str | None] = {}
         self._dirty: set[int] = set()     # позиции, которые изменились и ещё не записаны
+        self._cell_size = float(P.NEARBY_RADIUS)
+        self._spatial: dict[tuple[int, int], set[int]] = {}
+        self._player_cell: dict[int, tuple[int, int]] = {}
 
     # ---------- соединения ----------
 
@@ -76,6 +80,7 @@ class Hub:
         if spawn is not None and not self.world.walkable(*spawn):
             spawn = None   # сохранённая точка больше не проходима (карта изменилась): ставим по умолчанию
         old = self.conns.get(uid)
+        self._index_remove(uid)
         if old is not None:
             # переподключение с того же аккаунта: старое соединение закрываем, позиция сохраняется
             try:
@@ -86,6 +91,7 @@ class Hub:
         self.conns[uid] = conn
         self._rate[uid] = deque()
         p = self.world.connect(uid, now, spawn)
+        self._index_add(uid, p.x, p.y)
         self._zone[uid] = zone_of(self.world, p.x, p.y)
         self._last_save[uid] = now   # отсчёт периодического сохранения от подключения
         await self._safe_send(uid, {"t": "hello", "uid": uid, "x": round(p.x, 1), "y": round(p.y, 1),
@@ -102,6 +108,7 @@ class Hub:
         if current is None or (conn is not None and current is not conn):
             return
         self.conns.pop(uid, None)
+        self._index_remove(uid)
         p = self.world.players.get(uid)
         self.world.disconnect(uid, now)
         self.world.expire(now)   # убираем давно отключившихся: иначе запись о них живёт в памяти вечно
@@ -138,6 +145,7 @@ class Hub:
             await self._safe_send(uid, {"t": "error", "msg": str(e)})
             await self._safe_send(uid, self._me(uid))
             return
+        self._index_move(uid, p.x, p.y)
         self._dirty.add(uid)
         await self._safe_send(uid, {"t": "me", "x": round(p.x, 1), "y": round(p.y, 1)})
         for other in self._near(uid, p.x, p.y):
@@ -197,13 +205,49 @@ class Hub:
         q.append(now)
         return True
 
+    def _cell(self, x: float, y: float) -> tuple[int, int]:
+        return (math.floor(x / self._cell_size), math.floor(y / self._cell_size))
+
+    def _index_add(self, uid: int, x: float, y: float) -> None:
+        cell = self._cell(x, y)
+        self._spatial.setdefault(cell, set()).add(uid)
+        self._player_cell[uid] = cell
+
+    def _index_remove(self, uid: int) -> None:
+        cell = self._player_cell.pop(uid, None)
+        if cell is None:
+            return
+        members = self._spatial.get(cell)
+        if members is not None:
+            members.discard(uid)
+            if not members:
+                self._spatial.pop(cell, None)
+
+    def _index_move(self, uid: int, x: float, y: float) -> None:
+        new_cell = self._cell(x, y)
+        old_cell = self._player_cell.get(uid)
+        if old_cell == new_cell:
+            return
+        self._index_remove(uid)
+        self._spatial.setdefault(new_cell, set()).add(uid)
+        self._player_cell[uid] = new_cell
+
     def _near(self, uid: int, x: float, y: float) -> list[int]:
+        # Spatial grid: inspect only the 3x3 cells around the sender, not every world player.
+        cx, cy = self._cell(x, y)
+        candidates = set()
+        for gx in range(cx - 1, cx + 2):
+            for gy in range(cy - 1, cy + 2):
+                candidates.update(self._spatial.get((gx, gy), ()))
         out = []
-        for other in self.world.players.values():
-            if other.uid == uid or not other.online or other.uid not in self.conns:
+        for other_uid in candidates:
+            if other_uid == uid or other_uid not in self.conns:
+                continue
+            other = self.world.players.get(other_uid)
+            if other is None or not other.online:
                 continue
             if math.hypot(other.x - x, other.y - y) <= P.NEARBY_RADIUS:
-                out.append(other.uid)
+                out.append(other_uid)
         return out
 
     async def _safe_send(self, uid: int, payload: dict) -> None:
@@ -213,5 +257,9 @@ class Hub:
         try:
             await conn.send(payload)
         except Exception:
-            # соединение оборвано: убираем из реестра, присутствие очистит leave
+            # Соединение оборвано: убираем из realtime и помечаем присутствие оффлайн,
+            # чтобы TTL-механизм World мог очистить оставшуюся запись игрока.
             self.conns.pop(uid, None)
+            self._index_remove(uid)
+            self._dirty.discard(uid)
+            self.world.disconnect(uid, time.monotonic())

@@ -70,6 +70,22 @@ class ItemPurchaseTests(unittest.TestCase):
         self.assertEqual(root["kumar_world"]["inventory"]["1"], {"kw_key": 1})
         self.assertEqual(st["treasury"], KWE.ITEM_PRICES["kw_key"])
 
+    def test_same_client_tx_id_is_scoped_per_user(self):
+        root, st, econ1 = fresh()
+        econ2 = {"balance": 1_000_000}
+        KWE.buy_item(root, st, econ1, 1, "kw_key", "shared-id", NOW)
+        result = KWE.buy_item(root, st, econ2, 2, "kw_key", "shared-id", NOW + 1)
+        self.assertNotEqual(result, {"duplicate": True})
+        self.assertEqual(econ1["balance"], 1_000_000 - KWE.ITEM_PRICES["kw_key"])
+        self.assertEqual(econ2["balance"], 1_000_000 - KWE.ITEM_PRICES["kw_key"])
+
+    def test_legacy_unscoped_tx_ids_remain_idempotent(self):
+        root, st, econ = fresh()
+        root.setdefault("kumar_world", {})["txs"] = ["legacy-id"]
+        result = KWE.buy_item(root, st, econ, 1, "kw_key", "legacy-id", NOW)
+        self.assertEqual(result, {"duplicate": True})
+        self.assertEqual(econ["balance"], 1_000_000)
+
 
 class HomePurchaseTests(unittest.TestCase):
     def test_buy_home_charges_and_credits_treasury(self):

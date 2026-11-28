@@ -5,11 +5,17 @@ Does not await; caller persists via save_memory_to_storage.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+log = logging.getLogger("kumar.tx")
 
 
 class TxError(ValueError):
     pass
+
+
+MAX_BALANCE = 2_000_000_000
 
 
 def _int(v, default=0) -> int:
@@ -26,13 +32,12 @@ def credit(econ: dict, amount: int, *, reason: str = "", now: float | None = Non
         raise TxError("credit: отрицательная сумма")
     if amount == 0:
         return _int(econ.get("balance"))
-    bal = max(0, _int(econ.get("balance"))) + amount
-    # soft cap against overflow abuse
-    if bal > 2_000_000_000:
-        bal = 2_000_000_000
+    old_balance = max(0, _int(econ.get("balance")))
+    bal = min(MAX_BALANCE, old_balance + amount)
+    actual = bal - old_balance
     econ["balance"] = bal
-    if reason and now is not None:
-        _ledger(econ, now, reason, amount, 0)
+    if reason and now is not None and actual:
+        _ledger(econ, now, reason, actual, 0)
     return bal
 
 
@@ -75,7 +80,16 @@ def transfer(from_e: dict, to_e: dict, amount: int, *, fee: int = 0, reason: str
     fee = max(0, _int(fee))
     if amount <= 0:
         raise TxError("Сумма перевода должна быть > 0")
+    if from_e is to_e:
+        raise TxError("Нельзя переводить напасы самому себе.")
+    recipient_balance = max(0, _int(to_e.get("balance")))
+    if recipient_balance + amount > MAX_BALANCE:
+        raise TxError("У получателя недостаточно места на балансе для этого перевода.")
     total = amount + fee
+    # Все проверки выполняются до первой мутации, чтобы отказ не оставлял частичный перевод.
+    sender_balance = max(0, _int(from_e.get("balance")))
+    if sender_balance < total:
+        raise TxError(f"Не хватает напасов (нужно {total}, есть {sender_balance}).")
     debit(from_e, total, reason=reason, now=now)
     credit(to_e, amount, reason=reason, now=now)
     return amount, fee
@@ -84,7 +98,9 @@ def transfer(from_e: dict, to_e: dict, amount: int, *, fee: int = 0, reason: str
 def _ledger(econ: dict, now: float, reason: str, money: int, authority: int) -> None:
     try:
         from kumar_progression import entry, prepare
+        econ.setdefault("balance", 0)
+        econ.setdefault("authority", 0)
         prepare(econ)
         entry(econ, now, reason, money, authority)
     except Exception:
-        pass
+        log.exception("Не удалось записать финансовую запись в progression ledger")

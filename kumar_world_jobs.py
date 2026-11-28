@@ -88,7 +88,7 @@ def progress(root: dict, uid, task: dict) -> int:
 
 def claim(root: dict, econ: dict, uid, task_id: str, tx_id: str, now: float) -> dict:
     tx_id = KWE._check_tx(root, tx_id)
-    if KWE._seen(root, tx_id):
+    if KWE._seen(root, tx_id, uid, "job_pay"):
         return {"duplicate": True}
     j = _jobs(root, uid)
     task = next((t for t in j["open"] if t["id"] == task_id), None)

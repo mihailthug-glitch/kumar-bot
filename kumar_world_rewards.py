@@ -72,7 +72,7 @@ def _pay_out(root: dict, econ: dict, uid, reward_id: str, items: dict, napas: in
 
 def claim_quest(root: dict, econ: dict, uid, quest_id: str, tx_id: str, now: float) -> dict:
     tx_id = KWE._check_tx(root, tx_id)
-    if KWE._seen(root, tx_id):
+    if KWE._seen(root, tx_id, uid, "quest_reward"):
         return {"duplicate": True}
     q = QUESTS.get(quest_id)
     if q is None:
@@ -91,7 +91,7 @@ def claim_quest(root: dict, econ: dict, uid, quest_id: str, tx_id: str, now: flo
 def claim_event(root: dict, econ: dict, uid, event_id: str, tx_id: str, now: float,
                 current_place: str | None) -> dict:
     tx_id = KWE._check_tx(root, tx_id)
-    if KWE._seen(root, tx_id):
+    if KWE._seen(root, tx_id, uid, "event_reward"):
         return {"duplicate": True}
     ev = WORLD_EVENTS.get(event_id)
     if ev is None:

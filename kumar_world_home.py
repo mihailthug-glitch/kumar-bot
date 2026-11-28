@@ -53,7 +53,7 @@ def _take_item(root: dict, uid, item: str) -> None:
 
 def upgrade_home(root: dict, st: dict, econ: dict, uid, tx_id: str, now: float) -> dict:
     tx_id = KWE._check_tx(root, tx_id)
-    if KWE._seen(root, tx_id):
+    if KWE._seen(root, tx_id, uid, "home_upgrade"):
         return {"duplicate": True}
     place = _owned_place(root, uid)
     b = st["buildings"][place]
@@ -75,7 +75,7 @@ def upgrade_home(root: dict, st: dict, econ: dict, uid, tx_id: str, now: float) 
 
 def place_furniture(root: dict, uid, item: str, tx_id: str, now: float) -> dict:
     tx_id = KWE._check_tx(root, tx_id)
-    if KWE._seen(root, tx_id):
+    if KWE._seen(root, tx_id, uid, "furniture_place"):
         return {"duplicate": True}
     _owned_place(root, uid)
     if item not in KW.WORLD_ITEMS or not item.startswith("kw_furn_"):

@@ -2842,10 +2842,10 @@ function cityLifeCard(){
 /* ---------- Kumar World (этап 1): персонаж, карта Кумаргорода, присутствие ---------- */
 /* ---------- Kumar World realtime (этап 8): WebSocket-клиент ----------
    Сервер авторитетен: клиент шлёт только намерение (move), координаты принимает от сервера. */
-const RT={ws:null,retry:0,ping:null,retryT:null,helloT:null,online:false,status:'idle',me:null,players:{},names:{},lastRefresh:0};
+const RT={ws:null,connecting:false,retry:0,ping:null,retryT:null,helloT:null,online:false,status:'idle',me:null,players:{},names:{},lastRefresh:0};
 const RT_MAX_RETRY=8;
 const RT_HELLO_TIMEOUT=8000;
-function rtUrl(){const proto=location.protocol==='https:'?'wss:':'ws:';return proto+'//'+location.host+'/ws?init='+encodeURIComponent(tg?tg.initData:'')}
+function rtUrl(ticket){const proto=location.protocol==='https:'?'wss:':'ws:';return proto+'//'+location.host+'/ws?ticket='+encodeURIComponent(ticket)}
 function rtSend(o){if(RT.ws&&RT.ws.readyState===1&&RT.online){RT.ws.send(JSON.stringify(o));return true}return false}
 // Статус меняем без полной перерисовки: баннер обновляется на месте.
 // «Подключено» не показываем, пока сервер не подтвердил соединение (hello).
@@ -2858,14 +2858,20 @@ function connBannerHtml(){
   return '<div class="card" style="border:1px solid #e0a030;padding:10px;margin:8px 0"><b>Соединение с Kumar World потеряно</b><p class="mu" style="font-size:12px;margin:4px 0">Персонажи могут не обновляться. Кнопки действий работают.</p><button class="btn sm" data-world-reconnect="1" style="min-height:40px">Переподключить</button></div>';
 }
 function rtRenderBanner(){const el=document.getElementById('world-conn');if(el)el.innerHTML=connBannerHtml()}
-function rtConnect(manual){
+async function rtConnect(manual){
   if(!tg||!tg.initData){rtSetStatus('lost');return}
-  if(RT.ws&&RT.ws.readyState<=1)return;          // уже подключаемся или подключены: второй сокет не открываем
+  if(RT.connecting||(RT.ws&&RT.ws.readyState<=1))return; // второй ticket/socket не запрашиваем
   clearTimeout(RT.retryT);RT.retryT=null;
   if(manual)RT.retry=0;
+  RT.connecting=true;RT.online=false;rtSetStatus('connecting');
   let ws;
-  try{ws=new WebSocket(rtUrl())}catch(_){RT.ws=null;rtScheduleRetry();return}
-  RT.ws=ws;RT.online=false;rtSetStatus('connecting');
+  try{
+    const response=await fetch('/ws-ticket',{method:'POST',headers:{'Authorization':'tma '+tg.initData}});
+    const ticketData=await response.json();
+    if(!response.ok||!ticketData||!ticketData.ok||!ticketData.ticket)throw new Error('ticket rejected');
+    ws=new WebSocket(rtUrl(ticketData.ticket));
+  }catch(_){RT.connecting=false;RT.ws=null;rtScheduleRetry();return}
+  RT.connecting=false;RT.ws=ws;
   clearTimeout(RT.helloT);
   // нет hello за RT_HELLO_TIMEOUT — соединение считаем неудачным
   RT.helloT=setTimeout(()=>{if(RT.ws===ws&&!RT.online){try{ws.close()}catch(_){}}},RT_HELLO_TIMEOUT);
@@ -2883,7 +2889,7 @@ function rtConnect(manual){
   ws.onclose=()=>{
     clearTimeout(RT.helloT);clearInterval(RT.ping);
     if(RT.ws!==ws)return;                        // старый сокет: текущее состояние не трогаем
-    RT.ws=null;RT.online=false;RT.players={};rtPushActors();
+    RT.ws=null;RT.connecting=false;RT.online=false;RT.players={};rtPushActors();
     rtScheduleRetry();
   };
   ws.onerror=()=>{};                              // после ошибки всегда приходит onclose

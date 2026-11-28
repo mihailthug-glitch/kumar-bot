@@ -78,6 +78,7 @@ UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
 from kumar_storage import build_storage
 import kumar_instance_lock as IL
 import kumar_write_fence as WF
+from kumar_tx import transfer as tx_transfer, credit as tx_credit, credit_auth as tx_credit_auth, TxError as TxError
 STORAGE = build_storage(os.environ)
 
 
@@ -1620,10 +1621,11 @@ async def save_memory_to_storage(force: bool = False, reason: str | None = None)
         raw_json = json.dumps(LONG_TERM_MEMORY, ensure_ascii=False, separators=(",", ":"))
         digest = hashlib.sha256(raw_json.encode("utf-8")).hexdigest()
         if not force and digest == _LAST_SAVED_HASH:
-            return
+            return True
 
         tmp_path = f"{MEMORY_FILE}.tmp"
-        saved_anywhere = False
+        local_saved = False
+        durable_saved = False
         try:
             WF.check()
             with open(tmp_path, "w", encoding="utf-8") as f:
@@ -1631,7 +1633,7 @@ async def save_memory_to_storage(force: bool = False, reason: str | None = None)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp_path, MEMORY_FILE)
-            saved_anywhere = True
+            local_saved = True
         except Exception as exc:
             print(f"[Ошибка локального сохранения памяти]: {exc}")
             try:
@@ -1642,18 +1644,22 @@ async def save_memory_to_storage(force: bool = False, reason: str | None = None)
 
         if STORAGE.enabled:
             try:
-                if await STORAGE.save("kumar_memory_v1", raw_json, force=force):
-                    saved_anywhere = True
+                durable_saved = bool(await STORAGE.save("kumar_memory_v1", raw_json, force=force))
             except Exception as exc:
                 print(f"[Ошибка сохранения памяти в хранилище]: {exc}")
+                durable_saved = False
+        else:
+            # Local-only mode is supported only when no external storage is configured.
+            durable_saved = local_saved
 
-        if saved_anywhere:
+        if durable_saved:
             _LAST_SAVED_HASH = digest
             globals()["LAST_SAVE_TS"] = time.time()
-        else:
-            globals()["LAST_SAVE_ERROR_TS"] = time.time()
-            if reason.startswith("os_"):
-                raise RuntimeError("Хранилище недоступно")
+            return True
+
+        globals()["LAST_SAVE_ERROR_TS"] = time.time()
+        raise RuntimeError("Не удалось подтвердить сохранение в основном хранилище" if STORAGE.enabled
+                           else "Не удалось сохранить локальную память")
 
 
 def search_archive_memories(chat_id: int, query_text: str) -> str:
@@ -4871,9 +4877,12 @@ async def cmd_pay(message: types.Message, command: CommandObject):
         return
 
     target_econ = get_user_economy(target_user.id, target_user.first_name)
-    sender_econ["balance"] -= amount
-    target_econ["balance"] += amount
-    await save_memory_to_storage()
+    try:
+        tx_transfer(sender_econ, target_econ, amount, reason="Перевод напасов", now=now_local().timestamp())
+    except TxError as exc:
+        await message.reply(f"❌ {html.escape(str(exc))}")
+        return
+    await save_memory_to_storage(reason="Перевод напасов")
 
     target_name = html.escape(get_player_name(target_user))
     sender_name = html.escape(get_player_name(user))
@@ -9463,12 +9472,16 @@ async def kumar_donate_success(message: types.Message):
         user["support_until"] = max(now, float(user.get("support_until", 0))) + days * 86400
     # Первый ежедневный бонус выдаём сразу после успешной оплаты; далее — один раз в день.
     today = now_local().date().isoformat()
+    daily_bonus = None
     if user.get("last_daily_reward_day") != today:
         daily = {1: (20000, 500), 2: (45000, 700), 3: (75000, 900), 4: (100000, 1500)}
         gain_n, gain_a = daily[tier]
         econ = get_user_economy(message.from_user.id, message.from_user.full_name)
-        econ["balance"] = int(econ.get("balance", 0) or 0) + gain_n
-        econ["authority"] = int(econ.get("authority", 0) or 0) + gain_a
+        before_n = int(econ.get("balance", 0) or 0)
+        before_a = int(econ.get("authority", 0) or 0)
+        after_n = tx_credit(econ, gain_n, reason="Ежедневный бонус за Kumar Donate", now=now)
+        after_a = tx_credit_auth(econ, gain_a)
+        daily_bonus = (after_n - before_n, after_a - before_a)
         user["last_daily_reward_day"] = today
         user["last_daily_reward_ts"] = now
         user["daily_rewards_claimed"] = int(user.get("daily_rewards_claimed", 0) or 0) + 1
@@ -9481,8 +9494,11 @@ async def kumar_donate_success(message: types.Message):
     except Exception:
         pass
     await save_memory_to_storage(reason="Оплата Kumar Donate Stars")
-    daily = {1: (20000, 500), 2: (45000, 700), 3: (75000, 900), 4: (100000, 1500)}[tier]
-    await message.answer(f"💎 Спасибо за поддержку Kumar!\n\nТвоя покупка: {labels[product_id]}\nНачислено: {stars} ⭐\nПервый ежедневный бонус: +{daily[0]:,} напасов и +{daily[1]:,} авторитета.\nСледующие бонусы будут начисляться ежедневно.")
+    if daily_bonus is None:
+        bonus_text = "Ежедневный бонус за сегодня уже получен ранее."
+    else:
+        bonus_text = f"Первый ежедневный бонус: +{daily_bonus[0]:,} напасов и +{daily_bonus[1]:,} авторитета."
+    await message.answer(f"💎 Спасибо за поддержку Kumar!\n\nТвоя покупка: {labels[product_id]}\nОплата: {stars} ⭐\n{bonus_text}\nСледующие бонусы будут начисляться ежедневно.")
     try:
         await bot.send_message(8647510533, f"💎 Новый донат Kumar!\nПокупатель: {message.from_user.full_name} (@{message.from_user.username or 'нет'})\nID: {uid}\nПакет: {labels[product_id]}\nСумма: {stars} ⭐")
     except Exception:
@@ -9669,8 +9685,16 @@ async def _acquire_instance_lock():
     except IL.LockConfigError as exc:
         raise SystemExit(f"[instance-lock] запуск остановлен: {exc}")  # fail closed
     if not dsn:
-        print("[instance-lock] DATABASE_URL не задан: защита от второго экземпляра ОТКЛЮЧЕНА", flush=True)
+        print("[instance-lock] ВНИМАНИЕ: небезопасный одиночный режим явно разрешён", flush=True)
         return None
+    try:
+        _lock_url = urllib.parse.urlparse(dsn)
+        _lock_scope = hashlib.sha256(
+            f"{_lock_url.hostname or ''}/{(_lock_url.path or '').lstrip('/')}/{_lock_url.port or ''}".encode()
+        ).hexdigest()[:10]
+        print(f"[instance-lock] PostgreSQL lock configured scope={_lock_scope}", flush=True)
+    except Exception:
+        print("[instance-lock] PostgreSQL lock configured", flush=True)
     lock = IL.InstanceLock(dsn, BOT_TOKEN, on_lost=_on_instance_lock_lost)
     # Блокировка берётся ДО любой записи памяти, бэкапа и восстановления личных аккаунтов.
     if await lock.try_acquire():
@@ -9700,7 +9724,7 @@ async def main():
     BOT_INFO = await bot.get_me()
     await setup_bot_commands()
     await setup_webapp_menu()
-    await bot.delete_webhook(drop_pending_updates=True)
+    await bot.delete_webhook(drop_pending_updates=False)
     asyncio.create_task(kumar_donor_daily_rewards_loop())
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
@@ -9711,8 +9735,12 @@ async def main():
     asyncio.create_task(kumreddit_loop(sys.modules[__name__]))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
+    # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если
+    # он не использует текущий advisory lock. Даём ему время завершиться до нового getUpdates.
+    print(f"[deploy] перед запуском polling ожидание {IL.TAKEOVER_GRACE_SECONDS:.0f} сек для передачи управления", flush=True)
+    await asyncio.sleep(IL.TAKEOVER_GRACE_SECONDS)
     try:
-        # SIGTERM (деплой Render) отменяет главную задачу, finally ниже успевает сохранить
+        # SIGTERM отменяет главную задачу, finally ниже успевает сохранить
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     except (NotImplementedError, RuntimeError):
         pass

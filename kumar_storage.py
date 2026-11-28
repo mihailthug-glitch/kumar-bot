@@ -152,7 +152,7 @@ class Storage:
         return None, None
 
     async def save(self, key: str, raw: str, force: bool = False) -> bool:
-        """Сохранить. True, если хоть одна запись прошла."""
+        """Сохранить. True только если основной backend подтвердил запись; при mirror-only это mirror."""
         primary_ok = False
         if self.primary is not None:
             try:
@@ -171,7 +171,9 @@ class Storage:
             try:
                 await self.mirror.set(key, raw)
                 self._last_mirror = now
-                return True
+                # If PostgreSQL is configured it remains the source of truth. A mirror-only
+                # success is useful for recovery, but must not be reported as a durable commit.
+                return primary_ok if self.primary is not None else True
             except Exception as e:
                 log.error("storage save %s to mirror failed: %s", key, type(e).__name__)
         return primary_ok

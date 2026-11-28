@@ -26,7 +26,7 @@ HEARTBEAT_SECONDS = 10.0
 HEARTBEAT_TIMEOUT = 5.0
 # Эвристика, НЕ гарантия: getUpdates у Telegram длится до таймаута long polling (aiogram по умолчанию ~10 с).
 # Пока открыт старый getUpdates, Telegram отвечает новому 409 Conflict и aiogram повторяет попытку.
-TAKEOVER_GRACE_SECONDS = 12.0
+TAKEOVER_GRACE_SECONDS = 15.0
 
 
 def _log(event: str, detail: str = "") -> None:
@@ -47,8 +47,8 @@ class LockConfigError(RuntimeError):
 
 
 def resolve_lock_dsn(env) -> str | None:
-    """Адрес для блокировки. None — защита отключена (нет ни одного адреса).
-    Пулер (PgBouncer transaction mode, адрес Neon с "-pooler") session lock не удерживает,
+    """Адрес для блокировки. None возвращается только при явном ALLOW_UNSAFE_SINGLE_INSTANCE=1.
+    Без адреса по умолчанию запуск запрещён. Пулер (PgBouncer transaction mode, адрес Neon с "-pooler") session lock не удерживает,
     поэтому без явного INSTANCE_LOCK_DATABASE_URL запуск отказывается: лучше остановиться, чем
     работать с иллюзией защиты."""
     explicit = (env.get("INSTANCE_LOCK_DATABASE_URL") or "").strip()
@@ -59,7 +59,12 @@ def resolve_lock_dsn(env) -> str | None:
                                   "Эпоха и записи должны быть в одной базе.")
         return explicit
     if not dsn:
-        return None
+        if str(env.get("ALLOW_UNSAFE_SINGLE_INSTANCE", "")).strip() == "1":
+            return None
+        raise LockConfigError(
+            "Не задан DATABASE_URL или INSTANCE_LOCK_DATABASE_URL. "
+            "Для Telegram polling нужна общая PostgreSQL advisory lock; "
+            "либо явно задай ALLOW_UNSAFE_SINGLE_INSTANCE=1 (не рекомендуется).")
     if "-pooler" in dsn:
         raise LockConfigError(
             "DATABASE_URL похож на пулер Neon (-pooler). Session advisory lock через пулер ненадёжен. "
