@@ -73,8 +73,12 @@ def _split_keys(*names):
 OPENAI_API_KEYS = _split_keys("OPENAI_API_KEY", "OPENAI_API_KEYS")
 GROQ_API_KEYS = _split_keys("GROQ_API_KEY", "GROQ_API_KEYS")
 OPENROUTER_API_KEYS = _split_keys("OPENROUTER_API_KEY", "OPENROUTER_API_KEYS")
+MISTRAL_API_KEYS = _split_keys("MISTRAL_API_KEY", "MISTRAL_API_KEYS")
+MISTRAL_TEXT_MODEL = os.environ.get("MISTRAL_TEXT_MODEL", "mistral-small-latest").strip()
+CEREBRAS_API_KEYS = _split_keys("CEREBRAS_API_KEY", "CEREBRAS_API_KEYS")
+CEREBRAS_TEXT_MODEL = os.environ.get("CEREBRAS_TEXT_MODEL", "gpt-oss-120b").strip()
 NVIDIA_API_KEYS = _split_keys("NVIDIA_API_KEY", "NVIDIA_API_KEYS")
-NVIDIA_TEXT_MODEL = os.environ.get("NVIDIA_TEXT_MODEL", "meta/llama-3.3-70b-instruct").strip()
+NVIDIA_TEXT_MODEL = os.environ.get("NVIDIA_TEXT_MODEL", "google/gemma-4-31b-it,z-ai/glm-5.3-flash,nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3.5-bolt-e4b").strip()
 OPENAI_API_KEY = OPENAI_API_KEYS[0] if OPENAI_API_KEYS else ""
 GROQ_API_KEY = GROQ_API_KEYS[0] if GROQ_API_KEYS else ""
 OPENROUTER_API_KEY = OPENROUTER_API_KEYS[0] if OPENROUTER_API_KEYS else ""
@@ -2123,10 +2127,30 @@ async def openrouter_chat_fallback(prompt: str, system_prompt: str) -> str | Non
                               {"X-Title": "Kumar Bot"})
 
 
+async def mistral_chat_fallback(prompt: str, system_prompt: str) -> str | None:
+    """Резерв: Mistral La Plateforme, ключи через запятую в MISTRAL_API_KEY."""
+    return await _compat_chat("Mistral", "mistral_text", "https://api.mistral.ai/v1/chat/completions",
+                              MISTRAL_API_KEYS, MISTRAL_TEXT_MODEL, system_prompt, prompt, "max_tokens")
+
+
+async def cerebras_chat_fallback(prompt: str, system_prompt: str) -> str | None:
+    """Резерв: Cerebras Inference, ключи через запятую в CEREBRAS_API_KEY."""
+    return await _compat_chat("Cerebras", "cerebras_text", "https://api.cerebras.ai/v1/chat/completions",
+                              CEREBRAS_API_KEYS, CEREBRAS_TEXT_MODEL, system_prompt, prompt, "max_completion_tokens")
+
+
 async def nvidia_chat_fallback(prompt: str, system_prompt: str) -> str | None:
-    """Резерв: NVIDIA NIM (build.nvidia.com), несколько ключей через запятую в NVIDIA_API_KEY."""
-    return await _compat_chat("NVIDIA", "nvidia_text", "https://integrate.api.nvidia.com/v1/chat/completions",
-                              NVIDIA_API_KEYS, NVIDIA_TEXT_MODEL, system_prompt, prompt, "max_tokens")
+    """Резерв: NVIDIA NIM. NVIDIA_TEXT_MODEL может содержать несколько моделей через запятую: пробуются по очереди."""
+    models = [m.strip() for m in re.split(r"[,;\n]+", NVIDIA_TEXT_MODEL) if m.strip()]
+    errors = []
+    for model in models:
+        result = await _compat_chat("NVIDIA", "nvidia_text", "https://integrate.api.nvidia.com/v1/chat/completions",
+                                    NVIDIA_API_KEYS, model, system_prompt, prompt, "max_tokens")
+        if result:
+            return result
+        errors.append(f"{model}: {str(MODEL_STATUS.get('nvidia_text'))[:80]}")
+    MODEL_STATUS["nvidia_text"] = " | ".join(errors)[:300] or "нет моделей"
+    return None
 
 
 async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
@@ -2299,6 +2323,16 @@ async def generate_kumar_reply(
             if profile is not None:
                 observe(profile, "ai_chat")
             return answer_text
+        answer_text = await mistral_chat_fallback(prompt, sys_prompt)
+        if answer_text:
+            if profile is not None:
+                observe(profile, "ai_chat")
+            return answer_text
+        answer_text = await cerebras_chat_fallback(prompt, sys_prompt)
+        if answer_text:
+            if profile is not None:
+                observe(profile, "ai_chat")
+            return answer_text
         answer_text = await nvidia_chat_fallback(prompt, sys_prompt)
         if answer_text:
             if profile is not None:
@@ -2310,8 +2344,8 @@ async def generate_kumar_reply(
         return fallback_text
     if gemini_safety_blocked:
         return "Не, братан, этот запрос заблокирован фильтром безопасности. Попробуй переформулировать."
-    print("[AI] все провайдеры недоступны: " + " | ".join(f"{k}={str(MODEL_STATUS.get(k))[:80]}" for k in ("openai_text", "groq_text", "openrouter_text", "nvidia_text")))
-    return "Бля, братан, сейчас недоступны Gemini, OpenAI, Groq, OpenRouter и NVIDIA. Проверь ключи и лимиты в /debug."
+    print("[AI] все провайдеры недоступны: " + " | ".join(f"{k}={str(MODEL_STATUS.get(k))[:80]}" for k in ("openai_text", "groq_text", "openrouter_text", "mistral_text", "cerebras_text", "nvidia_text")))
+    return "Бля, братан, сейчас недоступны Gemini, OpenAI, Groq, OpenRouter, Mistral, Cerebras и NVIDIA. Проверь ключи и лимиты в /debug."
 
 async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
     clean_sit = situation.strip()[:400]
@@ -7399,6 +7433,8 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
     provider_lines.append(f"🟠 <b>Groq</b> — ключей: {len(GROQ_API_KEYS)}; статус: {html.escape(str(MODEL_STATUS.get('groq_text','—'))[:120])}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
     provider_lines.append(f"🔵 <b>OpenRouter</b> — ключей: {len(OPENROUTER_API_KEYS)}; статус: {html.escape(str(MODEL_STATUS.get('openrouter_text','—'))[:120])}")
+    provider_lines.append(f"🟧 <b>Mistral</b> — ключей: {len(MISTRAL_API_KEYS)}; модель <code>{html.escape(MISTRAL_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('mistral_text','—'))[:120])}")
+    provider_lines.append(f"⚪ <b>Cerebras</b> — ключей: {len(CEREBRAS_API_KEYS)}; модель <code>{html.escape(CEREBRAS_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('cerebras_text','—'))[:120])}")
     provider_lines.append(f"🟩 <b>NVIDIA</b> — ключей: {len(NVIDIA_API_KEYS)}; модель <code>{html.escape(NVIDIA_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('nvidia_text','—'))[:120])}")
     provider_lines.append(f"🎙 <b>ElevenLabs STT</b> — ключ: {'есть ✅' if ELEVENLABS_API_KEY else 'нет ❌'}; модель: <code>{html.escape(ELEVENLABS_STT_MODEL)}</code>")
     provider_lines.append(f"  • Распознавание: {html.escape(str(MODEL_STATUS.get('elevenlabs_stt', 'ещё не вызывался')))}")
@@ -7406,7 +7442,7 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"  • Озвучка: {html.escape(str(MODEL_STATUS.get('edge_tts', 'ещё не вызывался')))}")
     provider_lines.append(f"  • {_ai_metrics_block('Groq', GROQ_TEXT_MODEL)}")
 
-    status_lines = [f"• <code>{html.escape(str(m))}</code>: {'успех' if str(st).startswith('OK') else 'ошибка или нет данных'}" for m, st in MODEL_STATUS.items()]
+    status_lines = [f"• <code>{html.escape(str(m))}</code>: {html.escape(str(st)[:200])}" for m, st in MODEL_STATUS.items()]
     statuses_text = "\n".join(status_lines) if status_lines else "Ещё не было запросов"
     providers_text = "\n".join(provider_lines)
 
