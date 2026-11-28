@@ -61,6 +61,22 @@ OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare")
 POLLINATIONS_API_KEY = os.environ.get("POLLINATIONS_API_KEY", "").strip()
 POLLINATIONS_IMAGE_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL", "flux").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
+def _split_keys(*names):
+    """Ключи из переменных окружения: можно несколько через запятую/пробел/перенос строки."""
+    out = []
+    for n in names:
+        for k in re.split(r"[,\s;]+", os.environ.get(n, "")):
+            k = k.strip()
+            if k and k not in out:
+                out.append(k)
+    return out
+OPENAI_API_KEYS = _split_keys("OPENAI_API_KEY", "OPENAI_API_KEYS")
+GROQ_API_KEYS = _split_keys("GROQ_API_KEY", "GROQ_API_KEYS")
+OPENROUTER_API_KEYS = _split_keys("OPENROUTER_API_KEY", "OPENROUTER_API_KEYS")
+OPENAI_API_KEY = OPENAI_API_KEYS[0] if OPENAI_API_KEYS else ""
+GROQ_API_KEY = GROQ_API_KEYS[0] if GROQ_API_KEYS else ""
+OPENROUTER_API_KEY = OPENROUTER_API_KEYS[0] if OPENROUTER_API_KEYS else ""
+_KEY_COOLDOWN = {}  # (provider, key) -> monotonic time, до которого ключ пропускаем
 GROQ_TEXT_MODEL = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
 OPENROUTER_TEXT_MODEL = os.environ.get("OPENROUTER_TEXT_MODEL", "openrouter/auto").strip()
@@ -2041,136 +2057,74 @@ def _ai_metrics_block(provider: str, model: str) -> str:
     return f"{quota}; {load}; запросов {item.get('calls', 0)}, успешно {item.get('ok', 0)}, ошибок {item.get('errors', 0)}"
 
 
-async def groq_chat_fallback(prompt: str, system_prompt: str) -> str | None:
-    """Третий резерв: бесплатная текстовая модель Groq через OpenAI-совместимый Chat Completions API."""
-    if not GROQ_API_KEY:
-        MODEL_STATUS["groq_text"] = "GROQ_API_KEY не задан"
+async def _compat_chat(provider: str, status_key: str, url: str, keys: list, model: str,
+                       system_prompt: str, prompt: str, token_param: str, extra_headers: dict | None = None,
+                       timeout_sec: int = 40) -> str | None:
+    """OpenAI-совместимый запрос с перебором нескольких ключей. Причина отказа пишется в MODEL_STATUS."""
+    if not keys:
+        MODEL_STATUS[status_key] = f"{provider}: ключ не задан"
         return None
-    metric_key, started = _ai_metric_start("Groq", GROQ_TEXT_MODEL)
-    url = "https://api.groq.com/openai/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
-    payload = {"model": GROQ_TEXT_MODEL, "messages": [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": prompt},
-    ], "max_completion_tokens": 260}
-    try:
-        timeout = aiohttp.ClientTimeout(total=40)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(url, headers=headers, json=payload) as response:
-                raw = await response.text()
-                if response.status >= 400:
-                    _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
-                    MODEL_STATUS["groq_text"] = f"HTTP {response.status}: {raw[:160]}"
-                    print(f"[Groq fallback] HTTP {response.status}: {raw[:400]}")
-                    return None
-                data = json.loads(raw)
-                _ai_metric_finish(metric_key, started, True, "OK", response.headers)
-        choices = data.get("choices") or []
-        content = (choices[0].get("message") or {}).get("content") if choices else ""
-        result = str(content or "").strip()
-        if result:
-            MODEL_STATUS["groq_text"] = f"OK ✅ ({GROQ_TEXT_MODEL})"
-            return result
-        MODEL_STATUS["groq_text"] = "Пустой ответ"
-    except asyncio.TimeoutError:
-        _ai_metric_finish(metric_key, started, False, "Таймаут")
-        MODEL_STATUS["groq_text"] = "Таймаут"
-    except Exception as exc:
-        _ai_metric_finish(metric_key, started, False, str(exc)[:100])
-        MODEL_STATUS["groq_text"] = str(exc)[:160]
-        print(f"[Groq fallback error]: {exc}")
+    now = time.monotonic()
+    ordered = [k for k in keys if _KEY_COOLDOWN.get((provider, k), 0) <= now] or list(keys)
+    last_err = "нет ответа"
+    for idx, key in enumerate(ordered, 1):
+        metric_key, started = _ai_metric_start(provider, model)
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", **(extra_headers or {})}
+        payload = {"model": model, "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ], token_param: 1500}  # запас под reasoning-токены; краткость задаёт промпт
+        try:
+            timeout = aiohttp.ClientTimeout(total=timeout_sec)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(url, headers=headers, json=payload) as response:
+                    raw = await response.text()
+                    if response.status >= 400:
+                        _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
+                        last_err = f"HTTP {response.status}: {raw[:160]}"
+                        print(f"[{provider} key#{idx}] {last_err}")
+                        if response.status in (401, 402, 403, 429) or response.status >= 500:
+                            _KEY_COOLDOWN[(provider, key)] = time.monotonic() + (3600 if response.status in (401, 402, 403) else 90)
+                        continue
+                    data = json.loads(raw)
+                    _ai_metric_finish(metric_key, started, True, "OK", response.headers)
+            choices = data.get("choices") or []
+            content = (choices[0].get("message") or {}).get("content") if choices else ""
+            if isinstance(content, list):
+                content = "".join(str(x.get("text", "")) for x in content if isinstance(x, dict))
+            result = str(content or "").strip()
+            if result:
+                MODEL_STATUS[status_key] = f"OK ✅ ({data.get('model') or model}, ключ #{idx})"
+                return result
+            last_err = "Пустой ответ (возможно, весь лимит токенов ушёл на reasoning)"
+        except asyncio.TimeoutError:
+            _ai_metric_finish(metric_key, started, False, "Таймаут")
+            last_err = "Таймаут"
+        except Exception as exc:
+            _ai_metric_finish(metric_key, started, False, str(exc)[:100])
+            last_err = str(exc)[:160]
+            print(f"[{provider} error]: {exc}")
+    MODEL_STATUS[status_key] = last_err
     return None
+
+
+async def groq_chat_fallback(prompt: str, system_prompt: str) -> str | None:
+    """Резерв: Groq (OpenAI-совместимый API), несколько ключей через запятую в GROQ_API_KEY."""
+    return await _compat_chat("Groq", "groq_text", "https://api.groq.com/openai/v1/chat/completions",
+                              GROQ_API_KEYS, GROQ_TEXT_MODEL, system_prompt, prompt, "max_completion_tokens")
 
 
 async def openrouter_chat_fallback(prompt: str, system_prompt: str) -> str | None:
-    """Четвёртый резерв: OpenRouter (единый OpenAI-совместимый API к разным моделям)."""
-    if not OPENROUTER_API_KEY:
-        MODEL_STATUS["openrouter_text"] = "OPENROUTER_API_KEY не задан"
-        return None
-    metric_key, started = _ai_metric_start("OpenRouter", OPENROUTER_TEXT_MODEL)
-    url = "https://openrouter.ai/api/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-        "X-Title": "Kumar Bot",
-    }
-    payload = {"model": OPENROUTER_TEXT_MODEL, "messages": [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": prompt},
-    ], "max_tokens": 260}
-    try:
-        timeout = aiohttp.ClientTimeout(total=40)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(url, headers=headers, json=payload) as response:
-                raw = await response.text()
-                if response.status >= 400:
-                    _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
-                    MODEL_STATUS["openrouter_text"] = f"HTTP {response.status}: {raw[:160]}"
-                    print(f"[OpenRouter fallback] HTTP {response.status}: {raw[:400]}")
-                    return None
-                data = json.loads(raw)
-                _ai_metric_finish(metric_key, started, True, "HTTP OK", response.headers)
-        choices = data.get("choices") or []
-        content = (choices[0].get("message") or {}).get("content") if choices else ""
-        if isinstance(content, list):
-            content = "".join(str(x.get("text", "")) for x in content if isinstance(x, dict))
-        result = str(content or "").strip()
-        if result:
-            used = data.get("model") or OPENROUTER_TEXT_MODEL
-            MODEL_STATUS["openrouter_text"] = f"OK ✅ ({used})"
-            return result
-        MODEL_STATUS["openrouter_text"] = "Пустой ответ"
-    except asyncio.TimeoutError:
-        _ai_metric_finish(metric_key, started, False, "Таймаут")
-        MODEL_STATUS["openrouter_text"] = "Таймаут"
-    except Exception as exc:
-        _ai_metric_finish(metric_key, started, False, str(exc)[:100])
-        MODEL_STATUS["openrouter_text"] = str(exc)[:160]
-        print(f"[OpenRouter fallback error]: {exc}")
-    return None
+    """Резерв: OpenRouter, несколько ключей через запятую в OPENROUTER_API_KEY."""
+    return await _compat_chat("OpenRouter", "openrouter_text", "https://openrouter.ai/api/v1/chat/completions",
+                              OPENROUTER_API_KEYS, OPENROUTER_TEXT_MODEL, system_prompt, prompt, "max_tokens",
+                              {"X-Title": "Kumar Bot"})
 
 
 async def openai_chat_fallback(prompt: str, system_prompt: str) -> str | None:
-    """Резервный текстовый ответ через OpenAI API без дополнительного SDK."""
-    if not OPENAI_API_KEY:
-        MODEL_STATUS["openai_text"] = "OPENAI_API_KEY не задан"
-        return None
-    metric_key, started = _ai_metric_start("OpenAI", OPENAI_TEXT_MODEL)
-    url = "https://api.openai.com/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"}
-    payload = {"model": OPENAI_TEXT_MODEL, "messages": [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": prompt},
-    ], "max_completion_tokens": 260}
-    try:
-        timeout = aiohttp.ClientTimeout(total=35)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(url, headers=headers, json=payload) as response:
-                raw = await response.text()
-                if response.status >= 400:
-                    _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
-                    MODEL_STATUS["openai_text"] = f"HTTP {response.status}: {raw[:180]}"
-                    print(f"[OpenAI text fallback] HTTP {response.status}: {raw[:500]}")
-                    return None
-                data = json.loads(raw)
-                _ai_metric_finish(metric_key, started, True, "HTTP OK", response.headers)
-        choices = data.get("choices") or []
-        content = (choices[0].get("message") or {}).get("content") if choices else ""
-        if isinstance(content, list):
-            content = "".join(str(x.get("text", "")) for x in content if isinstance(x, dict))
-        result = str(content or "").strip()
-        if result:
-            MODEL_STATUS["openai_text"] = f"OK ✅ ({OPENAI_TEXT_MODEL})"
-            return result
-        MODEL_STATUS["openai_text"] = "Пустой ответ"
-    except asyncio.TimeoutError:
-        _ai_metric_finish(metric_key, started, False, "Таймаут")
-        MODEL_STATUS["openai_text"] = "Таймаут"
-    except Exception as exc:
-        _ai_metric_finish(metric_key, started, False, str(exc)[:100])
-        MODEL_STATUS["openai_text"] = str(exc)[:180]
-        print(f"[OpenAI text fallback error]: {exc}")
-    return None
+    """Резерв: OpenAI, несколько ключей через запятую в OPENAI_API_KEY."""
+    return await _compat_chat("OpenAI", "openai_text", "https://api.openai.com/v1/chat/completions",
+                              OPENAI_API_KEYS, OPENAI_TEXT_MODEL, system_prompt, prompt, "max_completion_tokens", None, 35)
 
 
 async def openai_image_fallback(prompt: str) -> tuple[bytes | None, str | None]:
@@ -2343,6 +2297,7 @@ async def generate_kumar_reply(
         return fallback_text
     if gemini_safety_blocked:
         return "Не, братан, этот запрос заблокирован фильтром безопасности. Попробуй переформулировать."
+    print("[AI] все провайдеры недоступны: " + " | ".join(f"{k}={str(MODEL_STATUS.get(k))[:80]}" for k in ("openai_text", "groq_text", "openrouter_text")))
     return "Бля, братан, сейчас недоступны Gemini, OpenAI, Groq и OpenRouter. Проверь ключи и лимиты в /debug."
 
 async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
@@ -7424,12 +7379,13 @@ async def cmd_debug(message: types.Message):
     ]
     for model in ACTIVE_MODELS:
         provider_lines.append(f"  • <code>{html.escape(model)}</code>: {html.escape(_ai_metrics_block('Gemini', model))}")
-    provider_lines.append(f"🟢 <b>OpenAI</b> — ключ: {'есть ✅' if OPENAI_API_KEY else 'нет ❌'}; модель <code>{html.escape(OPENAI_TEXT_MODEL)}</code>")
+    provider_lines.append(f"🟢 <b>OpenAI</b> — ключей: {len(OPENAI_API_KEYS)}; статус: {html.escape(str(MODEL_STATUS.get('openai_text','—'))[:120])}; модель <code>{html.escape(OPENAI_TEXT_MODEL)}</code>")
     provider_lines.append(f"  • {_ai_metrics_block('OpenAI', OPENAI_TEXT_MODEL)}")
     provider_lines.append(f"  • Генерация изображений: <code>{html.escape(OPENAI_IMAGE_MODEL)}</code> (резерв 1; Gemini → OpenAI → Pollinations)")
     provider_lines.append(f"🟡 <b>Pollinations</b> — ключ: {'есть ✅' if POLLINATIONS_API_KEY else 'нет ❌'}; модель <code>{html.escape(POLLINATIONS_IMAGE_MODEL)}</code>")
     provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
-    provider_lines.append(f"🟠 <b>Groq</b> — ключ: {'есть ✅' if GROQ_API_KEY else 'нет ❌'}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
+    provider_lines.append(f"🟠 <b>Groq</b> — ключей: {len(GROQ_API_KEYS)}; статус: {html.escape(str(MODEL_STATUS.get('groq_text','—'))[:120])}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
+    provider_lines.append(f"🔵 <b>OpenRouter</b> — ключей: {len(OPENROUTER_API_KEYS)}; статус: {html.escape(str(MODEL_STATUS.get('openrouter_text','—'))[:120])}")
     provider_lines.append(f"🎙 <b>ElevenLabs STT</b> — ключ: {'есть ✅' if ELEVENLABS_API_KEY else 'нет ❌'}; модель: <code>{html.escape(ELEVENLABS_STT_MODEL)}</code>")
     provider_lines.append(f"  • Распознавание: {html.escape(str(MODEL_STATUS.get('elevenlabs_stt', 'ещё не вызывался')))}")
     provider_lines.append(f"🗣 <b>Бесплатная озвучка Edge TTS</b> — голос: <code>{html.escape(EDGE_TTS_VOICE)}</code>; скорость: <code>{html.escape(EDGE_TTS_RATE)}</code>; тон: <code>{html.escape(EDGE_TTS_PITCH)}</code>")
