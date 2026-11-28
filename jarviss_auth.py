@@ -144,23 +144,25 @@ def register(dp: Dispatcher, bot: Bot, is_owner) -> None:
                         "UPDATE jarviss_invites SET used_at=now() WHERE id=$1", invite["id"]
                     )
                     await conn.execute(
-                        "UPDATE jarviss_tokens SET revoked_at=now() "
-                        "WHERE telegram_id=$1 AND revoked_at IS NULL",
-                        user.id,
+                        "INSERT INTO jarviss_tokens (telegram_id, token_hash) VALUES ($1, $2)",
+                        user.id, _digest(token),
+                    )
+                    # Send before revoking any existing token. If Telegram delivery fails,
+                    # the transaction rolls back and the invite remains usable.
+                    await message.answer(
+                        "✅ Jarviss активирован! Это твой личный токен. Он показывается один раз.\n\n"
+                        f"<code>{token}</code>\n\n"
+                        "Скопируй его в приложении Jarviss. Не пересылай и не публикуй токен.",
+                        parse_mode="HTML",
                     )
                     await conn.execute(
-                        "INSERT INTO jarviss_tokens (telegram_id, token_hash) VALUES ($1, $2)",
+                        "UPDATE jarviss_tokens SET revoked_at=now() "
+                        "WHERE telegram_id=$1 AND token_hash <> $2 AND revoked_at IS NULL",
                         user.id, _digest(token),
                     )
         if not invite:
             await message.answer("Приглашение недействительно, истекло или выдано другому Telegram-аккаунту.")
             return
-        await message.answer(
-            "✅ Jarviss активирован! Это твой личный токен. Он показывается один раз.\n\n"
-            f"<code>{token}</code>\n\n"
-            "Скопируй его в приложении Jarviss. Не пересылай и не публикуй токен.",
-            parse_mode="HTML",
-        )
 
     @dp.message(Command("jarviss_users"))
     async def list_users(message: types.Message):
@@ -228,30 +230,26 @@ def register(dp: Dispatcher, bot: Bot, is_owner) -> None:
                 )
                 if exists:
                     await conn.execute(
-                        "UPDATE jarviss_tokens SET revoked_at=now() "
-                        "WHERE telegram_id=$1 AND revoked_at IS NULL", target_id,
+                        "INSERT INTO jarviss_tokens (telegram_id, token_hash) VALUES ($1, $2)",
+                        target_id, _digest(token),
+                    )
+                    # Deliver the replacement before revoking the old token.
+                    # A Telegram delivery error rolls back this transaction.
+                    await bot.send_message(
+                        target_id,
+                        "🔐 Твой новый токен Jarviss. Старый токен будет отключён после доставки.\\n"
+                        f"<code>{token}</code>\\nСкопируй новый токен в приложение.",
+                        parse_mode="HTML",
                     )
                     await conn.execute(
-                        "INSERT INTO jarviss_tokens (telegram_id, token_hash) VALUES ($1, $2)",
+                        "UPDATE jarviss_tokens SET revoked_at=now() "
+                        "WHERE telegram_id=$1 AND token_hash <> $2 AND revoked_at IS NULL",
                         target_id, _digest(token),
                     )
         if not exists:
             await message.answer("Пользователь не найден. Сначала выдай ему приглашение.")
             return
-        try:
-            await bot.send_message(
-                target_id,
-                "🔐 Твой токен Jarviss заменён администратором. Старый токен больше не работает.\n"
-                f"<code>{token}</code>\nСкопируй новый токен в приложение.",
-                parse_mode="HTML",
-            )
-            await message.answer(f"Новый токен отправлен пользователю {target_id}.")
-        except Exception:
-            await message.answer(
-                "Не удалось написать пользователю. Он должен открыть чат с ботом через /start; "
-                "старый токен уже отозван, новый токен создан, но не доставлен. "
-                "Проверь доставку перед дальнейшим использованием."
-            )
+        await message.answer(f"Новый токен отправлен пользователю {target_id}.")
 
 
 async def authenticate_request(request):
