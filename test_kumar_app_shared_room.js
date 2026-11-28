@@ -5,8 +5,8 @@ const checks = [
   ['room state populates remote occupants', /case 'room_state':[\s\S]*?RT\.roomPlayers\[p\.uid\]/],
   ['remote movement updates occupant position', /case 'room_pos':[\s\S]*?RT\.roomPlayers\[m\.uid\]/],
   ['local room movement sends WebSocket intent', /function worldRoomStep[\s\S]*?rtSend\(\{t:'room_move',x,y\}\)/],
-  ['directional controls are rendered', /data-world-room-step="0,-5"[\s\S]*?data-world-room-step="5,0"/],
-  ['closing room sends leave intent', /worldRoomClose!==undefined\)\{rtSend\(\{t:'room_leave'\}\)/],
+  ['interior joystick replaces arrow-only controls', /id="kw-room-joy"[\s\S]*?id="kw-room-joy-knob"/],
+  ['closing room stops joystick and sends leave intent', /worldRoomClose!==undefined\)\{rtRoomInput\(0,0\);rtSend\(\{t:'room_leave'\}\)/],
   ['reconnect restores room membership', /if\(S\.worldRoom&&S\.worldRoom\.owner_uid\)rtSend\(\{t:'room_enter'/],
 ];
 let failed = 0;

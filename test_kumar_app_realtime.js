@@ -75,7 +75,12 @@ function build(){
     const map=fs.readFileSync(path.join(__dirname,"kumar_city_map.js"),"utf8");
     assert.match(map,/arrowup/);assert.match(map,/arrowdown/);assert.match(map,/arrowleft/);assert.match(map,/arrowright/);
     assert.match(map,/Math\.exp\(-dt\/85\)/);
-    assert.match(html,/Джойстик · WASD \/ стрелки/);
+    assert.match(html,/Джойстик для движения/);
+    assert.match(html,/#city-map\.kw-world-map\{position:relative;isolation:isolate/);
+    assert.match(html,/\.kw-joy\{position:absolute;z-index:6;left:clamp/);
+    assert.match(map,/position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0/);
+    assert.match(map,/Чистый вид сверху/);
+    assert.doesNotMatch(map,/const HEIGHT=/);
   });
   test("nearby building exposes a contextual entry action and sends a server-validated intent",async()=>{
     const x=build();await x.api.rtConnect(false);x.sockets[0].open();

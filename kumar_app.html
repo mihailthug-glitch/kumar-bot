@@ -577,21 +577,34 @@ body.reduce-motion .premium-frame{animation:none!important}
 .kw-room-scene:before{content:"";position:absolute;inset:8px;border:2px solid #8b6948;pointer-events:none}
 .kw-room-door{position:absolute;left:8%;bottom:-2px;width:13%;height:28%;display:grid;place-items:center;background:#63432e;border:3px solid #3b291e;border-bottom:0;border-radius:8px 8px 0 0;font-size:20px}
 .kw-room-window{position:absolute;right:9%;top:6%;width:23%;height:20%;display:grid;place-items:center;background:#8fd0dc;border:6px solid #f1e4c6;color:#27606a;font-size:25px}
+.kw-room-scene.kw-room-bank{background:repeating-linear-gradient(90deg,#d9c7a2 0 34px,#cdb78d 34px 36px),repeating-linear-gradient(0deg,#d9c7a2 0 34px,#cdb78d 34px 36px)}
+.kw-room-scene.kw-room-hospital{background:repeating-linear-gradient(0deg,#e8f0ed 0 28px,#d2e2dc 28px 30px),linear-gradient(90deg,#f4f7f5,#dce8e2)}
+.kw-room-scene.kw-room-police{background:repeating-linear-gradient(0deg,#9aa9b5 0 28px,#8293a1 28px 30px),linear-gradient(90deg,#b6c4ce,#8799a8)}
+.kw-room-scene.kw-room-supermarket{background:repeating-linear-gradient(90deg,#d7e2c2 0 30px,#bdcea7 30px 32px),linear-gradient(#e9efdc,#cbd9b9)}
+.kw-room-scene.kw-room-restaurant{background:repeating-linear-gradient(45deg,#8b6045 0 24px,#754d38 24px 26px),linear-gradient(#b98b60,#80543d)}
+.kw-room-scene.kw-room-home{background:repeating-linear-gradient(0deg,#b99a70 0 24px,#ad8d65 24px 26px)}
+.kw-room-actors{position:absolute;inset:0;pointer-events:none}
+.kw-room-player{z-index:3;transition:left .13s linear,top .13s linear;display:flex;flex-direction:column;align-items:center;gap:0;transform:translate(-50%,-50%);font-size:25px;line-height:1;filter:drop-shadow(0 3px 2px #0008)}
+.kw-room-player-name{max-width:90px;padding:2px 5px;margin-top:3px;border-radius:6px;background:#101820d9;color:#fff;font-size:9px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;filter:none}
+.kw-room-joy{position:absolute;z-index:8;left:12px;bottom:12px;width:104px;height:104px;border:2px solid #ffffff50;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 28%,#ffffff30,#101820c9);box-shadow:0 6px 18px #0009,inset 0 2px 7px #ffffff18;touch-action:none;user-select:none;-webkit-user-select:none}
+.kw-room-joy:after{content:"";position:absolute;width:62px;height:62px;border:1px solid #ffffff35;border-radius:50%;pointer-events:none}
+.kw-room-joy-knob{width:42px;height:42px;border-radius:50%;background:linear-gradient(145deg,#e4ff9b,#9dce37);border:2px solid #f4ffd8;box-shadow:0 3px 10px #0009;pointer-events:none;z-index:1;will-change:transform}
+.kw-room-scene .kw-room-door{z-index:2}
 .kw-room-editor{margin-top:10px;padding:9px;border:1px solid var(--bd);border-radius:12px;background:var(--s2)}.kw-room-editor>b{display:block;margin-bottom:5px;font-size:13px}.kw-room-furn{position:absolute;transform:translate(-50%,-50%);min-width:42px;min-height:36px;padding:5px 7px;border-radius:10px;background:#30251de8;border:1px solid #f3d4a0;color:#fff;font-size:18px;text-align:center;box-shadow:0 4px 10px #0007}
 .kw-room-emote{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;padding:3px 7px;font-size:19px;box-shadow:0 2px 8px #0002;white-space:nowrap;animation:kw-emote-pop .18s ease-out}@keyframes kw-emote-pop{from{opacity:0;transform:translate(-50%,5px) scale(.7)}to{opacity:1;transform:translate(-50%,0) scale(1)}}.kw-room-player{position:absolute;left:50%;bottom:8%;transform:translateX(-50%);font-size:27px;filter:drop-shadow(0 3px 2px #0008)}
 /* Kumar World: игровой viewport и мобильный виртуальный джойстик */
-#city-map.kw-world-map{height:min(66dvh,660px);min-height:410px;border-radius:20px;border:1px solid rgba(184,242,60,.18);background:#101820;overflow:hidden;touch-action:none;box-shadow:0 12px 34px #0006}
-.kw-joy{position:absolute;z-index:5;left:16px;bottom:16px;width:126px;height:126px;border-radius:50%;border:1px solid #ffffff38;background:radial-gradient(circle,#ffffff18,#101820a8);box-shadow:0 8px 24px #0008;touch-action:none;display:grid;place-items:center}
-.kw-joy:after{content:"";position:absolute;width:72px;height:72px;border:1px solid #ffffff22;border-radius:50%}
-.kw-joy-knob{width:48px;height:48px;border-radius:50%;background:linear-gradient(145deg,#d4ff70,#83bd24);border:2px solid #f4ffd8;box-shadow:0 4px 14px #0009;pointer-events:none;z-index:1}
+#city-map.kw-world-map{position:relative;isolation:isolate;width:100%;height:min(66dvh,660px);min-height:410px;border-radius:20px;border:1px solid rgba(184,242,60,.18);background:#101820;overflow:hidden;touch-action:none;box-shadow:0 12px 34px #0006}
+.kw-joy{position:absolute;z-index:6;left:clamp(12px,2.5vw,22px);bottom:clamp(12px,2.5vw,22px);width:116px;height:116px;border-radius:50%;border:2px solid #ffffff48;background:radial-gradient(circle at 35% 28%,#ffffff30 0%,#ffffff14 42%,#101820bd 100%);box-shadow:0 8px 24px #0009,inset 0 2px 8px #ffffff18;touch-action:none;user-select:none;-webkit-user-select:none;display:grid;place-items:center;pointer-events:auto}
+.kw-joy:after{content:"";position:absolute;width:68px;height:68px;border:1px solid #ffffff2c;border-radius:50%;pointer-events:none}
+.kw-joy-knob{width:46px;height:46px;border-radius:50%;background:linear-gradient(145deg,#e4ff9b 0%,#b5e94e 48%,#78ad20 100%);border:2px solid #f4ffd8;box-shadow:0 4px 14px #0009,inset 0 2px 4px #ffffff80;pointer-events:none;z-index:1;will-change:transform}
 .kw-world-hud{position:absolute;z-index:4;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none}
 .kw-world-hud span{background:#0b0d10c9;border:1px solid #ffffff22;border-radius:12px;padding:6px 10px;font-size:12px;font-weight:700;backdrop-filter:blur(8px)}
-.kw-world-tip{position:absolute;z-index:4;right:12px;bottom:20px;max-width:42%;padding:8px 10px;border-radius:12px;background:#0b0d10c9;border:1px solid #ffffff22;font-size:11px;color:#dce4d8;text-align:center;pointer-events:none}
+.kw-world-tip{position:absolute;z-index:4;right:12px;bottom:76px;max-width:42%;padding:8px 10px;border-radius:12px;background:#0b0d10c9;border:1px solid #ffffff22;font-size:11px;color:#dce4d8;text-align:center;pointer-events:none}
 .kw-world-interact{position:absolute;z-index:7;right:14px;bottom:18px;min-height:48px;padding:0 18px;border:1px solid #d4ff70;border-radius:15px;background:linear-gradient(145deg,#d4ff70,#8abf2e);color:#15200d;font-weight:900;box-shadow:0 8px 24px #0009;display:none;touch-action:manipulation}
 .kw-world-interact:active{transform:scale(.97)}
 .kw-world-tools{margin-top:12px;border:1px solid var(--bd);border-radius:14px;padding:10px 12px;background:#14181d}
 .kw-world-tools summary{font-weight:700;cursor:pointer;min-height:28px}
-@media(max-width:420px){#city-map.kw-world-map{height:64dvh;min-height:380px}.kw-joy{width:112px;height:112px;left:12px;bottom:12px}.kw-joy-knob{width:44px;height:44px}}
+@media(max-width:420px){#city-map.kw-world-map{height:64dvh;min-height:380px}.kw-joy{width:108px;height:108px;left:12px;bottom:12px}.kw-joy-knob{width:44px;height:44px}.kw-world-tip{bottom:76px;max-width:48%}}
 @media(min-width:700px){#city-map.kw-world-map{height:min(70dvh,720px)}}
 </style><style id="ks-css">
 /* ===== Kumar Social · дизайн 2.0 ===== */
@@ -1547,7 +1560,7 @@ function render(){
   $('#tabs').style.display=ksChat?'none':'';
   $('#top').style.display=ksChat?'none':'';
   if($('#player-fab'))$('#player-fab').style.display=ksChat?'none':'';
-  $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;ksRenderHook();
+  $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();if(S.tab==='world'&&S.worldRoom)setTimeout(()=>{bindRoomJoystick();rtRenderRoomActors()},0);const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;ksRenderHook();
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
@@ -1973,13 +1986,13 @@ document.addEventListener('click',async e=>{
   if(d.worldAdminGrant!==undefined){const uid=parseInt(document.getElementById('ag-uid')?.value,10),qty=parseInt(document.getElementById('ag-qty')?.value,10)||1,item=document.getElementById('ag-item')?.value,reason=(document.getElementById('ag-reason')?.value||'').trim();if(!uid||!item||reason.length<3)return toast('Нужны ID, предмет и причина (от 3 символов)','err');const r=await act('admin_world',{action:'grant_item',uid,item,qty,reason});if(r.ok)worldRefresh();return r}
   if(d.worldVisit!==undefined)return worldVisitHome(d.worldVisit);
   if(d.worldPublicEnter!==undefined)return worldEnterPublic(d.worldPublicEnter);
-  if(d.worldRoomClose!==undefined){rtSend({t:'room_leave'});RT.roomOwner=null;RT.roomPlayers={};S.worldRoom=null;return render()}
+  if(d.worldRoomClose!==undefined){rtRoomInput(0,0);rtSend({t:'room_leave'});RT.roomOwner=null;RT.roomPlayers={};S.worldRoom=null;return render()}
   if(d.worldRoomStep!==undefined){const v=String(d.worldRoomStep).split(',').map(Number);return worldRoomStep(v[0]||0,v[1]||0)}
   if(d.worldRoomEmote!==undefined)return rtSend({t:'room_emote',emote:String(d.worldRoomEmote)});
   if(d.worldBank){const r=await worldAct('bank_'+d.worldBank,{amount:Number(d.amount),tx_id:rid()});if(r.ok)toast(r.msg||'Операция выполнена');return r}
   if(d.worldHeal!==undefined){const r=await worldAct('hospital_heal',{tx_id:rid()});if(r.ok)toast(r.msg||'Лечение выполнено');return r}
   if(d.worldPolice!==undefined){const text=prompt('Опиши обращение (8–300 символов):');if(text===null)return;if(text.trim().length<8||text.trim().length>300)return toast('Нужно от 8 до 300 символов','err');return worldAct('police_report',{text})}
-  if(d.worldGotoShop!==undefined){S.worldRoom=null;rtSend({t:'room_leave'});S.tab='world';render();return}
+  if(d.worldGotoShop!==undefined){rtRoomInput(0,0);S.worldRoom=null;rtSend({t:'room_leave'});S.tab='world';render();return}
   if(d.worldUpgradeHome!==undefined)return worldAct('upgrade_home',{tx_id:rid()});
   if(d.worldFurn!==undefined)return worldAct('place_furniture',{item:d.worldFurn,tx_id:rid()});
   if(d.worldFurnMove!==undefined)return worldMoveFurniture(d.worldFurnMove,d.dx,d.dy,d.rotate);
@@ -2884,7 +2897,7 @@ function cityLifeCard(){
 /* ---------- Kumar World (этап 1): персонаж, карта Кумаргорода, присутствие ---------- */
 /* ---------- Kumar World realtime (этап 8): WebSocket-клиент ----------
    Сервер авторитетен: клиент шлёт только намерение (move), координаты принимает от сервера. */
-const RT={ws:null,connecting:false,retry:0,ping:null,retryT:null,helloT:null,moveT:null,moveVec:{x:0,y:0},online:false,status:'idle',me:null,players:{},names:{},lastRefresh:0,nearPlace:null,roomOwner:null,roomPlayers:{},roomMe:{x:50,y:76},roomEmotes:{}};
+const RT={ws:null,connecting:false,retry:0,ping:null,retryT:null,helloT:null,moveT:null,moveVec:{x:0,y:0},online:false,status:'idle',me:null,players:{},names:{},lastRefresh:0,nearPlace:null,roomOwner:null,roomPlayers:{},roomMe:{x:50,y:76},roomEmotes:{},roomMoveT:null,roomMoveVec:{x:0,y:0}};
 const RT_MAX_RETRY=8;
 const RT_HELLO_TIMEOUT=8000;
 function rtUrl(ticket){const proto=location.protocol==='https:'?'wss:':'ws:';return proto+'//'+location.host+'/ws?ticket='+encodeURIComponent(ticket)}
@@ -2971,6 +2984,7 @@ function rtScheduleRetry(){
   clearTimeout(RT.retryT);RT.retryT=setTimeout(()=>rtConnect(false),d);
 }
 function rtDisconnect(){
+  rtRoomInput(0,0);
   clearTimeout(RT.retryT);clearTimeout(RT.helloT);clearInterval(RT.ping);clearInterval(RT.moveT);RT.moveT=null;RT.moveVec={x:0,y:0};
   RT.retryT=null;RT.helloT=null;
   if(RT.ws){const w=RT.ws;RT.ws=null;w.onclose=null;w.onmessage=null;try{w.close()}catch(_){}}
@@ -2985,8 +2999,8 @@ function rtOnMsg(m){
     case 'pos':RT.players[m.uid]={x:m.x,y:m.y};break;
     case 'leave':delete RT.players[m.uid];break;
     case 'interaction':if(m.place)worldAct('move',{place:m.place});break;
-    case 'room_state':RT.roomOwner=String(m.owner);RT.roomPlayers={};(m.players||[]).forEach(p=>{RT.roomPlayers[p.uid]={x:p.x,y:p.y}});break;
-    case 'room_join':RT.roomPlayers[m.uid]={x:m.x,y:m.y};break;
+    case 'room_state':RT.roomOwner=String(m.owner);RT.roomPlayers={};(m.players||[]).forEach(p=>{RT.roomPlayers[p.uid]={x:p.x,y:p.y};rtMaybeRefreshNames(p.uid)});break;
+    case 'room_join':RT.roomPlayers[m.uid]={x:m.x,y:m.y};rtMaybeRefreshNames(m.uid);break;
     case 'room_pos':if(RT.roomPlayers[m.uid])RT.roomPlayers[m.uid]={x:m.x,y:m.y};break;
     case 'room_me':RT.roomMe={x:m.x,y:m.y};break;
     case 'room_emote':RT.roomEmotes[m.uid]={emoji:m.emoji,until:Date.now()+3200};break;
@@ -2994,6 +3008,7 @@ function rtOnMsg(m){
     case 'error':toast(m.msg,'err');break;
   }
   rtPushActors();
+  rtRenderRoomActors();
 }
 // имя и аватар неизвестного игрока берём из снимка мира (не чаще раза в 3 секунды)
 function rtMaybeRefreshNames(uid){if(RT.names[uid])return;const now=Date.now();if(now-RT.lastRefresh<3000)return;RT.lastRefresh=now;worldRefresh()}
@@ -3047,7 +3062,7 @@ function viewWorld(){
   const jobsBlock=`<h3 style="margin:14px 0 4px">💼 Работа</h3><p class="mu" style="font-size:12px;margin:0 0 4px">Дневной лимит профессий: ${fmt(jb.paid_today)} / ${fmt(jb.daily_cap)} 🚬</p><div class="bar"><div style="width:${Math.min(100,Math.round(jb.paid_today/jb.daily_cap*100))}%"></div></div>${jobList}`;
   const hd=w.home_detail;
   const room=S.worldRoom;
-  const roomHtml=room?`<div class="kw-room-backdrop"><section class="kw-room-card"><div class="row between"><div><b>${room.kind==='public'?`${esc(room.emoji||'🏢')} ${esc(room.title||room.place)}`:`🏠 ${esc(room.owner_is_me?'Твой дом':'Дом игрока')}`}</b><div class="mu" style="font-size:12px">${room.kind==='public'?esc(room.description||'Общественное помещение'):esc(room.place)+' · уровень '+esc(room.level)}</div></div><button class="btn alt sm" data-world-room-close="1">✕</button></div><div class="kw-room-scene"><div class="kw-room-door">🚪</div><div class="kw-room-window">▤</div>${(room.room?.furniture||[]).map(f=>`<div class="kw-room-furn" style="left:${Math.max(0,Math.min(100,+f.x||0))}%;top:${Math.max(0,Math.min(100,+f.y||0))}%;transform:translate(-50%,-50%) rotate(${Number(f.rotation)||0}deg)" title="${esc(f.title)}">${esc(f.emoji||f.title.split(' ')[0])}</div>`).join('')}${Object.entries(RT.roomPlayers||{}).filter(([id])=>String(id)!==String(me.uid)).map(([id,pos])=>`<div class="kw-room-player" style="left:${pos.x}%;top:${pos.y}%;transform:translate(-50%,-50%)" title="Игрок ${esc(id)}">${Date.now()<(RT.roomEmotes[id]?.until||0)?`<span class="kw-room-emote">${esc(RT.roomEmotes[id].emoji)}</span>`:''}${esc((RT.names[id]||{}).avatar||'👤')}</div>`).join('')}<div class="kw-room-player" style="left:${RT.roomMe.x}%;top:${RT.roomMe.y}%;transform:translate(-50%,-50%)">${Date.now()<(RT.roomEmotes[me.uid]?.until||0)?`<span class="kw-room-emote">${esc(RT.roomEmotes[me.uid].emoji)}</span>`:''}${esc(me.avatar||'🧑')}</div></div><div class="row" style="justify-content:center;gap:6px;margin-top:8px"><button class="btn alt sm" data-world-room-step="0,-5">↑</button><button class="btn alt sm" data-world-room-step="-5,0">←</button><button class="btn alt sm" data-world-room-step="0,5">↓</button><button class="btn alt sm" data-world-room-step="5,0">→</button></div><div class="row" style="justify-content:center;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn alt sm" data-world-room-emote="wave">👋 Привет</button><button class="btn alt sm" data-world-room-emote="dance">💃 Танец</button><button class="btn alt sm" data-world-room-emote="clap">👏 Хлопать</button><button class="btn alt sm" data-world-room-emote="laugh">😂 Смех</button><button class="btn alt sm" data-world-room-emote="heart">❤️ Сердце</button><button class="btn alt sm" data-world-room-emote="sit">🪑 Сесть</button></div>${room.kind==='public'&&room.place_id==='bank'?`<div class="card" style="margin-top:10px;padding:10px"><b>🏦 Банковский счёт</b><div class="mu" style="font-size:12px">На счёте: ${fmt(S.data.world?.bank_funds||0)} 🚬</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn alt sm" data-world-bank="deposit" data-amount="100">Внести 100</button><button class="btn alt sm" data-world-bank="deposit" data-amount="500">Внести 500</button><button class="btn alt sm" data-world-bank="withdraw" data-amount="100">Снять 100</button><button class="btn alt sm" data-world-bank="withdraw" data-amount="500">Снять 500</button></div></div>`:room.kind==='public'&&room.place_id==='hospital'?`<div class="card" style="margin-top:10px;padding:10px"><b>🏥 Медицинская помощь</b><div class="mu" style="font-size:12px">Здоровье: ${S.data.world?.me?.health??100}/100 · лечение +25 за 150 напасов</div><button class="btn sm" style="margin-top:8px" data-world-heal="1">Пройти лечение · 150 🚬</button></div>`:room.kind==='public'&&room.place_id==='police'?`<div class="card" style="margin-top:10px;padding:10px"><b>🚔 Дежурная часть</b><div class="mu" style="font-size:12px">Можно зарегистрировать обращение в городской журнал.</div><button class="btn alt sm" style="margin-top:8px" data-world-police="1">Подать обращение</button></div>`:room.kind==='public'&&room.place_id==='supermarket'?`<div class="card" style="margin-top:10px;padding:10px"><b>🛒 Магазин Kumar World</b><div class="mu" style="font-size:12px">Товары доступны в разделе магазина мира; покупка проводится через серверную экономику.</div><button class="btn alt sm" style="margin-top:8px" data-world-goto-shop="1">Открыть каталог мира</button></div>`:room.kind==='public'&&room.place_id==='restaurant'?`<div class="card" style="margin-top:10px;padding:10px"><b>🍽️ Ресторан</b><div class="mu" style="font-size:12px">Еда и напитки доступны в супермаркете; используй их из инвентаря для восстановления характеристик.</div></div>`:''}<p class="mu" style="font-size:12px;margin:8px 0 0">${room.room?.furniture?.length||0} объектов интерьера · ${Object.keys(RT.roomPlayers||{}).length+1} игроков в комнате · ${room.kind==='public'?'Общественное помещение':room.owner_is_me?'Ты можешь менять интерьер':'Режим просмотра'}</p>${room.owner_is_me&&(room.room?.furniture||[]).length?`<div class="kw-room-editor"><b>Расстановка мебели</b>${room.room.furniture.map(f=>`<div class="row between" style="gap:6px;padding:5px 0"><span class="grow" style="font-size:12px">${esc(f.title)}</span><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="-4" data-dy="0" style="min-height:34px">←</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="4" data-dy="0" style="min-height:34px">→</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="0" data-dy="-4" style="min-height:34px">↑</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="0" data-dy="4" style="min-height:34px">↓</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-rotate="90" style="min-height:34px">↻</button></div>`).join('')}</div>`:''}</section></div>`:'';
+  const roomHtml=room?`<div class="kw-room-backdrop"><section class="kw-room-card"><div class="row between"><div><b>${room.kind==='public'?`${esc(room.emoji||'🏢')} ${esc(room.title||room.place)}`:`🏠 ${esc(room.owner_is_me?'Твой дом':'Дом игрока')}`}</b><div class="mu" style="font-size:12px">${room.kind==='public'?esc(room.description||'Общественное помещение'):esc(room.place)+' · уровень '+esc(room.level)}</div></div><button class="btn alt sm" data-world-room-close="1">✕</button></div><div class="kw-room-scene kw-room-${esc(room.place_id||'home')}"><div class="kw-room-door">🚪</div><div class="kw-room-window">▤</div>${(room.room?.furniture||[]).map(f=>`<div class="kw-room-furn" style="left:${Math.max(0,Math.min(100,+f.x||0))}%;top:${Math.max(0,Math.min(100,+f.y||0))}%;transform:translate(-50%,-50%) rotate(${Number(f.rotation)||0}deg)" title="${esc(f.title)}">${esc(f.emoji||f.title.split(' ')[0])}</div>`).join('')}<div class="kw-room-actors" id="kw-room-actors"></div><div class="kw-room-joy" id="kw-room-joy" aria-label="Джойстик движения внутри здания"><div class="kw-room-joy-knob" id="kw-room-joy-knob"></div></div></div><div class="row" style="justify-content:center;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn alt sm" data-world-room-emote="wave">👋 Привет</button><button class="btn alt sm" data-world-room-emote="dance">💃 Танец</button><button class="btn alt sm" data-world-room-emote="clap">👏 Хлопать</button><button class="btn alt sm" data-world-room-emote="laugh">😂 Смех</button><button class="btn alt sm" data-world-room-emote="heart">❤️ Сердце</button><button class="btn alt sm" data-world-room-emote="sit">🪑 Сесть</button></div>${room.kind==='public'&&room.place_id==='bank'?`<div class="card" style="margin-top:10px;padding:10px"><b>🏦 Банковский счёт</b><div class="mu" style="font-size:12px">На счёте: ${fmt(S.data.world?.bank_funds||0)} 🚬</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn alt sm" data-world-bank="deposit" data-amount="100">Внести 100</button><button class="btn alt sm" data-world-bank="deposit" data-amount="500">Внести 500</button><button class="btn alt sm" data-world-bank="withdraw" data-amount="100">Снять 100</button><button class="btn alt sm" data-world-bank="withdraw" data-amount="500">Снять 500</button></div></div>`:room.kind==='public'&&room.place_id==='hospital'?`<div class="card" style="margin-top:10px;padding:10px"><b>🏥 Медицинская помощь</b><div class="mu" style="font-size:12px">Здоровье: ${S.data.world?.me?.health??100}/100 · лечение +25 за 150 напасов</div><button class="btn sm" style="margin-top:8px" data-world-heal="1">Пройти лечение · 150 🚬</button></div>`:room.kind==='public'&&room.place_id==='police'?`<div class="card" style="margin-top:10px;padding:10px"><b>🚔 Дежурная часть</b><div class="mu" style="font-size:12px">Можно зарегистрировать обращение в городской журнал.</div><button class="btn alt sm" style="margin-top:8px" data-world-police="1">Подать обращение</button></div>`:room.kind==='public'&&room.place_id==='supermarket'?`<div class="card" style="margin-top:10px;padding:10px"><b>🛒 Магазин Kumar World</b><div class="mu" style="font-size:12px">Товары доступны в разделе магазина мира; покупка проводится через серверную экономику.</div><button class="btn alt sm" style="margin-top:8px" data-world-goto-shop="1">Открыть каталог мира</button></div>`:room.kind==='public'&&room.place_id==='restaurant'?`<div class="card" style="margin-top:10px;padding:10px"><b>🍽️ Ресторан</b><div class="mu" style="font-size:12px">Еда и напитки доступны в супермаркете; используй их из инвентаря для восстановления характеристик.</div></div>`:''}<p class="mu" style="font-size:12px;margin:8px 0 0">${room.room?.furniture?.length||0} объектов интерьера · ${Object.keys(RT.roomPlayers||{}).length+1} игроков в комнате · ${room.kind==='public'?'Общественное помещение':room.owner_is_me?'Ты можешь менять интерьер':'Режим просмотра'}</p>${room.owner_is_me&&(room.room?.furniture||[]).length?`<div class="kw-room-editor"><b>Расстановка мебели</b>${room.room.furniture.map(f=>`<div class="row between" style="gap:6px;padding:5px 0"><span class="grow" style="font-size:12px">${esc(f.title)}</span><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="-4" data-dy="0" style="min-height:34px">←</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="4" data-dy="0" style="min-height:34px">→</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="0" data-dy="-4" style="min-height:34px">↑</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-dx="0" data-dy="4" style="min-height:34px">↓</button><button class="btn alt sm" data-world-furn-move="${f.index}" data-rotate="90" style="min-height:34px">↻</button></div>`).join('')}</div>`:''}</section></div>`:'';
   const furnOwned=(w.inventory||[]).filter(i=>i.id.startsWith('kw_furn_'));
   const homeDetail=hd?`<div style="margin:6px 0"><span class="mu" style="font-size:12px">Уровень ${esc(hd.level)}/${esc(hd.max_level)} · приватность: ${hd.privacy==='all'?'все':'только я'}</span></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><button class="btn alt sm" data-world-upgrade-home="1" ${hd.level>=hd.max_level?'disabled':''} style="min-height:40px">⬆ Улучшить</button><button class="btn alt sm" data-world-privacy="${hd.privacy==='all'?'nobody':'all'}" style="min-height:40px">${hd.privacy==='all'?'🔒 Закрыть для гостей':'🔓 Открыть для гостей'}</button></div>
@@ -3074,7 +3089,7 @@ ${tabsHtml}<div id="world-conn">${connBannerHtml()}</div>`;
       <div class="kw-world-hud"><span>🌍 KUMAR WORLD</span><span id="kw-online-count">● ${Object.keys(RT.players).length+ (RT.me?1:0)} в сети рядом</span></div>
       <div class="kw-joy" aria-label="Джойстик движения"><div class="kw-joy-knob"></div></div>
       <button id="kw-world-interact" class="kw-world-interact" data-world-interact="" type="button">Взаимодействовать</button>
-      <div class="kw-world-tip">Джойстик · WASD / стрелки<br>Подойди к зданию для входа</div>
+      <div class="kw-world-tip">Джойстик для движения<br>Подойди к зданию для входа</div>
     </div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:10px 0">${avatars}</div>
     <details class="kw-world-tools"><summary>📍 Районы, игроки и локации</summary><div style="padding-top:8px"><h3>Места</h3>${places}<h3 style="margin-top:12px">👥 Рядом</h3>${players}</div></details>
@@ -3089,6 +3104,37 @@ window.__KUMAR_WORLD_PICK=bid=>{if(!rtSend({t:'interact',place:bid}))toast('Не
 window.__KUMAR_WORLD_INTERACT=()=>{if(!RT.nearPlace)return;if(!rtSend({t:'interact',place:RT.nearPlace}))toast('Нет связи с миром. Подключаемся…','err')};
 async function worldVisitHome(uid){const r=await act('world',{action:'visit',uid:parseInt(uid,10)});if(r.ok&&r.visit){S.worldRoom=r.visit;RT.roomOwner=String(r.visit.owner_uid);RT.roomPlayers={};RT.roomMe={x:50,y:76};rtSend({t:'room_enter',owner:Number(r.visit.owner_uid)});S.data.world=r.world||S.data.world;render()}return r}
 async function worldEnterPublic(place){const r=await act('world',{action:'enter_public',place});if(r.ok&&r.interior){S.worldRoom=Object.assign({kind:'public',place:r.interior.title,owner_is_me:false,room:{furniture:r.interior.furniture,capacity:r.interior.capacity}},r.interior);RT.roomOwner='public:'+place;RT.roomPlayers={};RT.roomMe={x:50,y:76};rtSend({t:'room_enter',kind:'public',place});S.data.world=r.world||S.data.world;render()}return r}
+function rtRenderRoomActors(){
+  const layer=document.getElementById('kw-room-actors');if(!layer||!S.worldRoom)return;
+  const me=S.data.world?.me||{};
+  const actors=[];
+  for(const [id,pos] of Object.entries(RT.roomPlayers||{})){
+    if(String(id)===String(me.uid))continue;
+    const n=RT.names[id]||{};
+    actors.push(`<div class="kw-room-player" style="position:absolute;left:${Math.max(5,Math.min(95,+pos.x||50))}%;top:${Math.max(8,Math.min(92,+pos.y||50))}%" title="${esc(n.name||('Игрок '+id))}">${Date.now()<(RT.roomEmotes[id]?.until||0)?`<span class="kw-room-emote">${esc(RT.roomEmotes[id].emoji)}</span>`:''}${esc(n.avatar||'👤')}<span class="kw-room-player-name">${esc(n.name||('Игрок '+id))}</span></div>`);
+  }
+  actors.push(`<div class="kw-room-player" style="position:absolute;left:${RT.roomMe.x}%;top:${RT.roomMe.y}%">${Date.now()<(RT.roomEmotes[me.uid]?.until||0)?`<span class="kw-room-emote">${esc(RT.roomEmotes[me.uid].emoji)}</span>`:''}${esc(me.avatar||'🧑')}<span class="kw-room-player-name">Ты</span></div>`);
+  layer.innerHTML=actors.join('');
+}
+function rtRoomInput(x,y){
+  RT.roomMoveVec={x:Number(x)||0,y:Number(y)||0};
+  if(Math.hypot(RT.roomMoveVec.x,RT.roomMoveVec.y)<0.08){RT.roomMoveVec={x:0,y:0};clearInterval(RT.roomMoveT);RT.roomMoveT=null;return}
+  if(!RT.roomMoveT)RT.roomMoveT=setInterval(()=>{
+    if(!S.worldRoom||!RT.online){rtRoomInput(0,0);return}
+    const v=RT.roomMoveVec,mag=Math.hypot(v.x,v.y)||1,step=4.8;
+    const x=Math.max(5,Math.min(95,RT.roomMe.x+v.x/mag*step));
+    const y=Math.max(8,Math.min(92,RT.roomMe.y+v.y/mag*step));
+    rtSend({t:'room_move',x,y});
+  },150);
+}
+function bindRoomJoystick(){
+  const joy=document.getElementById('kw-room-joy'),knob=document.getElementById('kw-room-joy-knob');
+  if(!joy||joy.dataset.bound)return;joy.dataset.bound='1';let active=null,cx=0,cy=0;
+  const stop=()=>{active=null;knob.style.transform='translate(0,0)';rtRoomInput(0,0)};
+  const move=e=>{if(active!==e.pointerId)return;const max=joy.clientWidth*.32;let dx=e.clientX-cx,dy=e.clientY-cy,d=Math.hypot(dx,dy);if(d>max){dx*=max/d;dy*=max/d}knob.style.transform=`translate(${dx}px,${dy}px)`;rtRoomInput(dx/max,dy/max)};
+  joy.addEventListener('pointerdown',e=>{e.preventDefault();active=e.pointerId;joy.setPointerCapture(e.pointerId);const r=joy.getBoundingClientRect();cx=r.left+r.width/2;cy=r.top+r.height/2;move(e)});
+  joy.addEventListener('pointermove',move);joy.addEventListener('pointerup',stop);joy.addEventListener('pointercancel',stop);joy.addEventListener('lostpointercapture',stop);
+}
 function worldRoomStep(dx,dy){if(!S.worldRoom||!RT.online)return;const x=Math.max(5,Math.min(95,RT.roomMe.x+dx)),y=Math.max(8,Math.min(92,RT.roomMe.y+dy));rtSend({t:'room_move',x,y})}
 async function worldMoveFurniture(index,dx,dy,rotate){
   const room=S.worldRoom;if(!room||!room.owner_is_me)return toast('Менять мебель может только владелец дома','err');
