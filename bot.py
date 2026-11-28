@@ -9617,9 +9617,63 @@ async def kumar_donor_daily_rewards_loop():
             print(f"[donate] daily reward loop error: {exc!r}")
         await asyncio.sleep(3600)
 
+JARVIS_TOKEN = os.environ.get("JARVIS_TOKEN", "").strip()
+JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Джарвис на Android-телефоне хозяина. Ты управляешь телефоном командами.
+Отвечай СТРОГО одним JSON-объектом без markdown и пояснений:
+{"say": "короткая фраза для озвучки на русском в стиле Кумара (до 12 слов)", "actions": [ ... ], "continue": false}
+Типы действий в actions:
+{"type":"open_app","name":"название приложения как на телефоне, например YouTube, Telegram, Chrome, Настройки"}
+{"type":"call","contact":"имя из контактов"} или {"type":"call","number":"+48123456789"}
+{"type":"sms","to":"номер или имя","text":"текст"}  (откроет окно SMS, отправляет человек)
+{"type":"alarm","hour":7,"minute":30,"label":""}
+{"type":"timer","seconds":300}
+{"type":"open_url","url":"https://..."}
+{"type":"search","query":"запрос"}  (поиск в Google)
+{"type":"click","text":"текст кнопки или элемента на экране"}
+{"type":"type","text":"что ввести в активное поле"}
+{"type":"enter"}  (нажать Enter/Поиск в поле)
+{"type":"scroll","dir":"down"|"up"}
+{"type":"back"} {"type":"home"} {"type":"recents"} {"type":"notifications"}
+{"type":"wait","ms":1000}
+Если для следующего шага нужно ВИДЕТЬ экран (нажать кнопку внутри приложения), выполни доступные действия и поставь "continue": true — в ответ придёт список текста с экрана (поле "Экран"). Когда задача выполнена, ставь "continue": false.
+Для простых команд (открыть приложение, будильник, звонок) сразу continue=false. Если команда непонятна или это просто болтовня — actions пустой, в "say" ответь по-кумарски кратко.
+Никогда не придумывай номера телефонов. Опасные действия (платежи, удаление данных) не выполняй, скажи об этом в say."""
+
+
+async def jarvis_handler(request):
+    if not JARVIS_TOKEN or request.headers.get("Authorization", "") != f"Bearer {JARVIS_TOKEN}":
+        return web.json_response({"say": "Нет доступа, братан. Проверь токен.", "actions": [], "continue": False}, status=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"say": "Кривой запрос.", "actions": [], "continue": False}, status=400)
+    text = str(data.get("text", ""))[:500]
+    screen = str(data.get("screen", ""))[:3000]
+    history = str(data.get("history", ""))[:1500]
+    step = int(data.get("step", 0) or 0)
+    prompt = f"Команда хозяина: {text}\nШаг: {step}\nУже выполнено: {history or '—'}\nЭкран:\n{screen or '(не запрашивался)'}"
+    raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM)
+    result = None
+    try:
+        a, b = raw.find("{"), raw.rfind("}")
+        if a != -1 and b > a:
+            result = json.loads(raw[a:b + 1])
+    except Exception:
+        result = None
+    if not isinstance(result, dict):
+        return web.json_response({"say": raw[:200], "actions": [], "continue": False})
+    acts = result.get("actions")
+    return web.json_response({
+        "say": str(result.get("say", ""))[:300],
+        "actions": acts if isinstance(acts, list) else [],
+        "continue": bool(result.get("continue", False)),
+    })
+
+
 async def start_web_server():
     app = web.Application()
     kumar_webapp.register(app, sys.modules[__name__])
+    app.router.add_post("/jarvis", jarvis_handler)
     app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё пишет в базу!"))
     runner = web.AppRunner(app)
     await runner.setup()
