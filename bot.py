@@ -9649,6 +9649,7 @@ JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Д
 Если для следующего шага нужно ВИДЕТЬ экран (нажать кнопку внутри приложения), выполни доступные действия и поставь "continue": true — в ответ придёт список текста с экрана (поле "Экран"). Когда задача выполнена, ставь "continue": false.
 Для простых команд (открыть приложение, чат, подготовить сообщение, будильник, таймер, медиа, блокировка экрана) сразу continue=false. Для звонков в мессенджерах открывай нужный чат, не пытайся совершить звонок скрытно. Сообщения только подготавливай, никогда не отправляй без явного подтверждения человека.
 Если нет номера с кодом страны или username, не выдумывай их: попроси уточнить контакт. Не подменяй WhatsApp, Telegram и Viber друг другом.
+Если пользователь задаёт вопрос, просит объяснить, посоветовать, посчитать или рассказать — actions пустой, а в "say" дай настоящий полезный ответ по существу (до 60 слов, 1-4 коротких предложения), пиши так, как говорят вслух: без markdown, списков, эмодзи и ссылок. Не говори "не знаю", если можешь ответить; если данные могли устареть — честно скажи об этом.
 Если команда непонятна или это просто болтовня — actions пустой, в "say" ответь по-кумарски кратко.
 Никогда не придумывай номера телефонов. Опасные действия (платежи, удаление данных) не выполняй, скажи об этом в say."""
 
@@ -9667,6 +9668,9 @@ async def jarvis_handler(request):
     step = int(data.get("step", 0) or 0)
     prompt = f"Команда пользователя Telegram ID {jarviss_user_id}: {text}\nШаг: {step}\nУже выполнено: {history or '—'}\nЭкран:\n{screen or '(не запрашивался)'}"
     raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM)
+    ai_failed = "недоступны" in (raw or "").lower() and "gemini" in (raw or "").lower()
+    if ai_failed:
+        return web.json_response({"say": "", "actions": [], "continue": False, "ai_failed": True})
     result = None
     try:
         a, b = raw.find("{"), raw.rfind("}")
@@ -9675,19 +9679,48 @@ async def jarvis_handler(request):
     except Exception:
         result = None
     if not isinstance(result, dict):
-        return web.json_response({"say": raw[:200], "actions": [], "continue": False})
+        return web.json_response({"say": raw[:700], "actions": [], "continue": False})
     acts = result.get("actions")
     return web.json_response({
-        "say": str(result.get("say", ""))[:300],
+        "say": str(result.get("say", ""))[:700],
         "actions": acts if isinstance(acts, list) else [],
         "continue": bool(result.get("continue", False)),
     })
+
+
+async def jarvis_tts_handler(request):
+    """Нейроголос для Jarviss: возвращает MP3 (Edge TTS, мужской голос)."""
+    if await jarviss_auth.authenticate_request(request) is None:
+        return web.Response(status=401, text="no access")
+    try:
+        data = await request.json()
+    except Exception:
+        return web.Response(status=400, text="bad request")
+    text = re.sub(r"\s+", " ", str(data.get("text", ""))).strip()[:900]
+    if not text:
+        return web.Response(status=400, text="empty")
+    try:
+        import edge_tts
+        voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
+        comm = edge_tts.Communicate(text, voice, rate=os.environ.get("JARVIS_TTS_RATE", "+8%"), pitch=os.environ.get("JARVIS_TTS_PITCH", "-2Hz"))
+        chunks = []
+        async for ch in comm.stream():
+            if ch.get("type") == "audio" and ch.get("data"):
+                chunks.append(ch["data"])
+        audio = b"".join(chunks)
+    except Exception as exc:
+        print(f"[jarvis tts] {exc!r}")
+        return web.Response(status=503, text="tts unavailable")
+    if not audio:
+        return web.Response(status=503, text="empty audio")
+    return web.Response(body=audio, content_type="audio/mpeg")
 
 
 async def start_web_server():
     app = web.Application()
     kumar_webapp.register(app, sys.modules[__name__])
     app.router.add_post("/jarvis", jarvis_handler)
+    app.router.add_post("/jarvis_tts", jarvis_tts_handler)
     app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё пишет в базу!"))
     runner = web.AppRunner(app)
     await runner.setup()
