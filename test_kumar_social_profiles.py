@@ -1,4 +1,6 @@
 """Profile updates and asynchronous topic-aware character replies."""
+import os
+os.environ.setdefault("KUMREDDIT_NPC_ENABLED", "1")  # тесты проверяют генерацию NPC
 import asyncio
 import json
 import unittest

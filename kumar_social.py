@@ -1,5 +1,6 @@
 """Shared Kumreddit state; public identities are separate from Telegram authentication."""
 import asyncio
+import os
 import json
 import random
 import re
@@ -8,6 +9,13 @@ import logging
 from datetime import datetime, timezone
 import uuid
 from kumar_gameplay import RuleError
+
+# NPC-жители Kumreddit (темы часа и ответы виртуальных персонажей через ИИ) тратят токены.
+# По умолчанию ВЫКЛЮЧЕНЫ. Включить обратно: переменная окружения KUMREDDIT_NPC_ENABLED=1.
+# Уже опубликованные посты и комментарии не удаляются, ответы реальным игрокам не затрагиваются.
+def npc_enabled() -> bool:
+    return os.environ.get("KUMREDDIT_NPC_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
+
 
 RNG = random.Random()
 GEN_LOCK = asyncio.Lock()
@@ -557,6 +565,7 @@ class Kumreddit:
 
 async def generate_hour(B):
     """One shared thread per UTC hour, with an authored fallback on provider failure."""
+    if not npc_enabled(): return False
     game = Kumreddit(B)
     slot = int(game.now//3600)
     if game.data.get('last_hour',-1) >= slot or GEN_LOCK.locked(): return False
@@ -624,6 +633,7 @@ async def contextual_reply(B, post, author):
 
 async def generate_due_replies(B):
     """Generate outside mutations, then recheck the post after every await."""
+    if not npc_enabled(): return
     if REPLY_LOCK.locked(): return
     async with REPLY_LOCK:
         game = Kumreddit(B);game.seed()

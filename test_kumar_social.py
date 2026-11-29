@@ -1,4 +1,6 @@
 """Persistent social graph, authenticated authorship and hourly generation regressions."""
+import os
+os.environ.setdefault("KUMREDDIT_NPC_ENABLED", "1")  # тесты проверяют генерацию NPC
 import asyncio
 import json
 import tempfile
