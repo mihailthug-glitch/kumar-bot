@@ -6,6 +6,8 @@ on:
     paths:
       - "bot.py"
       - "jarviss_auth.py"
+      - "jarviss_messenger_api.py"
+      - "kumar_messenger.py"
       - ".github/workflows/jarviss-auth-check.yml"
   push:
     branches: [jarviss-invite-auth]
@@ -23,4 +25,4 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile Python sources
-        run: python -m py_compile bot.py jarviss_auth.py
+        run: python -m py_compile bot.py jarviss_auth.py jarviss_messenger_api.py kumar_messenger.py
