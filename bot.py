@@ -9757,12 +9757,65 @@ async def jarvis_tts_handler(request):
     return web.Response(body=audio, content_type="audio/mpeg")
 
 
+async def jarvis_tts_stream_handler(request):
+    """Потоковая нейроозвучка: MP3 отправляется клиенту по мере генерации Edge TTS."""
+    if await jarviss_auth.authenticate_request(request) is None:
+        return web.Response(status=401, text="no access")
+    try:
+        data = await request.json()
+    except Exception:
+        return web.Response(status=400, text="bad request")
+    text = re.sub(r"\\s+", " ", str(data.get("text", ""))).strip()[:900]
+    if not text:
+        return web.Response(status=400, text="empty")
+    try:
+        import edge_tts
+        voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
+        comm = edge_tts.Communicate(
+            text, voice,
+            rate=os.environ.get("JARVIS_TTS_RATE", "+8%"),
+            pitch=os.environ.get("JARVIS_TTS_PITCH", "-2Hz")
+        )
+        response = web.StreamResponse(
+            status=200,
+            headers={
+                "Content-Type": "audio/mpeg",
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            },
+        )
+        await response.prepare(request)
+        sent = 0
+        async for chunk in comm.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                audio = chunk["data"]
+                await response.write(audio)
+                sent += len(audio)
+        if sent == 0:
+            print("[jarvis tts stream] Edge TTS returned no audio")
+        await response.write_eof()
+        return response
+    except (ConnectionResetError, asyncio.CancelledError):
+        print("[jarvis tts stream] client disconnected")
+        raise
+    except Exception as exc:
+        print(f"[jarvis tts stream] {exc!r}")
+        if "response" not in locals():
+            return web.Response(status=503, text="tts unavailable")
+        try:
+            await response.write_eof()
+        except Exception:
+            pass
+        return response
+
+
 async def start_web_server():
     app = web.Application()
     kumar_webapp.register(app, sys.modules[__name__])
     jarviss_messenger_api.register(app, sys.modules[__name__])
     app.router.add_post("/jarvis", jarvis_handler)
     app.router.add_post("/jarvis_tts", jarvis_tts_handler)
+    app.router.add_post("/jarvis_tts_stream", jarvis_tts_stream_handler)
     app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё пишет в базу!"))
     runner = web.AppRunner(app)
     await runner.setup()
