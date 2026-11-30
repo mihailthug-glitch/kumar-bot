@@ -9765,7 +9765,7 @@ async def jarvis_tts_stream_handler(request):
         data = await request.json()
     except Exception:
         return web.Response(status=400, text="bad request")
-    text = re.sub(r"\\s+", " ", str(data.get("text", ""))).strip()[:900]
+    text = re.sub(r"\s+", " ", str(data.get("text", ""))).strip()[:900]
     if not text:
         return web.Response(status=400, text="empty")
     try:
