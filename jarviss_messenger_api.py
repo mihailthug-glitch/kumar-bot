@@ -86,12 +86,16 @@ def register(app: web.Application, B) -> None:
             return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
 
         try:
+            try:
+                B.get_user_economy(int(uid))["last_active_ts"] = time.time()
+            except Exception:
+                pass
             if body.get("view") is True or body.get("_view") is True:
                 section = str(body.get("section") or "list").strip().lower()
                 if section == "users":
                     result = KumarDiscover(B).view(uid, {
                         "section": "search",
-                        "q": str(body.get("q") or "")[:64],
+                        "q": (str(body.get("q") or "").strip()[1:] if str(body.get("q") or "").strip().lower().startswith("k") and str(body.get("q") or "").strip()[1:].isdigit() else str(body.get("q") or "").strip())[:64],
                         "limit": max(1, min(30, int(body.get("limit") or 20))),
                     })
                 elif section == "profile":
