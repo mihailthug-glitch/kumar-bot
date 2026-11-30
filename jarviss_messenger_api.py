@@ -15,7 +15,7 @@ from kumar_communities import KumarDiscover
 from kumar_gameplay import RuleError
 from kumar_identity import public_user
 from kumar_messenger import KumarMessenger, root as messenger_root
-from kumar_webapp import KumarWebApi
+from kumar_webapp import KumarWebApi, RateLimiter
 
 
 class MessengerHub:
@@ -60,6 +60,7 @@ class MessengerHub:
 def register(app: web.Application, B) -> None:
     hub = MessengerHub()
     api = KumarWebApi(B)
+    limiter = RateLimiter(limit=60, window=10.0)
 
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status,
@@ -76,6 +77,8 @@ def register(app: web.Application, B) -> None:
         uid = await authenticate(request)
         if uid is None:
             return reply({"ok": False, "msg": "Нет доступа. Проверь личный токен Jarviss."}, 401)
+        if not limiter.allow(int(uid)):
+            return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
         if request.content_length is not None and request.content_length > 300_000:
             return reply({"ok": False, "msg": "Запрос слишком большой."}, 413)
         try:
