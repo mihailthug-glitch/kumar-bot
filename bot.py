@@ -9656,6 +9656,36 @@ JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Д
 Никогда не придумывай номера телефонов. Опасные действия (платежи, удаление данных) не выполняй, скажи об этом в say."""
 
 
+async def jarvis_fast_reply(prompt: str, sys_prompt: str) -> str | None:
+    """Гонка провайдеров: самые быстрые стартуют сразу, остальные подстраховывают с небольшой задержкой. Побеждает первый непустой ответ."""
+    plan = [(groq_chat_fallback, 0.0), (cerebras_chat_fallback, 0.0), (mistral_chat_fallback, 0.7),
+            (nvidia_chat_fallback, 1.1), (openrouter_chat_fallback, 1.5), (openai_chat_fallback, 2.0)]
+
+    async def run(fn, delay):
+        if delay:
+            await asyncio.sleep(delay)
+        return await fn(prompt, sys_prompt)
+
+    tasks = [asyncio.create_task(run(fn, delay)) for fn, delay in plan]
+    pending = set(tasks)
+    try:
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED, timeout=20)
+            if not done:
+                break
+            for task in done:
+                try:
+                    answer = task.result()
+                except Exception:
+                    answer = None
+                if answer:
+                    return answer
+    finally:
+        for task in tasks:
+            task.cancel()
+    return None
+
+
 async def jarvis_handler(request):
     jarviss_user_id = await jarviss_auth.authenticate_request(request)
     if jarviss_user_id is None:
@@ -9670,7 +9700,11 @@ async def jarvis_handler(request):
     step = int(data.get("step", 0) or 0)
     memory_ctx = str(data.get("memory", ""))[:2500]
     prompt = f"Команда пользователя Telegram ID {jarviss_user_id}: {text}\nПамять и недавний разговор:\n{memory_ctx or '—'}\nШаг: {step}\nУже выполнено: {history or '—'}\nЭкран:\n{screen or '(не запрашивался)'}"
-    raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM)
+    raw = None
+    if os.environ.get("JARVIS_FAST", "1") != "0":
+        raw = await jarvis_fast_reply(prompt, JARVIS_SYSTEM)
+    if not raw:
+        raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM)
     ai_failed = "недоступны" in (raw or "").lower() and "gemini" in (raw or "").lower()
     if ai_failed:
         return web.json_response({"say": "", "actions": [], "continue": False, "ai_failed": True})
