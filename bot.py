@@ -9784,6 +9784,7 @@ async def jarvis_tts_stream_handler(request):
                 "X-Accel-Buffering": "no",
             },
         )
+        response.enable_chunked_encoding()
         await response.prepare(request)
         sent = 0
         async for chunk in comm.stream():
