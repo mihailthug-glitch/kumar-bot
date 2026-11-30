@@ -23,6 +23,18 @@ PAGE_SIZE = 40
 TYPING_TTL = 6.0
 RATE_MSG_PER_MIN = 40
 
+# Optional realtime publisher installed by the aiohttp application at startup.
+EVENT_SINK = None
+
+
+def _emit_event(B, conv_id: str, event: dict) -> None:
+    sink = EVENT_SINK
+    if callable(sink):
+        try:
+            sink(B, str(conv_id), event)
+        except Exception:
+            pass
+
 
 def _now() -> float:
     return time.time()
@@ -549,7 +561,9 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
     except Exception:
         pass
 
-    return {"message": _pack_message(B, msg, viewer, _Ctx(B, viewer, m, cid)), "ok": True}
+    packed = _pack_message(B, msg, viewer, _Ctx(B, viewer, m, cid))
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid})
+    return {"message": packed, "ok": True}
 
 
 def edit_message(B, viewer: int, cid: str, mid: str, text: str) -> dict:
@@ -642,6 +656,7 @@ def mark_read(B, viewer: int, cid: str, last_id: str | None = None) -> dict:
             info["last_read_ts"] = ts
             info["last_read_id"] = target.get("id") or ""
     info["last_delivered_ts"] = max(float(info.get("last_delivered_ts") or 0), float(info.get("last_read_ts") or 0))
+    _emit_event(B, cid, {"t": "read", "conv_id": cid, "uid": int(viewer), "last_read_id": info.get("last_read_id")})
     return {"ok": True, "last_read_id": info.get("last_read_id"), "unread": _unread_count(info, msgs, viewer)}
 
 
@@ -653,6 +668,7 @@ def set_typing(B, viewer: int, cid: str) -> dict:
     t[_uid(viewer)] = now
     for k in [k for k, ts in t.items() if now - float(ts or 0) > 60]:  # чистим устаревшее
         t.pop(k, None)
+    _emit_event(B, cid, {"t": "typing", "conv_id": cid, "uid": int(viewer)})
     return {"ok": True}
 
 

@@ -43,6 +43,7 @@ import kumar_chat
 import kumar_welcome
 import kumar_account_ai
 import jarviss_auth
+import jarviss_messenger_api
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -9759,6 +9760,7 @@ async def jarvis_tts_handler(request):
 async def start_web_server():
     app = web.Application()
     kumar_webapp.register(app, sys.modules[__name__])
+    jarviss_messenger_api.register(app, sys.modules[__name__])
     app.router.add_post("/jarvis", jarvis_handler)
     app.router.add_post("/jarvis_tts", jarvis_tts_handler)
     app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё пишет в базу!"))
