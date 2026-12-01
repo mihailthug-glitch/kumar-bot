@@ -211,6 +211,7 @@ def register(app: web.Application, B) -> None:
                 elif action in ("leave", "decline", "end"):
                     if action == "end" and int(uid) != int(call["caller"]):
                         return reply({"ok": False, "msg": "Завершить звонок для всех может инициатор."}, 403)
+                    notify_peers = set(call["participants"]) - {int(uid)}
                     call["joined"].discard(int(uid))
                     if action in ("leave", "decline"):
                         call["participants"].discard(int(uid))
@@ -221,7 +222,7 @@ def register(app: web.Application, B) -> None:
                               "call_id": call_id, "uid": int(uid)}
                 else:
                     notice = {"t": "call_state", "call_id": call_id}
-                for peer in call["participants"]:
+                for peer in notify_peers:
                     if peer == int(uid): continue
                     for peer_ws in tuple(hub.clients.get(peer, ())):
                         try: await peer_ws.send_json(notice)
