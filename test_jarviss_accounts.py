@@ -183,7 +183,7 @@ class AccountsTest(unittest.TestCase):
         run(acc.register_core("1.1.1.1", "mike_01", "strongpass1"))
         run(acc.register_core("1.1.1.2", "michael", "strongpass2"))
         run(acc.register_core("1.1.1.3", "other", "strongpass3"))
-        found = run(acc.search_accounts("@mik", 10))
+        found = run(acc.search_accounts("@mi", 10))
         self.assertEqual([x["username"] for x in found], ["michael", "mike_01"])
         self.assertTrue(all(x["account_id"] > 0 for x in found))
         self.assertEqual(run(acc.search_accounts("x", 10)), [])
