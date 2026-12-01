@@ -48,6 +48,7 @@ from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 from kumar_gameplay import Gameplay, RuleError, pet_defaults, pet_bonus, pet_xp, BREEDS
+from kumar_gangster import should_interject, maybe_extort, OPENERS, TAUNTS
 
 try:
     from zoneinfo import ZoneInfo
@@ -8796,8 +8797,11 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         )
         is_called_by_name = "кумар" in text_lower or "напасович" in text_lower
 
-        if not (is_mentioned or is_reply_to_bot or is_called_by_name or is_personal_stat_ask):
+        direct_call = bool(is_mentioned or is_reply_to_bot or is_called_by_name or is_personal_stat_ask)
+        if not direct_call and not should_interject(sys.modules[__name__], message.chat.id, now_local().timestamp(), mentioned=False):
             return
+    else:
+        direct_call = True
 
     vibe = random.choice(CURRENT_VIBES)
     personalize = kumar_os_module_enabled(sender_id, "ai_memory") and get_user_economy(sender_id)["os_settings"].get("memory_enabled", True)
@@ -8826,9 +8830,35 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
             + "\n- ".join(last_replies)
         )
 
+    gangster_event = None
+    gangster_line = ""
+    if message.chat.type in ("group", "supergroup"):
+        gangster_event = maybe_extort(sys.modules[__name__], sender_id, now_local().timestamp())
+        if gangster_event and gangster_event.get("success"):
+            gangster_line = (
+                f"\nСЮЖЕТНОЕ ИГРОВОЕ СОБЫТИЕ: Кумар только что отжал у собеседника "
+                f"{gangster_event['amount']} ИГРОВЫХ напасов и положил их в свою игровую казну. "
+                "Объяви это нагло, коротко и смешно. Это внутриигровая валюта, не реальные деньги.\n"
+            )
+        elif gangster_event:
+            gangster_line = "\nСЮЖЕТНОЕ ИГРОВОЕ СОБЫТИЕ: Кумар попытался стрясти дань, но тип не повёлся. Подколи его и отступи до следующего раза.\n"
+
+    gangster_style = (
+        "\\nОБРАЗ KUMAR GANGSTER MODE: ты грозный, наглый районный тип с острым языком. "
+        "Матерись естественно и разнообразно, не в каждой фразе; используй жёсткий стёб, дерзкие предъявы, "
+        "короткие словесные наезды и неожиданные панчи. Не будь вежливым корпоративным помощником. "
+        "Сам иногда врывайся в беседу, цепляйся к деталям и провоцируй дружеский словесный замес. "
+        "Не повторяй одинаковые оскорбления, заходы и конструкции. Не угрожай реальным насилием, "
+        "не трави по защищённым признакам и не выдавай игровые действия за реальные. "
+        f"Случайный заход для вдохновения: {random.choice(OPENERS)} "
+        f"Случайный подкол для вдохновения: {random.choice(TAUNTS)} "
+        "Не копируй эти строки дословно, придумай свежую реплику.\\n"
+    )
+
     prompt = (
-        f"Твой текущий вайб прямо сейчас: {vibe}\n\n"
-        f"{sender_stats}\n\n"
+        f"{gangster_style}{gangster_line}"
+        f"Твой текущий вайб прямо сейчас: {vibe}\\n\\n"
+        f"{sender_stats}\\n\\n"
         f"ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ, ПРОФИЛЬ СОБЕСЕДНИКА И ОПЫТ ОТ ДРУГИХ ЛЮДЕЙ:\n{memory_context}"
         f"{archive_block}"
         f"{anti_repeat_block}\n\n"
