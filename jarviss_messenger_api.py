@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -198,7 +201,7 @@ def register(app: web.Application, B) -> None:
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "conv_id": conv_id,
                     "participants": sorted(participants), "joined": [int(uid)], "video": call["video"],
-                    "ice_servers": _ice_servers()}})
+                    "ice_servers": _ice_servers(int(uid))}})
             if action in ("join", "decline", "leave", "end", "state"):
                 call = hub.calls.get(call_id)
                 if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
@@ -255,14 +258,29 @@ def register(app: web.Application, B) -> None:
         except (TypeError, ValueError):
             return reply({"ok": False, "msg": "Некорректные параметры звонка."}, 400)
 
-    def _ice_servers():
+    def _ice_servers(uid: int):
         import os
         servers = [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]
         turn_urls = [x.strip() for x in os.environ.get("KUMAR_TURN_URLS", "").split(",") if x.strip()]
-        turn_user = os.environ.get("KUMAR_TURN_USERNAME", "")
-        turn_pass = os.environ.get("KUMAR_TURN_CREDENTIAL", "")
-        if turn_urls and turn_user and turn_pass:
-            servers.append({"urls": turn_urls, "username": turn_user, "credential": turn_pass})
+        turn_secret = os.environ.get("KUMAR_TURN_SECRET", "")
+        if turn_urls and turn_secret:
+            # Coturn REST API credentials: username is expiry:uid and the password
+            # is Base64(HMAC-SHA1(shared-secret, username)). Credentials expire
+            # automatically, limiting the damage if a client extracts them.
+            try:
+                ttl = max(300, min(86400, int(os.environ.get("KUMAR_TURN_CREDENTIAL_TTL", "3600"))))
+            except (TypeError, ValueError):
+                ttl = 3600
+            username = f"{int(time.time()) + ttl}:{int(uid)}"
+            digest = hmac.new(turn_secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha1).digest()
+            credential = base64.b64encode(digest).decode("ascii")
+            servers.append({"urls": turn_urls, "username": username, "credential": credential})
+        else:
+            # Backward-compatible static credentials for existing deployments.
+            turn_user = os.environ.get("KUMAR_TURN_USERNAME", "")
+            turn_pass = os.environ.get("KUMAR_TURN_CREDENTIAL", "")
+            if turn_urls and turn_user and turn_pass:
+                servers.append({"urls": turn_urls, "username": turn_user, "credential": turn_pass})
         return servers
 
     async def ticket_handler(request):
