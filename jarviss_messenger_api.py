@@ -114,6 +114,8 @@ def register(app: web.Application, B) -> None:
                             account_uid = -int(account["account_id"])
                             account_econ = B.get_user_economy(account_uid)
                             account_econ["os_username"] = account["username"]
+                            if not str(account_econ.get("nickname") or "").strip():
+                                account_econ["nickname"] = account["username"]
                             card = public_user(B, account_uid, viewer_id=uid, econ=account_econ)
                             card["username"] = account["username"]
                             card["messenger_account"] = True
