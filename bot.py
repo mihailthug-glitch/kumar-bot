@@ -8842,8 +8842,8 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
             )
         elif gangster_event:
             gangster_line = "\nСЮЖЕТНОЕ ИГРОВОЕ СОБЫТИЕ: Кумар попытался стрясти дань, но тип не повёлся. Подколи его и отступи до следующего раза.\n"
-        if gangster_event:
-            await save_memory_to_storage(reason="Kumar gangster event")
+        if gangster_event or not direct_call:
+            await save_memory_to_storage(reason="Kumar gangster activity")
 
     gangster_style = (
         "\\nОБРАЗ KUMAR GANGSTER MODE: ты грозный, наглый районный тип с острым языком. "
