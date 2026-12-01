@@ -660,8 +660,8 @@ class AccountAIManager:
                 "• <code>.автокоманда</code> — создать свои команды; подробности ниже\n"
                 "• <code>.кумар задача</code> — универсальный помощник с выбором инструмента\n"
                 "• <code>.статус</code> — состояние подключённого аккаунта\n"
-                "• <code>.реклама 20 текст</code> — повторять текст в этой группе каждые 20 минут (только если ты админ)\n"
-                "• <code>.реклама 20</code> — прикрепи фото и укажи команду в подписи\n"
+                "• <code>.реклама 20 текст</code> — повторять текст в этой группе каждые 20 минут\n"
+                "• <code>.реклама 20</code> — прикрепи фото с командой в подписи или ответь командой на фото\n"
                 "• <code>.реклама стоп</code> / <code>.реклама статус</code> — управление рекламой\n\n"
                 "<b>Автокоманды:</b> <code>.автокоманда создать имя | инструкция</code>, "
                 "<code>.автокоманда список</code>, <code>.автокоманда показать имя</code>, <code>.автокоманда удалить имя</code>. "
@@ -1153,7 +1153,8 @@ class AccountAIManager:
         self.ads_tasks[user_id] = asyncio.create_task(self._ads_loop(user_id))
 
     async def _ads_loop(self, user_id: int):
-        """Повторная отправка только в группах, где владелец аккаунта администратор."""
+        """Повторная отправка запланированных объявлений."""
+        save_pending = False
         try:
             while user_id in self.clients:
                 client = self.clients.get(user_id)
@@ -1171,22 +1172,36 @@ class AccountAIManager:
                         media_id = ad.get("media_message_id")
                         if media_id:
                             source = await client.get_messages("me", ids=int(media_id))
+                            latest_ads = (self._records().get(str(user_id)) or {}).get("scheduled_ads") or {}
+                            if latest_ads.get(chat_key) is not ad or not ad.get("active"):
+                                continue
                             if not source or not getattr(source, "photo", None):
                                 raise RuntimeError("исходное фото не найдено в Избранном")
                             await client.send_file(chat_id, source.photo, caption=ad.get("text") or "", parse_mode=None)
                         else:
+                            latest_ads = (self._records().get(str(user_id)) or {}).get("scheduled_ads") or {}
+                            if latest_ads.get(chat_key) is not ad or not ad.get("active"):
+                                continue
                             await client.send_message(chat_id, ad.get("text", ""), parse_mode=None, link_preview=False)
                         ad["sent_count"] = int(ad.get("sent_count", 0)) + 1
-                        ad["next_at"] = now + int(ad.get("interval_seconds", 1200))
+                        ad["next_at"] = time.time() + int(ad.get("interval_seconds", 1200))
                         changed = True
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
-                        ad["next_at"] = now + int(ad.get("interval_seconds", 1200))
+                        ad["next_at"] = time.time() + int(ad.get("interval_seconds", 1200))
                         changed = True
                         print(f"[Account AI scheduled ad user={user_id} chat={chat_key}] {type(exc).__name__}")
                 if changed:
-                    await self.app.save_memory_to_storage(force=True, reason="Обновление расписания рекламы личного Кумара")
+                    save_pending = True
+                if save_pending:
+                    try:
+                        await self.app.save_memory_to_storage(force=True, reason="Обновление расписания рекламы личного Кумара")
+                        save_pending = False
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        print(f"[Account AI scheduled ad save user={user_id}] {type(exc).__name__}")
                 await asyncio.sleep(10)
         except asyncio.CancelledError:
             raise
@@ -1219,7 +1234,7 @@ class AccountAIManager:
             await edit(f"📣 <b>Реклама в этом чате</b>\nСтатус: <b>{state}</b>\nИнтервал: <b>{int(current.get('interval_seconds', 1200)) // 60} мин.</b>\nФормат: {media}\nОтправлено повторов: <b>{int(current.get('sent_count', 0))}</b>")
             return
 
-        match = re.match(r"^(\d{1,5})(?:\s+([\s\S]*))?$", (args or "").strip())
+        match = re.match(r"^(\d+)(?:\s+([\s\S]*))?$", (args or "").strip())
         if not match:
             await edit("Формат: <code>.реклама 20 текст</code> или отправь фото с подписью <code>.реклама 20 текст</code>. Остановка: <code>.реклама стоп</code>.")
             return
@@ -1228,15 +1243,19 @@ class AccountAIManager:
         if minutes < 1:
             await edit("Укажи положительный интервал в минутах.")
             return
-        if not text and not getattr(event, "photo", None):
-            await edit("Добавь рекламный текст или прикрепи фотографию с командой в подписи.")
+        photo = getattr(event, "photo", None)
+        if not photo and getattr(event, "is_reply", False):
+            replied = await event.get_reply_message()
+            photo = getattr(replied, "photo", None) if replied else None
+        if not text and not photo:
+            await edit("Добавь рекламный текст или прикрепи фотографию с командой в подписи либо ответь командой на фото.")
             return
         if not (getattr(event, "is_group", False) or getattr(event, "is_channel", False)):
-            await edit("Автопубликация доступна только в группах и каналах, где ты администратор.")
+            await edit("Автопубликация доступна только в группах и каналах.")
             return
         media_message_id = None
-        if getattr(event, "photo", None):
-            saved = await client.send_file("me", event.photo, caption=text, parse_mode=None)
+        if photo:
+            saved = await client.send_file("me", photo, caption=text, parse_mode=None)
             media_message_id = int(saved.id)
         title = "этот чат"
         try:
