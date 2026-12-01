@@ -49,7 +49,7 @@ class MessengerHub:
         members = (messenger_root(B).get("members") or {}).get(str(conv_id)) or {}
         recipients = {
             int(uid) for uid, info in members.items()
-            if str(uid).isdigit() and not (info or {}).get("left")
+            if str(uid).lstrip("-").isdigit() and str(uid).lstrip("-") and not (info or {}).get("left")
         }
         payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
         for uid in recipients:
@@ -401,7 +401,8 @@ def register(app: web.Application, B) -> None:
                     elif isinstance(data, dict) and data.get("t") == "call_signal":
                         call_id = str(data.get("call_id") or "")[:40]
                         call = hub.calls.get(call_id)
-                        if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
+                        if (not call or call.get("ended") or int(uid) not in call.get("participants", set())
+                                or int(uid) not in call.get("joined", set())):
                             await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Звонок уже завершён или доступ запрещён."})
                             continue
                         kind = str(data.get("kind") or "")
