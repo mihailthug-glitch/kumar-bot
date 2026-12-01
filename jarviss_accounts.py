@@ -219,8 +219,8 @@ async def search_accounts(query: str, limit: int = 20) -> list[dict]:
     async with _POOL.acquire() as conn:
         rows = await conn.fetch(
             "SELECT id, username FROM jarviss_accounts "
-            "WHERE username LIKE $1 ORDER BY username LIMIT $2",
-            q + "%", limit,
+            "WHERE left(username, char_length($1)) = $1 ORDER BY username LIMIT $2",
+            q, limit,
         )
     return [{"account_id": int(row["id"]), "username": str(row["username"])} for row in rows]
 
