@@ -9887,8 +9887,21 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
             digits = encoded[i + 2:i + 6]
             if len(digits) < 4 or not re.fullmatch(r"[0-9a-fA-F]{4}", digits):
                 break
-            out.append(chr(int(digits, 16)))
-            i += 6
+            codepoint = int(digits, 16)
+            if 0xD800 <= codepoint <= 0xDBFF:
+                low_match = re.match(r"\\\\u([0-9a-fA-F]{4})", encoded[i + 6:])
+                if not low_match:
+                    break
+                low = int(low_match.group(1), 16)
+                if not 0xDC00 <= low <= 0xDFFF:
+                    break
+                codepoint = 0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00)
+                i += 12
+            elif 0xDC00 <= codepoint <= 0xDFFF:
+                break
+            else:
+                i += 6
+            out.append(chr(codepoint))
         else:
             # Invalid JSON escape: wait for the final parser to reject/fallback.
             break
@@ -10076,8 +10089,21 @@ async def jarvis_stream_handler(request):
         packet = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         await response.write(f"event: {kind}\ndata: {packet}\n\n".encode("utf-8"))
 
+    streamed_pieces = []
+
+    async def emit_delta(piece: str):
+        streamed_pieces.append(piece)
+        await send_event("delta", {"text": piece})
+
     try:
-        raw = await _jarvis_stream_completion(prompt, JARVIS_SYSTEM, lambda piece: send_event("delta", {"text": piece}))
+        raw = await _jarvis_stream_completion(prompt, JARVIS_SYSTEM, emit_delta)
+        if not raw and streamed_pieces:
+            # The provider failed after speech began: do not switch models or execute
+            # actions from a different answer. Finish with the text already delivered.
+            result = {"say": "".join(streamed_pieces)[:700], "actions": [], "continue": False, "stream_error": True}
+            await send_event("final", result)
+            await response.write_eof()
+            return response
         if not raw:
             # Preserve the existing multi-provider/Gemini fallback if streaming providers are unavailable.
             fallback = await jarvis_fast_reply(prompt, JARVIS_SYSTEM) if os.environ.get("JARVIS_FAST", "1") != "0" else None
