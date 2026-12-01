@@ -9743,7 +9743,7 @@ JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Д
 {"say": "естественный ответ для озвучки на русском в стиле Кумара", "actions": [ ... ], "continue": false, "remember": []}
 Типы действий в actions:
 {"type":"open_app","name":"название приложения как на телефоне, например YouTube, Telegram, Chrome, Настройки"}
-{"type":"call","contact":"имя из контактов"} или {"type":"call","number":"+48123456789"}
+{"type":"call","contact":"имя из контактов"} или {"type":"call","number":"+48123456789"} (открывает системную звонилку; пользователь сам подтверждает вызов)
 {"type":"sms","to":"номер или имя","text":"текст"}  (откроет окно SMS, отправляет человек)
 {"type":"open_chat","app":"WhatsApp|Telegram|Viber","contact":"имя","phone":"+48123456789","username":"telegram_username"}  (открывает чат; используй только реально известный номер/username)
 {"type":"messenger_message","app":"WhatsApp|Telegram|Viber","contact":"имя","phone":"+48123456789","username":"telegram_username","text":"сообщение"}  (только подготавливает сообщение; пользователь проверяет и отправляет сам)
