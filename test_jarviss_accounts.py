@@ -21,6 +21,18 @@ class FakeConn:
     def __init__(self, db):
         self.db = db
 
+    async def fetch(self, sql, *args):
+        q = " ".join(sql.split())
+        if q.startswith("SELECT id, username FROM jarviss_accounts"):
+            prefix, limit = args
+            rows = [
+                {"id": value["id"], "username": name}
+                for name, value in self.db.users.items()
+                if name.startswith(prefix[:-1])
+            ]
+            return sorted(rows, key=lambda row: row["username"])[:limit]
+        raise AssertionError("неожиданный fetch: " + q)
+
     async def fetchrow(self, sql, *args):
         q = " ".join(sql.split())
         if q.startswith("INSERT INTO jarviss_accounts"):
