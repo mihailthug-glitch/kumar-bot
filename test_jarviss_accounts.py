@@ -33,6 +33,13 @@ class FakeConn:
             return sorted(rows, key=lambda row: row["username"])[:limit]
         raise AssertionError("неожиданный fetch: " + q)
 
+    async def fetchval(self, sql, *args):
+        q = " ".join(sql.split())
+        if q.startswith("SELECT username FROM jarviss_accounts WHERE id=$1"):
+            account_id = args[0]
+            return next((name for name, value in self.db.users.items() if value["id"] == account_id), None)
+        raise AssertionError("неожиданный fetchval: " + q)
+
     async def fetchrow(self, sql, *args):
         q = " ".join(sql.split())
         if q.startswith("INSERT INTO jarviss_accounts"):
@@ -187,6 +194,13 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual([x["username"] for x in found], ["michael", "mike_01"])
         self.assertTrue(all(x["account_id"] > 0 for x in found))
         self.assertEqual(run(acc.search_accounts("x", 10)), [])
+
+    def test_messenger_account_identity_lookup(self):
+        run(acc.register_core("1.1.1.1", "mike_01", "strongpass1"))
+        self.assertTrue(run(acc.account_exists(1)))
+        self.assertFalse(run(acc.account_exists(999)))
+        self.assertEqual(run(acc.account_username(1)), "mike_01")
+        self.assertIsNone(run(acc.account_username(-1)))
 
     def test_authenticate_request_gives_negative_id(self):
         _, data = run(acc.register_core("1.1.1.1", "john_doe", "strongpass1"))
