@@ -10001,6 +10001,69 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -
                 # Once text was emitted, do not switch models and risk speaking a second answer.
                 if emitted:
                     return None
+    # Gemini native streaming fallback. This keeps true token streaming available
+    # even when no OpenAI-compatible provider key is configured.
+    gemini_models = list(ACTIVE_MODELS)
+    if LAST_WORKING_MODEL and LAST_WORKING_MODEL in gemini_models:
+        gemini_models.remove(LAST_WORKING_MODEL)
+        gemini_models.insert(0, LAST_WORKING_MODEL)
+    for model_name in gemini_models:
+        metric_key, started = _ai_metric_start("Gemini-stream", model_name)
+        emitted = ""
+        raw_parts = []
+        try:
+            config = genai_types.GenerateContentConfig(
+                system_instruction=system_prompt + "\\n\\nВАЖНО ДЛЯ ПОТОКА: верни валидный JSON. Первым ключом обязательно поставь say, затем actions, remember и continue. Внутри say пиши естественный текст. Не помещай JSON-разметку внутрь say.",
+                temperature=0.95,
+                top_p=0.9,
+                max_output_tokens=1500,
+                safety_settings=SAFETY_RELAXED,
+                thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
+            )
+            stream = await asyncio.wait_for(
+                ai_client.aio.models.generate_content_stream(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                ),
+                timeout=12.0,
+            )
+            async for chunk in stream:
+                piece = getattr(chunk, "text", None)
+                if not isinstance(piece, str) or not piece:
+                    continue
+                raw_parts.append(piece)
+                decoded = _jarvis_partial_json_string("".join(raw_parts))
+                if decoded is not None and decoded.startswith(emitted):
+                    delta = decoded[len(emitted):]
+                    if delta:
+                        await on_delta(delta)
+                        emitted = decoded
+            raw = "".join(raw_parts)
+            parsed = None
+            try:
+                left, right = raw.find("{"), raw.rfind("}")
+                parsed = json.loads(raw[left:right + 1]) if left >= 0 and right > left else None
+            except Exception:
+                parsed = None
+            if isinstance(parsed, dict) and isinstance(parsed.get("say", ""), str):
+                _ai_metric_finish(metric_key, started, True, "OK")
+                MODEL_STATUS["jarvis_stream"] = f"OK (Gemini, {model_name})"
+                LAST_WORKING_MODEL = model_name
+                return raw
+            _ai_metric_finish(metric_key, started, False, "Некорректный JSON")
+            if emitted:
+                return None
+        except asyncio.CancelledError:
+            _ai_metric_finish(metric_key, started, False, "Отменено")
+            raise
+        except Exception as exc:
+            _ai_metric_finish(metric_key, started, False, str(exc)[:100])
+            MODEL_STATUS["jarvis_stream"] = f"Gemini {model_name}: {str(exc)[:120]}"
+            print(f"[Jarvis stream Gemini {model_name}]: {exc}")
+            # Never switch model after text has already been sent to the phone.
+            if emitted:
+                return None
     return None
 
 
