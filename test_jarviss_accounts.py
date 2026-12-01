@@ -28,7 +28,7 @@ class FakeConn:
             rows = [
                 {"id": value["id"], "username": name}
                 for name, value in self.db.users.items()
-                if name.startswith(prefix[:-1])
+                if name.startswith(prefix)
             ]
             return sorted(rows, key=lambda row: row["username"])[:limit]
         raise AssertionError("неожиданный fetch: " + q)
