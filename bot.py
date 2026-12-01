@@ -2109,6 +2109,9 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
                 MODEL_STATUS[status_key] = f"OK ✅ ({data.get('model') or model}, ключ #{idx})"
                 return result
             last_err = "Пустой ответ (возможно, весь лимит токенов ушёл на reasoning)"
+        except asyncio.CancelledError:
+            _ai_metric_finish(metric_key, started, False, "Отменено: другой провайдер ответил")
+            raise
         except asyncio.TimeoutError:
             _ai_metric_finish(metric_key, started, False, "Таймаут")
             last_err = "Таймаут"
@@ -2244,140 +2247,163 @@ async def generate_kumar_reply(
     user_id: int | None = None,
     fast_mode: bool = False,
 ) -> str:
+    """Быстрый единый движок: одна попытка Gemini, затем гонка доступных резервов."""
     global LAST_WORKING_MODEL
-    # Не запускаем сетевое обнаружение моделей на лету для каждого сообщения группы:
-    # если список пуст, сразу используем быстрые резервные API.
-    if not ACTIVE_MODELS and not fast_mode:
-        await discover_working_models()
+
+    # discover_working_models() вызывается при старте. Не запускаем сетевое
+    # перечисление моделей внутри каждого личного сообщения: оно добавляет задержку.
     ordered_models = list(ACTIVE_MODELS)
     if LAST_WORKING_MODEL and LAST_WORKING_MODEL in ordered_models:
         ordered_models.remove(LAST_WORKING_MODEL)
         ordered_models.insert(0, LAST_WORKING_MODEL)
+
     sys_prompt = system_override or BASE_SYSTEM_PROMPT
-    # Жёсткое правило краткости добавляется последним, чтобы перебить конфликтующие
-    # старые инструкции в профиле/вайбах и одинаково действовать для всех провайдеров.
     if not system_override:
-        sys_prompt += "\n\nОБЯЗАТЕЛЬНЫЙ ФОРМАТ КАЖДОГО ОТВЕТА: обычно 1–2 коротких предложения, максимум 35–45 слов. На простой вопрос — одна короткая фраза. Не добавляй вступление, повтор вопроса, несколько вариантов, длинные рассуждения или вывод. Раскрывай тему подробно ТОЛЬКО по прямой просьбе пользователя (например: «подробно», «объясни», «распиши», «составь инструкцию»). Даже если текущий вайб просит сочную телегу или философию — сохраняй краткость.\n"
+        sys_prompt += (
+            "\n\nОБЯЗАТЕЛЬНЫЙ ФОРМАТ КАЖДОГО ОТВЕТА: обычно 1–2 коротких предложения, "
+            "максимум 35–45 слов. На простой вопрос — одна короткая фраза. Не добавляй "
+            "вступление, повтор вопроса, несколько вариантов, длинные рассуждения или вывод. "
+            "Раскрывай тему подробно ТОЛЬКО по прямой просьбе пользователя (например: "
+            "«подробно», «объясни», «распиши», «составь инструкцию»). Даже если текущий вайб "
+            "просит сочную телегу или философию — сохраняй краткость.\n"
+        )
+
     profile = get_user_economy(user_id) if user_id else None
     if profile is not None:
         ordered_models = model_order(profile, ordered_models, LAST_WORKING_MODEL)
         sys_prompt += "\n" + STYLES.get(profile["os_settings"].get("ai_style"), "")
+
     gemini_safety_blocked = False
 
-    # В групповом чате важна скорость: один основной Flash-модельный запрос,
-    # без повторного thinking-прохода и длинного каскада моделей.
-    if fast_mode:
-        ordered_models = ordered_models[:1]
-
-    for model_index, model_name in enumerate(ordered_models):
-        if profile is not None and model_index:
-            from kumar_os_core import log_action
-            from kumar_os_state import notify
-            log_action(profile,"Переключение ИИ на "+model_name)
-            notify(profile,"error","Основная модель не ответила. Запрос передан резервной модели.")
-        for use_no_thinking in ((True,) if fast_mode else (True, False)):
-            metric_key = None
-            metric_started = None
-            try:
-                config_kwargs = {
-                    "system_instruction": sys_prompt, "temperature": 0.95,
-                    "top_p": 0.9, "max_output_tokens": (160 if fast_mode else 260),
-                    "safety_settings": SAFETY_RELAXED,
-                }
-                if use_no_thinking:
-                    config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
-                metric_key, metric_started = _ai_metric_start("Gemini", model_name)
-                response = await asyncio.wait_for(
-                    ai_client.aio.models.generate_content(
-                        model=model_name, contents=prompt,
-                        config=genai_types.GenerateContentConfig(**config_kwargs),
-                    ), timeout=(8.0 if fast_mode else 15.0),
-                )
-                answer_text = (response.text or "").strip()
-                if answer_text and not answer_text.startswith("Ideas:"):
-                    if profile is not None:
-                        observe(profile, "ai_chat")
-                    LAST_WORKING_MODEL = model_name
-                    MODEL_STATUS[model_name] = "OK ✅"
-                    _ai_metric_finish(metric_key, metric_started, True, "OK")
-                    return answer_text
-                MODEL_STATUS[model_name] = "Пустой ответ"
-                _ai_metric_finish(metric_key, metric_started, False, "Пустой ответ")
-            except Exception as e:
-                if metric_key is not None and metric_started is not None:
-                    _ai_metric_finish(metric_key, metric_started, False, str(e)[:100])
-                err_str = str(e)
-                upper_err = err_str.upper()
-                if "SAFETY" in upper_err or "BLOCKED" in upper_err:
-                    MODEL_STATUS[model_name] = "Заблокировано фильтром безопасности"
-                    gemini_safety_blocked = True
-                    break
-                elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    MODEL_STATUS[model_name] = "429 (исчерпан лимит запросов/квота)"
-                    break
-                elif "404" in err_str or "NOT_FOUND" in err_str:
-                    MODEL_STATUS[model_name] = "404 (модель недоступна)"
-                    break
-                else:
-                    MODEL_STATUS[model_name] = err_str[:120]
-
-    if not gemini_safety_blocked and (profile is None or profile["os_plan"] == "free" or profile["os_settings"].get("auto_failover", True)):
-        if fast_mode:
-            # Быстрые резервные провайдеры. Жёсткий общий лимит не даёт ответу
-            # зависнуть на последовательном переборе всех интеграций.
-            fast_fallbacks = (
-                groq_chat_fallback,
-                cerebras_chat_fallback,
-                openai_chat_fallback,
+    # В личке и группах теперь одинаковый быстрый путь: только одна модель
+    # и один запрос без thinking. Не гоняем пользователя по длинной цепочке моделей.
+    model_name = ordered_models[0] if ordered_models else None
+    if model_name:
+        metric_key = None
+        metric_started = None
+        try:
+            config = genai_types.GenerateContentConfig(
+                system_instruction=sys_prompt,
+                temperature=0.95,
+                top_p=0.9,
+                max_output_tokens=260,
+                safety_settings=SAFETY_RELAXED,
+                thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
             )
-            for fallback_fn in fast_fallbacks:
-                try:
-                    answer_text = await asyncio.wait_for(fallback_fn(prompt, sys_prompt), timeout=7.0)
-                except Exception:
-                    answer_text = None
-                if answer_text:
-                    if profile is not None:
-                        observe(profile, "ai_chat")
-                    return answer_text
-        else:
-            answer_text = await openai_chat_fallback(prompt, sys_prompt)
-            if answer_text:
+            metric_key, metric_started = _ai_metric_start("Gemini", model_name)
+            response = await asyncio.wait_for(
+                ai_client.aio.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                ),
+                timeout=8.0,
+            )
+            answer_text = (response.text or "").strip()
+            if answer_text and not answer_text.startswith("Ideas:"):
                 if profile is not None:
                     observe(profile, "ai_chat")
+                LAST_WORKING_MODEL = model_name
+                MODEL_STATUS[model_name] = "OK ✅"
+                _ai_metric_finish(metric_key, metric_started, True, "OK")
                 return answer_text
-            answer_text = await groq_chat_fallback(prompt, sys_prompt)
-            if answer_text:
-                if profile is not None:
-                    observe(profile, "ai_chat")
-                return answer_text
-            answer_text = await openrouter_chat_fallback(prompt, sys_prompt)
-            if answer_text:
-                if profile is not None:
-                    observe(profile, "ai_chat")
-                return answer_text
-            answer_text = await mistral_chat_fallback(prompt, sys_prompt)
-            if answer_text:
-                if profile is not None:
-                    observe(profile, "ai_chat")
-                return answer_text
-            answer_text = await cerebras_chat_fallback(prompt, sys_prompt)
-            if answer_text:
-                if profile is not None:
-                    observe(profile, "ai_chat")
-                return answer_text
-            answer_text = await nvidia_chat_fallback(prompt, sys_prompt)
-            if answer_text:
-                if profile is not None:
-                    observe(profile, "ai_chat")
-                return answer_text
+
+            MODEL_STATUS[model_name] = "Пустой ответ"
+            _ai_metric_finish(metric_key, metric_started, False, "Пустой ответ")
+        except asyncio.CancelledError:
+            if metric_key is not None and metric_started is not None:
+                _ai_metric_finish(metric_key, metric_started, False, "Отменено")
+            raise
+        except Exception as exc:
+            if metric_key is not None and metric_started is not None:
+                _ai_metric_finish(metric_key, metric_started, False, str(exc)[:100])
+            err_str = str(exc)
+            upper_err = err_str.upper()
+            if "SAFETY" in upper_err or "BLOCKED" in upper_err:
+                MODEL_STATUS[model_name] = "Заблокировано фильтром безопасности"
+                gemini_safety_blocked = True
+            elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                MODEL_STATUS[model_name] = "429 (исчерпан лимит запросов/квота)"
+            elif "404" in err_str or "NOT_FOUND" in err_str:
+                MODEL_STATUS[model_name] = "404 (модель недоступна)"
+            elif isinstance(exc, asyncio.TimeoutError):
+                MODEL_STATUS[model_name] = "Таймаут 8 сек."
+            else:
+                MODEL_STATUS[model_name] = err_str[:120]
+
+    # Если у пользователя отключён auto-failover или Gemini заблокировал запрос,
+    # не отправляем тот же запрос другим провайдерам вопреки настройкам/фильтру.
+    allow_failover = (
+        not gemini_safety_blocked
+        and (
+            profile is None
+            or profile["os_plan"] == "free"
+            or profile["os_settings"].get("auto_failover", True)
+        )
+    )
+
+    if allow_failover:
+        # Запускаем только настроенные провайдеры. Небольшой stagger сохраняет
+        # приоритет быстрых сервисов и не расходует все API-квоты при каждом запросе.
+        fallback_plan = [
+            (groq_chat_fallback, bool(GROQ_API_KEYS), 0.0),
+            (cerebras_chat_fallback, bool(CEREBRAS_API_KEYS), 0.12),
+            (openai_chat_fallback, bool(OPENAI_API_KEYS), 0.24),
+            (mistral_chat_fallback, bool(MISTRAL_API_KEYS), 0.36),
+            (openrouter_chat_fallback, bool(OPENROUTER_API_KEYS), 0.48),
+            (nvidia_chat_fallback, bool(NVIDIA_API_KEYS), 0.60),
+        ]
+        active_fallbacks = [(fn, delay) for fn, enabled, delay in fallback_plan if enabled]
+
+        async def run_fallback(fn, delay):
+            if delay:
+                await asyncio.sleep(delay)
+            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=8.5)
+
+        tasks = [
+            asyncio.create_task(run_fallback(fn, delay))
+            for fn, delay in active_fallbacks
+        ]
+        pending = set(tasks)
+        try:
+            while pending:
+                done, pending = await asyncio.wait(
+                    pending,
+                    timeout=9.2,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not done:
+                    break
+                for task in done:
+                    try:
+                        answer_text = task.result()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        answer_text = None
+                    if answer_text:
+                        if profile is not None:
+                            observe(profile, "ai_chat")
+                        return answer_text
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+
     if profile is not None:
         observe(profile, "ai_chat", False)
     if fallback_text:
         return fallback_text
     if gemini_safety_blocked:
         return "Не, братан, этот запрос заблокирован фильтром безопасности. Попробуй переформулировать."
-    print("[AI] все провайдеры недоступны: " + " | ".join(f"{k}={str(MODEL_STATUS.get(k))[:80]}" for k in ("openai_text", "groq_text", "openrouter_text", "mistral_text", "cerebras_text", "nvidia_text")))
+    print("[AI] все провайдеры недоступны: " + " | ".join(
+        f"{k}={str(MODEL_STATUS.get(k))[:80]}"
+        for k in ("openai_text", "groq_text", "openrouter_text", "mistral_text", "cerebras_text", "nvidia_text")
+    ))
     return "Бля, братан, сейчас недоступны Gemini, OpenAI, Groq, OpenRouter, Mistral, Cerebras и NVIDIA. Проверь ключи и лимиты в /debug."
+
 
 async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
     clean_sit = situation.strip()[:400]
