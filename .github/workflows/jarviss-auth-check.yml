@@ -12,11 +12,14 @@ on:
       - "kumar_messenger.py"
       - ".github/workflows/jarviss-auth-check.yml"
   push:
-    branches: [jarviss-invite-auth]
+    branches: [jarviss-invite-auth, kumar-phase3-call-signaling]
     paths:
       - "bot.py"
       - "jarviss_auth.py"
       - "jarviss_accounts.py"
+      - "jarviss_messenger_api.py"
+      - "kumar_messenger.py"
+      - "test_jarviss_accounts.py"
       - ".github/workflows/jarviss-auth-check.yml"
 
 jobs:
