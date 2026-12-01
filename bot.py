@@ -9889,7 +9889,7 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
                 break
             codepoint = int(digits, 16)
             if 0xD800 <= codepoint <= 0xDBFF:
-                low_match = re.match(r"\\\\u([0-9a-fA-F]{4})", encoded[i + 6:])
+                low_match = re.match(r"\\u([0-9a-fA-F]{4})", encoded[i + 6:])
                 if not low_match:
                     break
                 low = int(low_match.group(1), 16)
