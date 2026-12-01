@@ -8842,6 +8842,8 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
             )
         elif gangster_event:
             gangster_line = "\nСЮЖЕТНОЕ ИГРОВОЕ СОБЫТИЕ: Кумар попытался стрясти дань, но тип не повёлся. Подколи его и отступи до следующего раза.\n"
+        if gangster_event:
+            await save_memory_to_storage(reason="Kumar gangster event")
 
     gangster_style = (
         "\\nОБРАЗ KUMAR GANGSTER MODE: ты грозный, наглый районный тип с острым языком. "
@@ -8881,6 +8883,8 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
     reply_text = await generate_kumar_reply(prompt, fallback_text=fallback_reply, user_id=sender_id)
+    if gangster_event and gangster_event.get("success"):
+        reply_text += f"\n💸 Кумар стряс {gangster_event['amount']} игровых напасов. Казна района пополнена."
     history.append(f"Кумар Напасович: {reply_text}")
     recent_bot_replies[message.chat.id].append(reply_text)
 
