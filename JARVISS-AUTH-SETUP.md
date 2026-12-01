@@ -50,3 +50,29 @@ Invitations expire after 24 hours and are bound to the target Telegram ID. Activ
 6. Only then distribute the updated Jarviss APK.
 
 The old shared token is intentionally rejected by the new API. Rotate/revoke it at its issuing service if it may have been exposed.
+
+## Login/password accounts (self-registration)
+
+Users can now register inside the Jarviss app with a login and password, with no Telegram invitation.
+The old invite tokens (`jv1_`) keep working.
+
+Endpoints (JSON, HTTPS): `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`.
+Implementation: `jarviss_accounts.py`; tests: `test_jarviss_accounts.py`.
+
+- Passwords are stored only as scrypt hashes in PostgreSQL (`jarviss_accounts`).
+- Access tokens (`jva_…`) are HMAC-signed and valid for 1 hour. The signing key is derived from `JARVISS_AUTH_SECRET`
+  (recommended; set any long random string) or, if it is not set, from `BOT_TOKEN`. Changing the secret logs everyone out of their access tokens (refresh keeps working).
+- Refresh tokens (`jvr_…`) live 90 days, only their SHA-256 is stored in `jarviss_sessions`, and each refresh rotates them.
+- Login/password accounts get a **negative** user id (`-account_id`) so they never collide with Telegram IDs or create Kumar economy profiles.
+  Consequence: Kumar Messenger is available only to Telegram-token users.
+- Abuse limits: 5 registrations/hour per IP, 10 login attempts/10 min per username, 40 AI requests/min and 90 TTS requests/min per user.
+
+Environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `JARVISS_AUTH_SECRET` | optional; key for signing access tokens (falls back to `BOT_TOKEN`) |
+| `JARVISS_OPEN_REGISTRATION` | `0` closes self-registration (default `1`, open) |
+
+Deploy check: logs must contain `[Jarviss auth] login/password accounts ready`.
+Quick test: `curl -s -X POST https://HOST/auth/register -H 'Content-Type: application/json' -d '{"username":"test_user","password":"longpassword1"}'`

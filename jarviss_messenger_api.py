@@ -68,7 +68,12 @@ def register(app: web.Application, B) -> None:
 
     async def authenticate(request):
         try:
-            return await jarviss_auth.authenticate_request(request)
+            uid = await jarviss_auth.authenticate_request(request)
+            if uid is not None and int(uid) < 0:
+                # Аккаунты по логину/паролю не привязаны к Telegram-профилю Кумара: мессенджер им закрыт,
+                # иначе в экономике появились бы пустые профили с отрицательным id.
+                return None
+            return uid
         except Exception as exc:
             print(f"[Jarviss Messenger] auth error: {type(exc).__name__}")
             return None
@@ -76,7 +81,7 @@ def register(app: web.Application, B) -> None:
     async def messenger_handler(request):
         uid = await authenticate(request)
         if uid is None:
-            return reply({"ok": False, "msg": "Нет доступа. Проверь личный токен Jarviss."}, 401)
+            return reply({"ok": False, "msg": "Нет доступа. Мессенджер Kumar доступен только с Telegram-токеном Jarviss."}, 401)
         if not limiter.allow(int(uid)):
             return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
         if request.content_length is not None and request.content_length > 300_000:
