@@ -9977,9 +9977,19 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -
                                     emitted = decoded
                 raw = "".join(raw_parts)
                 if raw:
-                    _ai_metric_finish(metric_key, started, True, "OK")
-                    MODEL_STATUS["jarvis_stream"] = f"OK ({provider}, {model}, key #{key_index})"
-                    return raw
+                    try:
+                        left, right = raw.find("{"), raw.rfind("}")
+                        parsed = json.loads(raw[left:right + 1]) if left >= 0 and right > left else None
+                    except Exception:
+                        parsed = None
+                    if isinstance(parsed, dict) and isinstance(parsed.get("say", ""), str):
+                        _ai_metric_finish(metric_key, started, True, "OK")
+                        MODEL_STATUS["jarvis_stream"] = f"OK ({provider}, {model}, key #{key_index})"
+                        return raw
+                    _ai_metric_finish(metric_key, started, False, "Некорректный JSON")
+                    if emitted:
+                        return None
+                    continue
                 _ai_metric_finish(metric_key, started, False, "Пустой поток")
             except asyncio.CancelledError:
                 _ai_metric_finish(metric_key, started, False, "Отменено")
