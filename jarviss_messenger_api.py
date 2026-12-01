@@ -205,13 +205,14 @@ def register(app: web.Application, B) -> None:
                 call = hub.calls.get(call_id)
                 if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
                     return reply({"ok": False, "msg": "Звонок недоступен."}, 404)
+                notify_peers = set(call["joined"]) - {int(uid)}
                 if action == "join":
                     call["joined"].add(int(uid))
                     notice = {"t": "call_joined", "call_id": call_id, "uid": int(uid)}
                 elif action in ("leave", "decline", "end"):
                     if action == "end" and int(uid) != int(call["caller"]):
                         return reply({"ok": False, "msg": "Завершить звонок для всех может инициатор."}, 403)
-                    notify_peers = set(call["participants"]) - {int(uid)}
+                    notify_peers = set(call["joined"]) - {int(uid)}
                     call["joined"].discard(int(uid))
                     if action in ("leave", "decline"):
                         call["participants"].discard(int(uid))
