@@ -17,7 +17,7 @@ import jarviss_accounts
 import kumar_messenger
 from kumar_communities import KumarDiscover
 from kumar_gameplay import RuleError
-from kumar_identity import public_user
+from kumar_identity import public_user, display_name
 from kumar_messenger import KumarMessenger, root as messenger_root
 from kumar_webapp import KumarWebApi, RateLimiter
 
@@ -193,14 +193,19 @@ def register(app: web.Application, B) -> None:
                     return reply({"ok": False, "msg": "В этом чате уже идёт звонок.", "call_id": active["id"]}, 409)
                 call_id = secrets.token_urlsafe(18)
                 invite_expires_at = now + 60.0
+                try:
+                    caller_name = display_name(B, int(uid))
+                except Exception:
+                    caller_name = "Пользователь Kumar"
                 call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
+                        "caller_name": str(caller_name)[:80],
                         "participants": participants, "joined": {int(uid)},
                         "created": now, "invite_expires_at": invite_expires_at,
                         "ended": False, "video": bool(body.get("video"))}
                 hub.calls[call_id] = call
                 event = {"t": "call_invite", "call_id": call_id, "conv_id": conv_id,
-                         "caller": int(uid), "video": call["video"],
-                         "expires_at": invite_expires_at}
+                         "caller": int(uid), "caller_name": call["caller_name"],
+                         "video": call["video"], "expires_at": invite_expires_at}
                 for peer in participants - {int(uid)}:
                     for peer_ws in tuple(hub.clients.get(peer, ())):
                         try: await peer_ws.send_json(event)
@@ -354,8 +359,8 @@ def register(app: web.Application, B) -> None:
                 continue
             await ws.send_json({
                 "t": "call_invite", "call_id": call["id"], "conv_id": call["conv_id"],
-                "caller": int(call["caller"]), "video": bool(call.get("video")),
-                "expires_at": expires_at, "replayed": True,
+                "caller": int(call["caller"]), "caller_name": str(call.get("caller_name") or "Пользователь Kumar")[:80],
+                "video": bool(call.get("video")), "expires_at": expires_at, "replayed": True,
             })
         try:
             async for message in ws:
