@@ -10,6 +10,7 @@ from collections import defaultdict
 from aiohttp import WSMsgType, web
 
 import jarviss_auth
+import jarviss_accounts
 import kumar_messenger
 from kumar_communities import KumarDiscover
 from kumar_gameplay import RuleError
@@ -44,7 +45,7 @@ class MessengerHub:
         members = (messenger_root(B).get("members") or {}).get(str(conv_id)) or {}
         recipients = {
             int(uid) for uid, info in members.items()
-            if str(uid).isdigit() and not (info or {}).get("left")
+            if str(uid).lstrip("-").isdigit() and str(uid).lstrip("-") and not (info or {}).get("left")
         }
         payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
         for uid in recipients:
@@ -68,12 +69,7 @@ def register(app: web.Application, B) -> None:
 
     async def authenticate(request):
         try:
-            uid = await jarviss_auth.authenticate_request(request)
-            if uid is not None and int(uid) < 0:
-                # Аккаунты по логину/паролю не привязаны к Telegram-профилю Кумара: мессенджер им закрыт,
-                # иначе в экономике появились бы пустые профили с отрицательным id.
-                return None
-            return uid
+            return await jarviss_auth.authenticate_request(request)
         except Exception as exc:
             print(f"[Jarviss Messenger] auth error: {type(exc).__name__}")
             return None
@@ -81,7 +77,7 @@ def register(app: web.Application, B) -> None:
     async def messenger_handler(request):
         uid = await authenticate(request)
         if uid is None:
-            return reply({"ok": False, "msg": "Нет доступа. Мессенджер Kumar доступен только с Telegram-токеном Jarviss."}, 401)
+            return reply({"ok": False, "msg": "Войди в Kumar через Telegram или логин и пароль."}, 401)
         if not limiter.allow(int(uid)):
             return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
         if request.content_length is not None and request.content_length > 300_000:
@@ -101,11 +97,30 @@ def register(app: web.Application, B) -> None:
             if body.get("view") is True or body.get("_view") is True:
                 section = str(body.get("section") or "list").strip().lower()
                 if section == "users":
+                    query = str(body.get("q") or "").strip().lstrip("@")[:32].lower()
+                    limit = max(1, min(30, int(body.get("limit") or 20)))
                     result = KumarDiscover(B).view(uid, {
-                        "section": "search",
-                        "q": (str(body.get("q") or "").strip()[1:] if str(body.get("q") or "").strip().lower().startswith("k") and str(body.get("q") or "").strip()[1:].isdigit() else str(body.get("q") or "").strip())[:64],
-                        "limit": max(1, min(30, int(body.get("limit") or 20))),
+                        "section": "search", "q": query, "limit": limit,
                     })
+                    if query:
+                        accounts = await jarviss_accounts.search_accounts(query, limit)
+                        account_cards = []
+                        for account in accounts:
+                            account_uid = -int(account["account_id"])
+                            account_econ = B.get_user_economy(account_uid)
+                            account_econ["os_username"] = account["username"]
+                            if not str(account_econ.get("nickname") or "").strip():
+                                account_econ["nickname"] = account["username"]
+                            card = public_user(B, account_uid, viewer_id=uid, econ=account_econ)
+                            card["username"] = account["username"]
+                            card["messenger_account"] = True
+                            account_cards.append(card)
+                        existing = {int(x.get("id") or 0) for x in (result.get("users") or [])}
+                        result["users"] = (result.get("users") or []) + [
+                            card for card in account_cards if int(card.get("id") or 0) not in existing
+                        ]
+                        result["users"] = result["users"][:limit]
+                    result["ok"] = True
                 elif section == "profile":
                     result = {"user": public_user(B, uid, viewer_id=uid, include_private=True), "ok": True}
                 else:
@@ -113,6 +128,21 @@ def register(app: web.Application, B) -> None:
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action == "open_dm":
+                try:
+                    target_uid = int(body.get("target"))
+                except (TypeError, ValueError):
+                    return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
+                if target_uid < 0 and not await jarviss_accounts.account_exists(-target_uid):
+                    return reply({"ok": False, "msg": "Аккаунт Kumar не найден."}, 404)
+            elif action == "create_group":
+                for raw_member in body.get("members") or []:
+                    try:
+                        member_uid = int(raw_member)
+                    except (TypeError, ValueError):
+                        continue
+                    if member_uid < 0 and not await jarviss_accounts.account_exists(-member_uid):
+                        return reply({"ok": False, "msg": "Один из аккаунтов группы не найден."}, 404)
             result = KumarMessenger(B).act(uid, body)
             await api._save()
 

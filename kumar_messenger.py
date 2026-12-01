@@ -791,7 +791,13 @@ class KumarMessenger:
         if action == "open_dm":
             if not can_social(uid, "message", econ=self.B.get_user_economy(uid), app=self.B):
                 raise RuleError("Недостаточно прав.")
-            return {"conversation": open_dm(self.B, uid, safe_int(body.get("target"), 0, 1, 10**15)), "ok": True}
+            try:
+                target_uid = int(body.get("target"))
+            except (TypeError, ValueError):
+                raise RuleError("Пользователь не найден.")
+            if target_uid == 0 or abs(target_uid) > 10**15:
+                raise RuleError("Пользователь не найден.")
+            return {"conversation": open_dm(self.B, uid, target_uid), "ok": True}
         if action == "create_group":
             return {"conversation": create_group(self.B, uid, body.get("title") or "", body.get("members") or [], body.get("avatar")), "ok": True}
         if action == "send":
