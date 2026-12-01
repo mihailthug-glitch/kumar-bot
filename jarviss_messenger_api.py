@@ -82,7 +82,7 @@ def register(app: web.Application, B) -> None:
     async def messenger_handler(request):
         uid = await authenticate(request)
         if uid is None:
-            return reply({"ok": False, "msg": "Нет доступа. Мессенджер Kumar доступен только с Telegram-токеном Jarviss."}, 401)
+            return reply({"ok": False, "msg": "Войди в Kumar через Telegram или логин и пароль."}, 401)
         if not limiter.allow(int(uid)):
             return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
         if request.content_length is not None and request.content_length > 300_000:
@@ -131,6 +131,22 @@ def register(app: web.Application, B) -> None:
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action == "open_dm":
+                try:
+                    target_uid = int(body.get("target"))
+                except (TypeError, ValueError):
+                    return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
+                if target_uid < 0 and not await jarviss_accounts.account_exists(-target_uid):
+                    return reply({"ok": False, "msg": "Аккаунт Kumar не найден."}, 404)
+            elif action == "create_group":
+                # Negative ids belong exclusively to registered login/password accounts.
+                for raw_member in body.get("members") or []:
+                    try:
+                        member_uid = int(raw_member)
+                    except (TypeError, ValueError):
+                        continue
+                    if member_uid < 0 and not await jarviss_accounts.account_exists(-member_uid):
+                        return reply({"ok": False, "msg": "Один из аккаунтов группы не найден."}, 404)
             result = KumarMessenger(B).act(uid, body)
             await api._save()
 
@@ -227,7 +243,8 @@ def register(app: web.Application, B) -> None:
                 call_id = secrets.token_urlsafe(18)
                 invite_expires_at = now + 60.0
                 try:
-                    caller_name = display_name(B, int(uid))
+                    caller_name = (await jarviss_accounts.account_username(-int(uid))) if int(uid) < 0 else None
+                    caller_name = caller_name or display_name(B, int(uid))
                 except Exception:
                     caller_name = "Пользователь Kumar"
                 call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
