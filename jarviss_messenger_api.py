@@ -328,7 +328,7 @@ def register(app: web.Application, B) -> None:
                             await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Звонок уже завершён или доступ запрещён."})
                             continue
                         kind = str(data.get("kind") or "")
-                        if kind not in ("offer", "answer", "ice", "renegotiate", "state"):
+                        if kind not in ("offer", "answer", "ice", "renegotiate", "state", "ice_restart_request"):
                             continue
                         payload = data.get("data")
                         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
