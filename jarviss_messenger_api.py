@@ -128,6 +128,21 @@ def register(app: web.Application, B) -> None:
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action == "open_dm":
+                try:
+                    target_uid = int(body.get("target"))
+                except (TypeError, ValueError):
+                    return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
+                if target_uid < 0 and not await jarviss_accounts.account_exists(-target_uid):
+                    return reply({"ok": False, "msg": "Аккаунт Kumar не найден."}, 404)
+            elif action == "create_group":
+                for raw_member in body.get("members") or []:
+                    try:
+                        member_uid = int(raw_member)
+                    except (TypeError, ValueError):
+                        continue
+                    if member_uid < 0 and not await jarviss_accounts.account_exists(-member_uid):
+                        return reply({"ok": False, "msg": "Один из аккаунтов группы не найден."}, 404)
             result = KumarMessenger(B).act(uid, body)
             await api._save()
 
