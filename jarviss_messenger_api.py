@@ -174,11 +174,9 @@ def register(app: web.Application, B) -> None:
                               if (str(k).lstrip("-").isdigit() and not (v or {}).get("left"))}
                 if int(uid) not in member_ids:
                     return reply({"ok": False, "msg": "Ты не участник этого чата."}, 403)
-                participants = {int(uid)} | set(sorted(member_ids - {int(uid)})[:4])
-                if len(participants) < 2:
-                    return reply({"ok": False, "msg": "В чате нет других участников."}, 400)
-                if len(participants) > 5:
-                    return reply({"ok": False, "msg": "Для стабильной связи пока максимум 5 участников."}, 400)
+                if len(member_ids) != 2:
+                    return reply({"ok": False, "msg": "Пока доступны звонки один на один. Групповые звонки появятся после подключения mesh-соединений."}, 400)
+                participants = set(member_ids)
                 now = time.time()
                 for old_id, old_call in list(hub.calls.items()):
                     if old_call.get("ended") and now - float(old_call.get("created") or now) > 3600:
@@ -232,6 +230,7 @@ def register(app: web.Application, B) -> None:
                     "participants": sorted(call["participants"]), "ended": call["ended"],
                     "ice_servers": _ice_servers()}})
             if action == "invite":
+                return reply({"ok": False, "msg": "Добавление участников в активный звонок появится вместе с групповым WebRTC mesh."}, 409)
                 call = hub.calls.get(call_id)
                 target = int(body.get("target") or 0)
                 if not call or call.get("ended") or int(uid) not in call.get("joined", set()):
