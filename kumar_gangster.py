@@ -11,9 +11,9 @@ from kumar_tx import credit, debit
 
 # Per-player protection and per-chat activity are stored in the existing game snapshot.
 PLAYER_COOLDOWN = 3 * 60 * 60
-CHAT_COOLDOWN = 12 * 60
+CHAT_COOLDOWN = 8 * 60
 MIN_BALANCE = 1_000
-MAX_LOOT = 250
+MAX_LOOT = 500
 
 OPENERS = [
     "Так, район, кто тут самый разговорчивый? Есть вопросы к вашей финансовой дисциплине.",
@@ -62,7 +62,7 @@ def should_interject(bot, chat_id: int, now: float, *, mentioned: bool) -> bool:
     # A direct call does not consume a proactive slot.
     if mentioned:
         return True
-    if random.random() >= 0.085:
+    if random.random() >= 0.12:
         return False
     chats[key] = now
     if len(chats) > 500:
@@ -92,7 +92,7 @@ def maybe_extort(bot, user_id: int, now: float) -> dict | None:
         return {"success": False, "amount": 0}
 
     available = max(0, balance - MIN_BALANCE)
-    amount = min(MAX_LOOT, max(50, balance // 30), available)
+    amount = min(MAX_LOOT, max(50, balance // 10), available)
     if amount <= 0:
         return None
 
