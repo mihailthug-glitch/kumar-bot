@@ -208,6 +208,23 @@ async def register_core(ip: str, username, password):
     return 200, await issue_tokens(int(row["id"]))
 
 
+async def search_accounts(query: str, limit: int = 20) -> list[dict]:
+    """Search public app accounts by their unique login username."""
+    if _POOL is None:
+        return []
+    q = _norm(query).lstrip("@")
+    if len(q) < 2:
+        return []
+    limit = max(1, min(30, int(limit)))
+    async with _POOL.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT id, username FROM jarviss_accounts "
+            "WHERE username LIKE $1 ORDER BY username LIMIT $2",
+            q + "%", limit,
+        )
+    return [{"account_id": int(row["id"]), "username": str(row["username"])} for row in rows]
+
+
 async def login_core(ip: str, username, password):
     if _POOL is None:
         return _err(503, "Аккаунты временно недоступны")
