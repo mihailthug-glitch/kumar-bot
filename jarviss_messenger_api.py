@@ -184,17 +184,23 @@ def register(app: web.Application, B) -> None:
                 for old_id, old_call in list(hub.calls.items()):
                     if old_call.get("ended") and now - float(old_call.get("created") or now) > 3600:
                         hub.calls.pop(old_id, None)
+                now = time.time()
                 active = next((c for c in hub.calls.values()
-                               if not c.get("ended") and c.get("conv_id") == conv_id), None)
+                               if not c.get("ended") and c.get("conv_id") == conv_id
+                               and (len(c.get("joined", ())) > 1
+                                    or now < float(c.get("invite_expires_at") or 0))), None)
                 if active:
                     return reply({"ok": False, "msg": "В этом чате уже идёт звонок.", "call_id": active["id"]}, 409)
                 call_id = secrets.token_urlsafe(18)
+                invite_expires_at = now + 60.0
                 call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
                         "participants": participants, "joined": {int(uid)},
-                        "created": time.time(), "ended": False, "video": bool(body.get("video"))}
+                        "created": now, "invite_expires_at": invite_expires_at,
+                        "ended": False, "video": bool(body.get("video"))}
                 hub.calls[call_id] = call
                 event = {"t": "call_invite", "call_id": call_id, "conv_id": conv_id,
-                         "caller": int(uid), "video": call["video"]}
+                         "caller": int(uid), "video": call["video"],
+                         "expires_at": invite_expires_at}
                 for peer in participants - {int(uid)}:
                     for peer_ws in tuple(hub.clients.get(peer, ())):
                         try: await peer_ws.send_json(event)
@@ -206,6 +212,19 @@ def register(app: web.Application, B) -> None:
                 call = hub.calls.get(call_id)
                 if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
                     return reply({"ok": False, "msg": "Звонок недоступен."}, 404)
+                if (action == "join" and int(uid) not in call.get("joined", set())
+                        and len(call.get("joined", ())) <= 1
+                        and time.time() >= float(call.get("invite_expires_at") or 0)):
+                    call["ended"] = True
+                    call["participants"].clear()
+                    expired_notice = {"t": "call_ended", "call_id": call_id, "reason": "invite_expired"}
+                    for peer in tuple(call.get("joined", ())):
+                        for peer_ws in tuple(hub.clients.get(peer, ())):
+                            try:
+                                await peer_ws.send_json(expired_notice)
+                            except Exception:
+                                hub.clients[peer].discard(peer_ws)
+                    return reply({"ok": False, "msg": "Время ожидания звонка истекло. Попроси собеседника позвонить ещё раз."}, 410)
                 notify_peers = set(call["joined"]) - {int(uid)}
                 if action == "join":
                     call["joined"].add(int(uid))
@@ -312,6 +331,32 @@ def register(app: web.Application, B) -> None:
         await ws.prepare(request)
         hub.clients[uid].add(ws)
         await ws.send_json({"t": "hello", "uid": uid})
+        # Replay still-valid incoming invitations after a temporary disconnect.
+        # This covers app resume/reconnect; durable push delivery is a separate FCM stage.
+        now = time.time()
+        for call in tuple(hub.calls.values()):
+            if call.get("ended") or int(uid) not in call.get("participants", set()):
+                continue
+            if int(uid) == int(call.get("caller") or 0) or int(uid) in call.get("joined", set()):
+                continue
+            expires_at = float(call.get("invite_expires_at") or 0)
+            if expires_at <= now:
+                if len(call.get("joined", ())) <= 1:
+                    call["ended"] = True
+                    call["participants"].clear()
+                    expired_notice = {"t": "call_ended", "call_id": call.get("id"), "reason": "invite_expired"}
+                    for peer in tuple(call.get("joined", ())):
+                        for peer_ws in tuple(hub.clients.get(peer, ())):
+                            try:
+                                await peer_ws.send_json(expired_notice)
+                            except Exception:
+                                hub.clients[peer].discard(peer_ws)
+                continue
+            await ws.send_json({
+                "t": "call_invite", "call_id": call["id"], "conv_id": call["conv_id"],
+                "caller": int(call["caller"]), "video": bool(call.get("video")),
+                "expires_at": expires_at, "replayed": True,
+            })
         try:
             async for message in ws:
                 if message.type == WSMsgType.TEXT:
