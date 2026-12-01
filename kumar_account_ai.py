@@ -26,7 +26,7 @@ from kumar_os_roles import OWNER_TELEGRAM_ID as OWNER_ID
 from kumar_os_local_account import linked, configured, local_client
 KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
                   "вспомнить", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
-                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить"}
+                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама"}
 
 
 class AccountAIManager:
@@ -37,6 +37,7 @@ class AccountAIManager:
         self.started_at: dict[int, float] = {}
         self.cmd_count: dict[int, int] = defaultdict(int)
         self.clients: dict[int, Any] = {}
+        self.ads_tasks: dict[int, asyncio.Task] = {}
         self.client_locks: dict[tuple[int, int], asyncio.Lock] = defaultdict(asyncio.Lock)
         dp.message.register(self.cmd_accountai, Command("accountai"))
         dp.message.register(self.cmd_apiss, Command("apiss"))
@@ -571,6 +572,10 @@ class AccountAIManager:
                     except Exception:
                         pass
 
+        if cmd == "реклама":
+            await self._handle_ads_command(event, client, own_id, args, edit)
+            return True
+
         # RP-действия: команда редактируется в короткую сценку с автором и целью.
         rp_actions = {
             "набить": ("набил", "👊"),
@@ -654,7 +659,10 @@ class AccountAIManager:
                 "• <code>.статистика</code> — статистика последних 500 сообщений чата\n"
                 "• <code>.автокоманда</code> — создать свои команды; подробности ниже\n"
                 "• <code>.кумар задача</code> — универсальный помощник с выбором инструмента\n"
-                "• <code>.статус</code> — состояние подключённого аккаунта\n\n"
+                "• <code>.статус</code> — состояние подключённого аккаунта\n"
+                "• <code>.реклама 20 текст</code> — повторять текст в этой группе каждые 20 минут (только если ты админ)\n"
+                "• <code>.реклама 20</code> — прикрепи фото и укажи команду в подписи\n"
+                "• <code>.реклама стоп</code> / <code>.реклама статус</code> — управление рекламой\n\n"
                 "<b>Автокоманды:</b> <code>.автокоманда создать имя | инструкция</code>, "
                 "<code>.автокоманда список</code>, <code>.автокоманда показать имя</code>, <code>.автокоманда удалить имя</code>. "
                 "Созданную команду запускай как <code>.имя дополнительные данные</code>. До 20 команд; они генерируют текст и не выполняют внешние действия.\n\n"
@@ -1117,6 +1125,7 @@ class AccountAIManager:
             client.add_event_handler(on_own_command, events.NewMessage(outgoing=True))
             self.clients[user_id] = client
             self.started_at[user_id] = time.time()
+            self._start_ads_loop(user_id)
             rec["enabled"] = True
             rec["telegram_user_id"] = own_id
             rec.pop("history_enc", None)  # локальная история больше не нужна: .вспомнить ищет через Telegram
@@ -1128,7 +1137,130 @@ class AccountAIManager:
             print(f"[Account AI start user={user_id}] {type(exc).__name__}")
             return False, "Не удалось запустить. Проверь настройки шифрования и логи Render."
 
+    async def _stop_ads_loop(self, user_id: int):
+        task = self.ads_tasks.pop(user_id, None)
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    def _start_ads_loop(self, user_id: int):
+        task = self.ads_tasks.get(user_id)
+        if task and not task.done():
+            return
+        self.ads_tasks[user_id] = asyncio.create_task(self._ads_loop(user_id))
+
+    async def _ads_loop(self, user_id: int):
+        """Повторная отправка только в группах, где владелец аккаунта администратор."""
+        try:
+            while user_id in self.clients:
+                client = self.clients.get(user_id)
+                rec = self._records().get(str(user_id)) or {}
+                ads = rec.get("scheduled_ads") or {}
+                now = time.time()
+                changed = False
+                for chat_key, ad in list(ads.items()):
+                    if not isinstance(ad, dict) or not ad.get("active"):
+                        continue
+                    if now < float(ad.get("next_at", 0)):
+                        continue
+                    try:
+                        chat_id = int(chat_key)
+                        media_id = ad.get("media_message_id")
+                        if media_id:
+                            source = await client.get_messages("me", ids=int(media_id))
+                            if not source or not getattr(source, "photo", None):
+                                raise RuntimeError("исходное фото не найдено в Избранном")
+                            await client.send_file(chat_id, source.photo, caption=ad.get("text") or "", parse_mode=None)
+                        else:
+                            await client.send_message(chat_id, ad.get("text", ""), parse_mode=None, link_preview=False)
+                        ad["sent_count"] = int(ad.get("sent_count", 0)) + 1
+                        ad["next_at"] = now + int(ad.get("interval_seconds", 1200))
+                        changed = True
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        ad["next_at"] = now + int(ad.get("interval_seconds", 1200))
+                        changed = True
+                        print(f"[Account AI scheduled ad user={user_id} chat={chat_key}] {type(exc).__name__}")
+                if changed:
+                    await self.app.save_memory_to_storage(force=True, reason="Обновление расписания рекламы личного Кумара")
+                await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            raise
+        finally:
+            if self.ads_tasks.get(user_id) is asyncio.current_task():
+                self.ads_tasks.pop(user_id, None)
+
+    async def _handle_ads_command(self, event, client, own_id: int, args: str, edit):
+        rec = self._records().setdefault(str(own_id), {})
+        ads = rec.setdefault("scheduled_ads", {})
+        chat_key = str(int(event.chat_id))
+        action = (args or "").strip().lower()
+        current = ads.get(chat_key)
+
+        if action in {"стоп", "stop", "off"}:
+            if not current or not current.get("active"):
+                await edit("ℹ️ В этом чате активной рекламы нет.")
+                return
+            current["active"] = False
+            await self.app.save_memory_to_storage(force=True, reason="Остановка рекламы личного Кумара")
+            await edit("⏹ Повторная реклама в этом чате остановлена.")
+            return
+
+        if action in {"статус", "status"}:
+            if not current:
+                await edit("ℹ️ Для этого чата реклама не настроена.")
+                return
+            state = "работает" if current.get("active") else "остановлена"
+            media = "с фотографией" if current.get("media_message_id") else "только текст"
+            await edit(f"📣 <b>Реклама в этом чате</b>\nСтатус: <b>{state}</b>\nИнтервал: <b>{int(current.get('interval_seconds', 1200)) // 60} мин.</b>\nФормат: {media}\nОтправлено повторов: <b>{int(current.get('sent_count', 0))}</b>")
+            return
+
+        match = re.match(r"^(\d{1,5})(?:\s+([\s\S]*))?$", (args or "").strip())
+        if not match:
+            await edit("Формат: <code>.реклама 20 текст</code> или отправь фото с подписью <code>.реклама 20 текст</code>. Остановка: <code>.реклама стоп</code>.")
+            return
+        minutes = int(match.group(1))
+        text = (match.group(2) or "").strip()
+        if minutes < 1:
+            await edit("Укажи положительный интервал в минутах.")
+            return
+        if not text and not getattr(event, "photo", None):
+            await edit("Добавь рекламный текст или прикрепи фотографию с командой в подписи.")
+            return
+        if not (getattr(event, "is_group", False) or getattr(event, "is_channel", False)):
+            await edit("Автопубликация доступна только в группах и каналах, где ты администратор.")
+            return
+        media_message_id = None
+        if getattr(event, "photo", None):
+            saved = await client.send_file("me", event.photo, caption=text, parse_mode=None)
+            media_message_id = int(saved.id)
+        title = "этот чат"
+        try:
+            chat = await event.get_chat()
+            title = getattr(chat, "title", None) or title
+        except Exception:
+            pass
+        now = time.time()
+        ads[chat_key] = {
+            "active": True,
+            "interval_seconds": minutes * 60,
+            "text": text,
+            "media_message_id": media_message_id,
+            "chat_title": str(title)[:100],
+            "created_at": now,
+            "next_at": now + minutes * 60,
+            "sent_count": 0,
+        }
+        await self.app.save_memory_to_storage(force=True, reason="Настройка периодической рекламы личного Кумара")
+        self._start_ads_loop(own_id)
+        await edit(f"✅ Реклама настроена в <b>{html.escape(str(title)[:100])}</b>.\nИнтервал: <b>{minutes} минут</b>.\nПервая публикация через {minutes} мин.\nПовторяется бессрочно, пока не остановишь командой <code>.реклама стоп</code>.")
+
     async def _stop_account(self, user_id: int):
+        await self._stop_ads_loop(user_id)
         rec = self._records().get(str(user_id))
         client = self.clients.pop(user_id, None)
         if client:
@@ -1165,6 +1297,8 @@ class AccountAIManager:
     async def shutdown(self):
         # Отключаем сетевые клиенты при завершении процесса, но сохраняем enabled=True,
         # чтобы активные аккаунты автоматически восстановились после рестарта Render.
+        for uid in list(self.ads_tasks):
+            await self._stop_ads_loop(uid)
         for uid, client in list(self.clients.items()):
             try:
                 await client.disconnect()
