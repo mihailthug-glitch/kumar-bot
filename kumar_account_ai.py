@@ -1164,11 +1164,6 @@ class AccountAIManager:
                 for chat_key, ad in list(ads.items()):
                     if not isinstance(ad, dict) or not ad.get("active"):
                         continue
-                    if now >= float(ad.get("expires_at", 0)) or int(ad.get("sent_count", 0)) >= 24:
-                        ad["active"] = False
-                        changed = True
-                        await self._notify_saved(user_id, f"⏹ Реклама автоматически остановлена: {ad.get('chat_title', chat_key)}. Лимит кампании достигнут.")
-                        continue
                     if now < float(ad.get("next_at", 0)):
                         continue
                     try:
@@ -1182,19 +1177,14 @@ class AccountAIManager:
                         else:
                             await client.send_message(chat_id, ad.get("text", ""), parse_mode=None, link_preview=False)
                         ad["sent_count"] = int(ad.get("sent_count", 0)) + 1
-                        ad["failures"] = 0
                         ad["next_at"] = now + int(ad.get("interval_seconds", 1200))
                         changed = True
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
-                        ad["failures"] = int(ad.get("failures", 0)) + 1
                         ad["next_at"] = now + int(ad.get("interval_seconds", 1200))
                         changed = True
                         print(f"[Account AI scheduled ad user={user_id} chat={chat_key}] {type(exc).__name__}")
-                        if ad["failures"] >= 3:
-                            ad["active"] = False
-                            await self._notify_saved(user_id, f"⚠️ Реклама в чате {ad.get('chat_title', chat_key)} остановлена после 3 ошибок отправки.")
                 if changed:
                     await self.app.save_memory_to_storage(force=True, reason="Обновление расписания рекламы личного Кумара")
                 await asyncio.sleep(10)
@@ -1226,7 +1216,7 @@ class AccountAIManager:
                 return
             state = "работает" if current.get("active") else "остановлена"
             media = "с фотографией" if current.get("media_message_id") else "только текст"
-            await edit(f"📣 <b>Реклама в этом чате</b>\nСтатус: <b>{state}</b>\nИнтервал: <b>{int(current.get('interval_seconds', 1200)) // 60} мин.</b>\nФормат: {media}\nОтправлено повторов: <b>{int(current.get('sent_count', 0))}/24</b>")
+            await edit(f"📣 <b>Реклама в этом чате</b>\nСтатус: <b>{state}</b>\nИнтервал: <b>{int(current.get('interval_seconds', 1200)) // 60} мин.</b>\nФормат: {media}\nОтправлено повторов: <b>{int(current.get('sent_count', 0))}</b>")
             return
 
         match = re.match(r"^(\d{1,5})(?:\s+([\s\S]*))?$", (args or "").strip())
@@ -1235,8 +1225,8 @@ class AccountAIManager:
             return
         minutes = int(match.group(1))
         text = (match.group(2) or "").strip()
-        if not 20 <= minutes <= 10080:
-            await edit("Интервал должен быть от 20 минут до 7 дней.")
+        if minutes < 1:
+            await edit("Укажи положительный интервал в минутах.")
             return
         if not text and not getattr(event, "photo", None):
             await edit("Добавь рекламный текст или прикрепи фотографию с командой в подписи.")
@@ -1244,15 +1234,6 @@ class AccountAIManager:
         if not (getattr(event, "is_group", False) or getattr(event, "is_channel", False)):
             await edit("Автопубликация доступна только в группах и каналах, где ты администратор.")
             return
-        try:
-            permissions = await client.get_permissions(event.chat_id, own_id)
-            if not (getattr(permissions, "is_admin", False) or getattr(permissions, "is_creator", False)):
-                await edit("🔒 Для автопубликации ты должен быть администратором этого чата.")
-                return
-        except Exception:
-            await edit("🔒 Не удалось подтвердить права администратора. Реклама не запущена.")
-            return
-
         media_message_id = None
         if getattr(event, "photo", None):
             saved = await client.send_file("me", event.photo, caption=text, parse_mode=None)
@@ -1272,13 +1253,11 @@ class AccountAIManager:
             "chat_title": str(title)[:100],
             "created_at": now,
             "next_at": now + minutes * 60,
-            "expires_at": now + 86400,
             "sent_count": 0,
-            "failures": 0,
         }
         await self.app.save_memory_to_storage(force=True, reason="Настройка периодической рекламы личного Кумара")
         self._start_ads_loop(own_id)
-        await edit(f"✅ Реклама настроена в <b>{html.escape(str(title)[:100])}</b>.\nИнтервал: <b>{minutes} минут</b>.\nПервая публикация через {minutes} мин.\nЛимит: 24 повтора или 24 часа. Остановить: <code>.реклама стоп</code>.")
+        await edit(f"✅ Реклама настроена в <b>{html.escape(str(title)[:100])}</b>.\nИнтервал: <b>{minutes} минут</b>.\nПервая публикация через {minutes} мин.\nПовторяется бессрочно, пока не остановишь командой <code>.реклама стоп</code>.")
 
     async def _stop_account(self, user_id: int):
         await self._stop_ads_loop(user_id)
