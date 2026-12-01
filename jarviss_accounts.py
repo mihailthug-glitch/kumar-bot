@@ -225,6 +225,26 @@ async def search_accounts(query: str, limit: int = 20) -> list[dict]:
     return [{"account_id": int(row["id"]), "username": str(row["username"])} for row in rows]
 
 
+async def account_username(account_id: int) -> str | None:
+    """Return a registered app username for its positive database account id."""
+    if _POOL is None:
+        return None
+    try:
+        account_id = int(account_id)
+    except (TypeError, ValueError):
+        return None
+    if account_id <= 0:
+        return None
+    async with _POOL.acquire() as conn:
+        value = await conn.fetchval("SELECT username FROM jarviss_accounts WHERE id=$1", account_id)
+    return str(value) if value else None
+
+
+async def account_exists(account_id: int) -> bool:
+    """Check that a negative Messenger identity maps to a real app account."""
+    return await account_username(account_id) is not None
+
+
 async def login_core(ip: str, username, password):
     if _POOL is None:
         return _err(503, "Аккаунты временно недоступны")
