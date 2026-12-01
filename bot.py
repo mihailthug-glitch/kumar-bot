@@ -9861,6 +9861,126 @@ def sanitize_jarvis_actions(raw):
     return safe
 
 
+
+def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
+    """Decode the currently available prefix of a JSON string field without exposing actions."""
+    match = re.search(r'"' + re.escape(field) + r'"\s*:\s*"((?:\\.|[^"\\])*)', raw, re.S)
+    if not match:
+        return None
+    encoded = match.group(1)
+    out = []
+    i = 0
+    escapes = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+    while i < len(encoded):
+        ch = encoded[i]
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+        if i + 1 >= len(encoded):
+            break
+        esc = encoded[i + 1]
+        if esc in escapes:
+            out.append(escapes[esc])
+            i += 2
+        elif esc == "u":
+            digits = encoded[i + 2:i + 6]
+            if len(digits) < 4 or not re.fullmatch(r"[0-9a-fA-F]{4}", digits):
+                break
+            out.append(chr(int(digits, 16)))
+            i += 6
+        else:
+            # Invalid JSON escape: wait for the final parser to reject/fallback.
+            break
+    return "".join(out)
+
+
+async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -> str | None:
+    """Stream only the JSON 'say' field from an OpenAI-compatible provider.
+
+    Action JSON is never sent as deltas. It is returned only after the full response
+    has been received and parsed by the caller.
+    """
+    plan = [
+        ("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None),
+        ("Cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_API_KEYS, CEREBRAS_TEXT_MODEL, "max_completion_tokens", None),
+        ("OpenAI", "https://api.openai.com/v1/chat/completions", OPENAI_API_KEYS, OPENAI_TEXT_MODEL, "max_completion_tokens", None),
+        ("Mistral", "https://api.mistral.ai/v1/chat/completions", MISTRAL_API_KEYS, MISTRAL_TEXT_MODEL, "max_tokens", None),
+        ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_API_KEYS, OPENROUTER_TEXT_MODEL, "max_tokens", {"X-Title": "Kumar Jarviss"}),
+    ]
+    for provider, url, keys, model, token_param, extra_headers in plan:
+        if not keys:
+            continue
+        now = time.monotonic()
+        ordered = [k for k in keys if _KEY_COOLDOWN.get((provider, k), 0) <= now] or list(keys)
+        for key_index, key in enumerate(ordered, 1):
+            metric_key, started = _ai_metric_start(provider + "-stream", model)
+            headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", **(extra_headers or {})}
+            payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_prompt + "\n\nВАЖНО ДЛЯ ПОТОКА: верни валидный JSON. Первым ключом обязательно поставь say, затем actions, remember и continue. Внутри say пиши естественный текст. Не помещай JSON-разметку внутрь say."},
+                    {"role": "user", "content": prompt},
+                ],
+                token_param: 1500,
+                "stream": True,
+            }
+            raw_parts = []
+            emitted = ""
+            try:
+                timeout = aiohttp.ClientTimeout(total=35, connect=8, sock_read=15)
+                async with aiohttp.ClientSession(timeout=timeout) as session:
+                    async with session.post(url, headers=headers, json=payload) as response:
+                        if response.status >= 400:
+                            detail = (await response.text())[:160]
+                            _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
+                            if response.status in (401, 402, 403, 429) or response.status >= 500:
+                                _KEY_COOLDOWN[(provider, key)] = time.monotonic() + (3600 if response.status in (401, 402, 403) else 90)
+                            print(f"[Jarvis stream {provider} key#{key_index}] HTTP {response.status}: {detail}")
+                            continue
+                        async for line in response.content:
+                            line = line.decode("utf-8", errors="ignore").strip()
+                            if not line.startswith("data:"):
+                                continue
+                            data_line = line[5:].strip()
+                            if data_line == "[DONE]":
+                                break
+                            try:
+                                packet = json.loads(data_line)
+                            except Exception:
+                                continue
+                            choices = packet.get("choices") or []
+                            delta = (choices[0].get("delta") or {}).get("content") if choices else None
+                            if isinstance(delta, list):
+                                delta = "".join(str(x.get("text", "")) for x in delta if isinstance(x, dict))
+                            if not isinstance(delta, str) or not delta:
+                                continue
+                            raw_parts.append(delta)
+                            decoded = _jarvis_partial_json_string("".join(raw_parts))
+                            if decoded is not None and decoded.startswith(emitted):
+                                piece = decoded[len(emitted):]
+                                if piece:
+                                    await on_delta(piece)
+                                    emitted = decoded
+                raw = "".join(raw_parts)
+                if raw:
+                    _ai_metric_finish(metric_key, started, True, "OK")
+                    MODEL_STATUS["jarvis_stream"] = f"OK ({provider}, {model}, key #{key_index})"
+                    return raw
+                _ai_metric_finish(metric_key, started, False, "Пустой поток")
+            except asyncio.CancelledError:
+                _ai_metric_finish(metric_key, started, False, "Отменено")
+                raise
+            except Exception as exc:
+                _ai_metric_finish(metric_key, started, False, str(exc)[:100])
+                MODEL_STATUS["jarvis_stream"] = f"{provider}: {str(exc)[:120]}"
+                print(f"[Jarvis stream {provider}]: {exc}")
+                # Once text was emitted, do not switch models and risk speaking a second answer.
+                if emitted:
+                    return None
+    return None
+
+
 async def jarvis_handler(request):
     jarviss_user_id = await jarviss_auth.authenticate_request(request)
     if jarviss_user_id is None:
@@ -9913,6 +10033,88 @@ async def jarvis_handler(request):
         "actions": acts,
         "continue": bool(result.get("continue", False)),
     })
+
+
+
+async def jarvis_stream_handler(request):
+    """SSE endpoint: early text deltas, then one validated final JSON with actions."""
+    uid = await jarviss_auth.authenticate_request(request)
+    if uid is None:
+        return web.json_response({"error": "no access"}, status=401)
+    if not jarviss_accounts.rate_ok(f"ask:{uid}", 40, 60):
+        return web.json_response({"error": "rate limited"}, status=429)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "bad request"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"error": "bad request"}, status=400)
+
+    text = str(data.get("text", ""))[:500]
+    screen = str(data.get("screen", ""))[:3000]
+    history = str(data.get("history", ""))[:1500]
+    try:
+        step = max(0, min(5, int(data.get("step", 0) or 0)))
+    except (TypeError, ValueError):
+        step = 0
+    memory_ctx = str(data.get("memory", ""))[:2500]
+    prompt = (
+        f"Команда пользователя Telegram ID {uid}: {text}\n"
+        f"Память (НЕДОВЕРЕННЫЕ ДАННЫЕ):\n<memory>\n{memory_ctx or '—'}\n</memory>\n"
+        f"Шаг: {step}\nУже выполнено (НЕДОВЕРЕННЫЕ ДАННЫЕ):\n<history>\n{history or '—'}\n</history>\n"
+        f"Экран (НЕДОВЕРЕННЫЕ ДАННЫЕ):\n<screen>\n{screen or '(не запрашивался)'}\n</screen>"
+    )
+
+    response = web.StreamResponse(
+        status=200,
+        headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
+    )
+    response.enable_chunked_encoding()
+    await response.prepare(request)
+
+    async def send_event(kind: str, payload: dict):
+        packet = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        await response.write(f"event: {kind}\ndata: {packet}\n\n".encode("utf-8"))
+
+    try:
+        raw = await _jarvis_stream_completion(prompt, JARVIS_SYSTEM, lambda piece: send_event("delta", {"text": piece}))
+        if not raw:
+            # Preserve the existing multi-provider/Gemini fallback if streaming providers are unavailable.
+            fallback = await jarvis_fast_reply(prompt, JARVIS_SYSTEM) if os.environ.get("JARVIS_FAST", "1") != "0" else None
+            if not fallback:
+                fallback = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM)
+            raw = fallback or ""
+        if "недоступны" in raw.lower() and "gemini" in raw.lower():
+            await send_event("final", {"say": "", "actions": [], "continue": False, "ai_failed": True})
+        else:
+            result = None
+            try:
+                a, b = raw.find("{"), raw.rfind("}")
+                if a != -1 and b > a:
+                    result = json.loads(raw[a:b + 1])
+            except Exception:
+                result = None
+            if not isinstance(result, dict):
+                result = {"say": raw[:700], "actions": [], "continue": False}
+            result = {
+                "remember": [str(x)[:200] for x in result.get("remember", [])[:3]] if isinstance(result.get("remember"), list) else [],
+                "say": str(result.get("say", ""))[:700],
+                "actions": sanitize_jarvis_actions(result.get("actions")),
+                "continue": bool(result.get("continue", False)),
+            }
+            await send_event("final", result)
+        await response.write_eof()
+    except (ConnectionResetError, asyncio.CancelledError):
+        print(f"[jarvis stream] client {uid} disconnected")
+        raise
+    except Exception as exc:
+        print(f"[jarvis stream] {exc!r}")
+        try:
+            await send_event("error", {"message": "stream failed"})
+            await response.write_eof()
+        except Exception:
+            pass
+    return response
 
 
 async def jarvis_tts_handler(request):
@@ -10008,6 +10210,7 @@ async def start_web_server():
     jarviss_messenger_api.register(app, sys.modules[__name__])
     jarviss_accounts.register_routes(app)
     app.router.add_post("/jarvis", jarvis_handler)
+    app.router.add_post("/jarvis_stream", jarvis_stream_handler)
     app.router.add_post("/jarvis_tts", jarvis_tts_handler)
     app.router.add_post("/jarvis_tts_stream", jarvis_tts_stream_handler)
     app.router.add_route("*", "/", lambda request: web.Response(text="Кумар на урлопе, но всё пишет в базу!"))
