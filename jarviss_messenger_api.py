@@ -231,7 +231,7 @@ def register(app: web.Application, B) -> None:
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "joined": sorted(call["joined"]),
                     "participants": sorted(call["participants"]), "ended": call["ended"],
-                    "ice_servers": _ice_servers()}})
+                    "ice_servers": _ice_servers(int(uid))}})
             if action == "invite":
                 return reply({"ok": False, "msg": "Добавление участников в активный звонок появится вместе с групповым WebRTC mesh."}, 409)
                 call = hub.calls.get(call_id)
@@ -253,7 +253,7 @@ def register(app: web.Application, B) -> None:
                     try: await peer_ws.send_json(event)
                     except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "participants": sorted(call["participants"]),
-                    "joined": sorted(call["joined"]), "ice_servers": _ice_servers()}})
+                    "joined": sorted(call["joined"]), "ice_servers": _ice_servers(int(uid))}})
             return reply({"ok": False, "msg": "Неизвестное действие звонка."}, 400)
         except (TypeError, ValueError):
             return reply({"ok": False, "msg": "Некорректные параметры звонка."}, 400)
