@@ -258,26 +258,6 @@ def register(app: web.Application, B) -> None:
                     "ice_servers": _ice_servers(int(uid))}})
             if action == "invite":
                 return reply({"ok": False, "msg": "Добавление участников в активный звонок появится вместе с групповым WebRTC mesh."}, 409)
-                call = hub.calls.get(call_id)
-                target = int(body.get("target") or 0)
-                if not call or call.get("ended") or int(uid) not in call.get("joined", set()):
-                    return reply({"ok": False, "msg": "Ты не находишься в активном звонке."}, 404)
-                members = (messenger_root(B).get("members") or {}).get(call["conv_id"]) or {}
-                if target not in {int(k) for k, v in members.items()
-                                  if str(k).lstrip("-").isdigit() and not (v or {}).get("left")}:
-                    return reply({"ok": False, "msg": "Добавить можно только участника этой группы."}, 400)
-                if target in call["participants"]:
-                    return reply({"ok": False, "msg": "Пользователь уже приглашён."}, 409)
-                if len(call["participants"]) >= 5:
-                    return reply({"ok": False, "msg": "Лимит звонка: 5 участников."}, 400)
-                call["participants"].add(target)
-                event = {"t": "call_invite", "call_id": call_id, "conv_id": call["conv_id"],
-                         "caller": int(uid), "video": call["video"]}
-                for peer_ws in tuple(hub.clients.get(target, ())):
-                    try: await peer_ws.send_json(event)
-                    except Exception: pass
-                return reply({"ok": True, "call": {"id": call_id, "participants": sorted(call["participants"]),
-                    "joined": sorted(call["joined"]), "ice_servers": _ice_servers(int(uid))}})
             return reply({"ok": False, "msg": "Неизвестное действие звонка."}, 400)
         except (TypeError, ValueError):
             return reply({"ok": False, "msg": "Некорректные параметры звонка."}, 400)
