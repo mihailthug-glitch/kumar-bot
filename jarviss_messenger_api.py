@@ -25,6 +25,7 @@ class MessengerHub:
         self.clients: dict[int, set] = defaultdict(set)
         self.tickets: dict[str, tuple[int, float]] = {}
         self.ticket_hits: dict[int, list[float]] = defaultdict(list)
+        self.calls: dict[str, dict] = {}
 
     def issue(self, uid: int) -> str:
         now = time.monotonic()
@@ -150,6 +151,109 @@ def register(app: web.Application, B) -> None:
             print(f"[Jarviss Messenger] request error: {type(exc).__name__}")
             return reply({"ok": False, "msg": "Ошибка сервера мессенджера."}, 500)
 
+    async def call_handler(request):
+        uid = await authenticate(request)
+        if uid is None:
+            return reply({"ok": False, "msg": "Войди в аккаунт Kumar."}, 401)
+        try:
+            body = await request.json()
+        except Exception:
+            return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
+        if not isinstance(body, dict):
+            return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+        action = str(body.get("action") or "").lower()
+        call_id = str(body.get("call_id") or "")[:40]
+        try:
+            if action == "start":
+                conv_id = str(body.get("conv_id") or "")[:40]
+                members = (messenger_root(B).get("members") or {}).get(conv_id) or {}
+                member_ids = {int(k) for k, v in members.items()
+                              if (str(k).lstrip("-").isdigit() and not (v or {}).get("left"))}
+                if int(uid) not in member_ids:
+                    return reply({"ok": False, "msg": "Ты не участник этого чата."}, 403)
+                participants = set(member_ids)
+                if len(participants) < 2:
+                    return reply({"ok": False, "msg": "В чате нет других участников."}, 400)
+                if len(participants) > 5:
+                    return reply({"ok": False, "msg": "Для стабильной связи пока максимум 5 участников."}, 400)
+                active = next((c for c in hub.calls.values()
+                               if not c.get("ended") and c.get("conv_id") == conv_id), None)
+                if active:
+                    return reply({"ok": False, "msg": "В этом чате уже идёт звонок.", "call_id": active["id"]}, 409)
+                call_id = secrets.token_urlsafe(18)
+                call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
+                        "participants": participants, "joined": {int(uid)},
+                        "created": time.time(), "ended": False, "video": bool(body.get("video"))}
+                hub.calls[call_id] = call
+                event = {"t": "call_invite", "call_id": call_id, "conv_id": conv_id,
+                         "caller": int(uid), "video": call["video"]}
+                for peer in participants - {int(uid)}:
+                    for peer_ws in tuple(hub.clients.get(peer, ())):
+                        try: await peer_ws.send_json(event)
+                        except Exception: pass
+                return reply({"ok": True, "call": {"id": call_id, "conv_id": conv_id,
+                    "participants": sorted(participants), "joined": [int(uid)], "video": call["video"],
+                    "ice_servers": _ice_servers()}})
+            if action in ("join", "decline", "leave", "end", "state"):
+                call = hub.calls.get(call_id)
+                if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
+                    return reply({"ok": False, "msg": "Звонок недоступен."}, 404)
+                if action == "join":
+                    call["joined"].add(int(uid))
+                    notice = {"t": "call_joined", "call_id": call_id, "uid": int(uid)}
+                elif action in ("leave", "decline", "end"):
+                    if action == "end" and int(uid) != int(call["caller"]):
+                        return reply({"ok": False, "msg": "Завершить звонок для всех может инициатор."}, 403)
+                    call["joined"].discard(int(uid))
+                    if action == "end" or not call["joined"]:
+                        call["ended"] = True
+                    notice = {"t": "call_ended" if call["ended"] else "call_left",
+                              "call_id": call_id, "uid": int(uid)}
+                else:
+                    notice = {"t": "call_state", "call_id": call_id}
+                for peer in call["participants"]:
+                    if peer == int(uid): continue
+                    for peer_ws in tuple(hub.clients.get(peer, ())):
+                        try: await peer_ws.send_json(notice)
+                        except Exception: pass
+                return reply({"ok": True, "call": {"id": call_id, "joined": sorted(call["joined"]),
+                    "participants": sorted(call["participants"]), "ended": call["ended"],
+                    "ice_servers": _ice_servers()}})
+            if action == "invite":
+                call = hub.calls.get(call_id)
+                target = int(body.get("target") or 0)
+                if not call or call.get("ended") or int(uid) not in call.get("joined", set()):
+                    return reply({"ok": False, "msg": "Ты не находишься в активном звонке."}, 404)
+                members = (messenger_root(B).get("members") or {}).get(call["conv_id"]) or {}
+                if target not in {int(k) for k, v in members.items()
+                                  if str(k).lstrip("-").isdigit() and not (v or {}).get("left")}:
+                    return reply({"ok": False, "msg": "Добавить можно только участника этой группы."}, 400)
+                if target in call["participants"]:
+                    return reply({"ok": False, "msg": "Пользователь уже приглашён."}, 409)
+                if len(call["participants"]) >= 5:
+                    return reply({"ok": False, "msg": "Лимит звонка: 5 участников."}, 400)
+                call["participants"].add(target)
+                event = {"t": "call_invite", "call_id": call_id, "conv_id": call["conv_id"],
+                         "caller": int(uid), "video": call["video"]}
+                for peer_ws in tuple(hub.clients.get(target, ())):
+                    try: await peer_ws.send_json(event)
+                    except Exception: pass
+                return reply({"ok": True, "call": {"id": call_id, "participants": sorted(call["participants"]),
+                    "joined": sorted(call["joined"]), "ice_servers": _ice_servers()}})
+            return reply({"ok": False, "msg": "Неизвестное действие звонка."}, 400)
+        except (TypeError, ValueError):
+            return reply({"ok": False, "msg": "Некорректные параметры звонка."}, 400)
+
+    def _ice_servers():
+        import os
+        servers = [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]
+        turn_urls = [x.strip() for x in os.environ.get("KUMAR_TURN_URLS", "").split(",") if x.strip()]
+        turn_user = os.environ.get("KUMAR_TURN_USERNAME", "")
+        turn_pass = os.environ.get("KUMAR_TURN_CREDENTIAL", "")
+        if turn_urls and turn_user and turn_pass:
+            servers.append({"urls": turn_urls, "username": turn_user, "credential": turn_pass})
+        return servers
+
     async def ticket_handler(request):
         uid = await authenticate(request)
         if uid is None:
@@ -188,6 +292,29 @@ def register(app: web.Application, B) -> None:
                         data = {}
                     if isinstance(data, dict) and data.get("t") == "ping":
                         await ws.send_json({"t": "pong", "ts": time.time()})
+                    elif isinstance(data, dict) and data.get("t") == "call_signal":
+                        call_id = str(data.get("call_id") or "")[:40]
+                        call = hub.calls.get(call_id)
+                        if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
+                            await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Звонок уже завершён или доступ запрещён."})
+                            continue
+                        kind = str(data.get("kind") or "")
+                        if kind not in ("offer", "answer", "ice", "renegotiate", "state"):
+                            continue
+                        payload = data.get("data")
+                        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                        if len(encoded) > 24000:
+                            continue
+                        event = {"t": "call_signal", "call_id": call_id, "from": int(uid),
+                                 "kind": kind, "data": payload}
+                        for recipient in tuple(call.get("participants", set())):
+                            if recipient == int(uid):
+                                continue
+                            for peer_ws in tuple(hub.clients.get(recipient, ())):
+                                try:
+                                    await peer_ws.send_json(event)
+                                except Exception:
+                                    hub.clients[recipient].discard(peer_ws)
                 elif message.type in (WSMsgType.ERROR, WSMsgType.CLOSE, WSMsgType.CLOSED):
                     break
         finally:
@@ -206,4 +333,5 @@ def register(app: web.Application, B) -> None:
     kumar_messenger.EVENT_SINK = event_sink
     app.router.add_post("/jarvis/messenger", messenger_handler)
     app.router.add_post("/jarvis/messenger/ws-ticket", ticket_handler)
+    app.router.add_post("/jarvis/messenger/call", call_handler)
     app.router.add_get("/jarvis/messenger/ws", websocket_handler)
