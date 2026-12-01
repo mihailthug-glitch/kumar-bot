@@ -179,6 +179,10 @@ def register(app: web.Application, B) -> None:
                     return reply({"ok": False, "msg": "В чате нет других участников."}, 400)
                 if len(participants) > 5:
                     return reply({"ok": False, "msg": "Для стабильной связи пока максимум 5 участников."}, 400)
+                now = time.time()
+                for old_id, old_call in list(hub.calls.items()):
+                    if old_call.get("ended") and now - float(old_call.get("created") or now) > 3600:
+                        hub.calls.pop(old_id, None)
                 active = next((c for c in hub.calls.values()
                                if not c.get("ended") and c.get("conv_id") == conv_id), None)
                 if active:
@@ -208,8 +212,11 @@ def register(app: web.Application, B) -> None:
                     if action == "end" and int(uid) != int(call["caller"]):
                         return reply({"ok": False, "msg": "Завершить звонок для всех может инициатор."}, 403)
                     call["joined"].discard(int(uid))
+                    if action in ("leave", "decline"):
+                        call["participants"].discard(int(uid))
                     if action == "end" or not call["joined"]:
                         call["ended"] = True
+                        call["participants"].clear()
                     notice = {"t": "call_ended" if call["ended"] else "call_left",
                               "call_id": call_id, "uid": int(uid)}
                 else:
@@ -310,7 +317,7 @@ def register(app: web.Application, B) -> None:
                             continue
                         event = {"t": "call_signal", "call_id": call_id, "from": int(uid),
                                  "kind": kind, "data": payload}
-                        for recipient in tuple(call.get("participants", set())):
+                        for recipient in tuple(call.get("joined", set())):
                             if recipient == int(uid):
                                 continue
                             for peer_ws in tuple(hub.clients.get(recipient, ())):
