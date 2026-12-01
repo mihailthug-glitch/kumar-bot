@@ -6,9 +6,12 @@ Only SHA-256 hashes are persisted. Requires PostgreSQL (DATABASE_URL); fails clo
 from __future__ import annotations
 
 import hashlib
+import os
 import secrets
 
 import asyncpg
+
+import jarviss_accounts
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command, CommandObject
 
@@ -59,6 +62,13 @@ async def init(database_url: str) -> None:
             CREATE INDEX IF NOT EXISTS jarviss_tokens_user_active_idx
             ON jarviss_tokens (telegram_id) WHERE revoked_at IS NULL
         """)
+    # Аккаунты по логину и паролю. Сбой здесь не должен отключать старые токены из Telegram-приглашений.
+    try:
+        secret = os.environ.get("JARVISS_AUTH_SECRET", "").strip() or os.environ.get("BOT_TOKEN", "").strip()
+        await jarviss_accounts.init(POOL, secret)
+        print("[Jarviss auth] login/password accounts ready", flush=True)
+    except Exception as exc:
+        print(f"[Jarviss auth] login/password accounts DISABLED: {type(exc).__name__}: {exc}", flush=True)
 
 
 def register(dp: Dispatcher, bot: Bot, is_owner) -> None:
@@ -253,13 +263,20 @@ def register(dp: Dispatcher, bot: Bot, is_owner) -> None:
 
 
 async def authenticate_request(request):
-    """Return authenticated Telegram user id or None. No legacy shared-token fallback."""
+    """Return the authenticated user id or None. No legacy shared-token fallback.
+
+    Positive id = Telegram user (invite token jv1_); negative id = login/password account (token jva_).
+    """
     if POOL is None:
         return None
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         return None
     token = auth[7:].strip()
+    if token.startswith(jarviss_accounts.ACCESS_PREFIX):
+        # Аккаунт по логину и паролю: id отрицательный, чтобы не совпасть с Telegram ID.
+        account_id = jarviss_accounts.verify_access(token)
+        return -account_id if account_id else None
     if not token.startswith("jv1_") or len(token) > 100:
         return None
     async with POOL.acquire() as conn:

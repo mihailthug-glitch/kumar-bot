@@ -43,6 +43,7 @@ import kumar_chat
 import kumar_welcome
 import kumar_account_ai
 import jarviss_auth
+import jarviss_accounts
 import jarviss_messenger_api
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
@@ -9805,7 +9806,9 @@ async def jarvis_fast_reply(prompt: str, sys_prompt: str) -> str | None:
 async def jarvis_handler(request):
     jarviss_user_id = await jarviss_auth.authenticate_request(request)
     if jarviss_user_id is None:
-        return web.json_response({"say": "Нет доступа. Получи личный токен через Telegram-приглашение Jarviss.", "actions": [], "continue": False}, status=401)
+        return web.json_response({"say": "Нет доступа. Войди в аккаунт Jarviss.", "actions": [], "continue": False}, status=401)
+    if not jarviss_accounts.rate_ok(f"ask:{jarviss_user_id}", 40, 60):
+        return web.json_response({"say": "Слишком много запросов подряд, подожди минутку.", "actions": [], "continue": False}, status=429)
     try:
         data = await request.json()
     except Exception:
@@ -9846,8 +9849,11 @@ async def jarvis_handler(request):
 
 async def jarvis_tts_handler(request):
     """Нейроголос для Jarviss: возвращает MP3 (Edge TTS, мужской голос)."""
-    if await jarviss_auth.authenticate_request(request) is None:
+    tts_uid = await jarviss_auth.authenticate_request(request)
+    if tts_uid is None:
         return web.Response(status=401, text="no access")
+    if not jarviss_accounts.rate_ok(f"tts:{tts_uid}", 90, 60):
+        return web.Response(status=429, text="too many requests")
     try:
         data = await request.json()
     except Exception:
@@ -9874,8 +9880,11 @@ async def jarvis_tts_handler(request):
 
 async def jarvis_tts_stream_handler(request):
     """Потоковая нейроозвучка: MP3 отправляется клиенту по мере генерации Edge TTS."""
-    if await jarviss_auth.authenticate_request(request) is None:
+    tts_uid = await jarviss_auth.authenticate_request(request)
+    if tts_uid is None:
         return web.Response(status=401, text="no access")
+    if not jarviss_accounts.rate_ok(f"tts:{tts_uid}", 90, 60):
+        return web.Response(status=429, text="too many requests")
     try:
         data = await request.json()
     except Exception:
@@ -9929,6 +9938,7 @@ async def start_web_server():
     app = web.Application()
     kumar_webapp.register(app, sys.modules[__name__])
     jarviss_messenger_api.register(app, sys.modules[__name__])
+    jarviss_accounts.register_routes(app)
     app.router.add_post("/jarvis", jarvis_handler)
     app.router.add_post("/jarvis_tts", jarvis_tts_handler)
     app.router.add_post("/jarvis_tts_stream", jarvis_tts_stream_handler)
