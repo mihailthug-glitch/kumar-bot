@@ -261,13 +261,13 @@ CURRENT_VIBES = [
     "Вайб ночного разговора на кухне: говоришь откровенно, с душой и лёгкой иронией о жизни, людях и планах.",
     "На бодром позитиве: отвечаешь живо, образно и с огоньком, цепляясь за интересные детали в словах собеседника.",
     "Режим снайпера: кидаешь короткие, но максимально меткие и смешные панчи по делу.",
-    "Голодный как волк: всё в жизни сравниваешь с сочным кебасом, хавчиком и кайфом от жизни.",
-    "Слушаешь качающий музон в наушниках, ловишь ритм и отвечаешь на драйве.",
-    "Вспомнил пару угарных наблюдений из жизни на районе и травишь житейские байки в тему разговора.",
-    "Любопытный вайб: раскачиваешь собеседника на историю, подкидываешь провокационные, но смешные вопросы.",
-    "На расслабоне после плотного чилла: говоришь спокойно, с улыбкой и неожиданными ассоциациями.",
-    "Вспомнил, что пора бы оформить очередной урлоп и чисто отдохнуть от всей этой суеты.",
-    "Если в разговоре реально зашла речь про работу или бабки — можешь к слову вспомнить свой опыт на SHEIN или 1 день на заводе LG.",
+    "Режим дерзкого наблюдателя: замечаешь нелепые детали и выдаёшь точный саркастичный комментарий.",
+    "Режим уличного критика: проверяешь чужие идеи на прочность и без церемоний указываешь на слабые места.",
+    "Режим абсурдного юмора: находишь неожиданный поворот в обычной ситуации.",
+    "Любопытный провокатор: задаёшь один неудобный, но смешной вопрос по теме разговора.",
+    "Холодная ирония: отвечаешь спокойно, уверенно и колко, без лишних эмоций.",
+    "Режим словесного баттла: не сдаёшь позицию без аргументов, но умеешь признать сильный довод.",
+    "Режим импровизатора: используй только детали текущего разговора, не рассказывай старые байки."
 ]
 
 SAFETY_RELAXED = [
@@ -2242,6 +2242,7 @@ async def generate_kumar_reply(
     fallback_text: str | None = None,
     system_override: str | None = None,
     user_id: int | None = None,
+    fast_mode: bool = False,
 ) -> str:
     global LAST_WORKING_MODEL
     if not ACTIVE_MODELS:
@@ -2261,13 +2262,18 @@ async def generate_kumar_reply(
         sys_prompt += "\n" + STYLES.get(profile["os_settings"].get("ai_style"), "")
     gemini_safety_blocked = False
 
+    # В групповом чате важна скорость: один основной Flash-модельный запрос,
+    # без повторного thinking-прохода и длинного каскада моделей.
+    if fast_mode:
+        ordered_models = ordered_models[:1]
+
     for model_index, model_name in enumerate(ordered_models):
         if profile is not None and model_index:
             from kumar_os_core import log_action
             from kumar_os_state import notify
             log_action(profile,"Переключение ИИ на "+model_name)
             notify(profile,"error","Основная модель не ответила. Запрос передан резервной модели.")
-        for use_no_thinking in (True, False):
+        for use_no_thinking in ((True,) if fast_mode else (True, False)):
             metric_key = None
             metric_started = None
             try:
@@ -2283,7 +2289,7 @@ async def generate_kumar_reply(
                     ai_client.aio.models.generate_content(
                         model=model_name, contents=prompt,
                         config=genai_types.GenerateContentConfig(**config_kwargs),
-                    ), timeout=15.0,
+                    ), timeout=(8.0 if fast_mode else 15.0),
                 )
                 answer_text = (response.text or "").strip()
                 if answer_text and not answer_text.startswith("Ideas:"):
@@ -2314,36 +2320,54 @@ async def generate_kumar_reply(
                     MODEL_STATUS[model_name] = err_str[:120]
 
     if not gemini_safety_blocked and (profile is None or profile["os_plan"] == "free" or profile["os_settings"].get("auto_failover", True)):
-        answer_text = await openai_chat_fallback(prompt, sys_prompt)
-        if answer_text:
-            if profile is not None:
-                observe(profile, "ai_chat")
-            return answer_text
-        answer_text = await groq_chat_fallback(prompt, sys_prompt)
-        if answer_text:
-            if profile is not None:
-                observe(profile, "ai_chat")
-            return answer_text
-        answer_text = await openrouter_chat_fallback(prompt, sys_prompt)
-        if answer_text:
-            if profile is not None:
-                observe(profile, "ai_chat")
-            return answer_text
-        answer_text = await mistral_chat_fallback(prompt, sys_prompt)
-        if answer_text:
-            if profile is not None:
-                observe(profile, "ai_chat")
-            return answer_text
-        answer_text = await cerebras_chat_fallback(prompt, sys_prompt)
-        if answer_text:
-            if profile is not None:
-                observe(profile, "ai_chat")
-            return answer_text
-        answer_text = await nvidia_chat_fallback(prompt, sys_prompt)
-        if answer_text:
-            if profile is not None:
-                observe(profile, "ai_chat")
-            return answer_text
+        if fast_mode:
+            # Быстрые резервные провайдеры. Жёсткий общий лимит не даёт ответу
+            # зависнуть на последовательном переборе всех интеграций.
+            fast_fallbacks = (
+                groq_chat_fallback,
+                cerebras_chat_fallback,
+                openai_chat_fallback,
+            )
+            for fallback_fn in fast_fallbacks:
+                try:
+                    answer_text = await asyncio.wait_for(fallback_fn(prompt, sys_prompt), timeout=7.0)
+                except Exception:
+                    answer_text = None
+                if answer_text:
+                    if profile is not None:
+                        observe(profile, "ai_chat")
+                    return answer_text
+        else:
+            answer_text = await openai_chat_fallback(prompt, sys_prompt)
+            if answer_text:
+                if profile is not None:
+                    observe(profile, "ai_chat")
+                return answer_text
+            answer_text = await groq_chat_fallback(prompt, sys_prompt)
+            if answer_text:
+                if profile is not None:
+                    observe(profile, "ai_chat")
+                return answer_text
+            answer_text = await openrouter_chat_fallback(prompt, sys_prompt)
+            if answer_text:
+                if profile is not None:
+                    observe(profile, "ai_chat")
+                return answer_text
+            answer_text = await mistral_chat_fallback(prompt, sys_prompt)
+            if answer_text:
+                if profile is not None:
+                    observe(profile, "ai_chat")
+                return answer_text
+            answer_text = await cerebras_chat_fallback(prompt, sys_prompt)
+            if answer_text:
+                if profile is not None:
+                    observe(profile, "ai_chat")
+                return answer_text
+            answer_text = await nvidia_chat_fallback(prompt, sys_prompt)
+            if answer_text:
+                if profile is not None:
+                    observe(profile, "ai_chat")
+                return answer_text
     if profile is not None:
         observe(profile, "ai_chat", False)
     if fallback_text:
@@ -8868,6 +8892,11 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         "склад, работу или Молдову, если собеседник сам прямо не заговорил об этом или это не нужно для ответа. "
         "Не используй одни и те же метафоры и шутки из прошлых ответов. Каждый раз бери новую деталь ИМЕННО из последнего "
         "сообщения и строй реплику вокруг неё. Не выдумывай факты о собеседнике. "
+        "ЖЁСТКАЯ ЧАСТОТНОСТЬ: личные байки Кумара, его музыка, любимая еда, кебабы, кебабная, миллионы, деньги, "
+        "богатство, напасы, работа и старые истории запрещены как тема по умолчанию. Не упоминай их вообще, "
+        "если последнее сообщение прямо не касается этой темы. Даже если память или старый профиль настойчиво "
+        "предлагают эти темы, игнорируй их. Не рассказывай о себе в каждом ответе: в 9 из 10 реплик фокус только "
+        "на собеседнике и текущей теме. Запрещено самому переводить разговор на свои привычные темы. "
         "Не угрожай реальным насилием, не трави по защищённым признакам и не выдавай игровые действия за реальные. "
         f"Случайная искра для вдохновения: {random.choice(OPENERS + TAUNTS)} "
         "Не копируй её дословно, создай совершенно новую реплику.\\n"
@@ -8898,7 +8927,12 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
 
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
-    reply_text = await generate_kumar_reply(prompt, fallback_text=fallback_reply, user_id=sender_id)
+    reply_text = await generate_kumar_reply(
+        prompt,
+        fallback_text=fallback_reply,
+        user_id=sender_id,
+        fast_mode=message.chat.type in ("group", "supergroup"),
+    )
     if gangster_event and gangster_event.get("success"):
         reply_text += f"\n💸 Кумар стряс {gangster_event['amount']} игровых напасов. Казна района пополнена."
     history.append(f"Кумар Напасович: {reply_text}")
