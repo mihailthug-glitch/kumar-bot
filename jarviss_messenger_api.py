@@ -155,6 +155,39 @@ def register(app: web.Application, B) -> None:
             print(f"[Jarviss Messenger] request error: {type(exc).__name__}")
             return reply({"ok": False, "msg": "Ошибка сервера мессенджера."}, 500)
 
+    async def push_token_handler(request):
+        uid = await authenticate(request)
+        if uid is None:
+            return reply({"ok": False, "msg": "Войди в аккаунт Kumar."}, 401)
+        if not limiter.allow(int(uid)):
+            return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
+        try:
+            body = await request.json()
+        except Exception:
+            return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
+        if not isinstance(body, dict):
+            return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+        action = str(body.get("action") or "register").lower()
+        token = str(body.get("token") or "").strip()
+        if action not in ("register", "unregister") or (action == "register" and not 100 <= len(token) <= 4096):
+            return reply({"ok": False, "msg": "Некорректный FCM-токен."}, 400)
+        try:
+            economy = B.get_user_economy(int(uid))
+            tokens = economy.setdefault("fcm_tokens", [])
+            if not isinstance(tokens, list):
+                tokens = economy["fcm_tokens"] = []
+            if action == "register":
+                if token not in tokens:
+                    tokens.append(token)
+                economy["fcm_tokens"] = tokens[-10:]
+            else:
+                economy["fcm_tokens"] = [x for x in tokens if x != token]
+            await api._save()
+            return reply({"ok": True, "registered": action == "register"})
+        except Exception as exc:
+            print(f"[Jarviss Messenger] push token error: {type(exc).__name__}")
+            return reply({"ok": False, "msg": "Не удалось сохранить push-токен."}, 500)
+
     async def call_handler(request):
         uid = await authenticate(request)
         if uid is None:
@@ -203,6 +236,20 @@ def register(app: web.Application, B) -> None:
                         "created": now, "invite_expires_at": invite_expires_at,
                         "ended": False, "video": bool(body.get("video"))}
                 hub.calls[call_id] = call
+                # Push is best-effort; active WebSocket delivery remains immediate.
+                recipient_ids = participants - {int(uid)}
+                for recipient_id in recipient_ids:
+                    try:
+                        recipient_tokens = B.get_user_economy(int(recipient_id)).get("fcm_tokens") or []
+                        if recipient_tokens:
+                            from kumar_fcm import send_incoming_call
+                            asyncio.create_task(asyncio.to_thread(
+                                send_incoming_call, list(recipient_tokens),
+                                call_id=call_id, conv_id=conv_id,
+                                caller_name=call["caller_name"], video=call["video"],
+                            ))
+                    except Exception as exc:
+                        print(f"[Kumar FCM] queue error: {type(exc).__name__}")
                 event = {"t": "call_invite", "call_id": call_id, "conv_id": conv_id,
                          "caller": int(uid), "caller_name": call["caller_name"],
                          "video": call["video"], "expires_at": invite_expires_at}
@@ -391,6 +438,7 @@ def register(app: web.Application, B) -> None:
     # Notify native clients about messages sent from both Jarviss and the Telegram Mini App.
     kumar_messenger.EVENT_SINK = event_sink
     app.router.add_post("/jarvis/messenger", messenger_handler)
+    app.router.add_post("/jarvis/messenger/push-token", push_token_handler)
     app.router.add_post("/jarvis/messenger/ws-ticket", ticket_handler)
     app.router.add_post("/jarvis/messenger/call", call_handler)
     app.router.add_get("/jarvis/messenger/ws", websocket_handler)
