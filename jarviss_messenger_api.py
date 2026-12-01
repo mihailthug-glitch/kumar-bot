@@ -10,6 +10,7 @@ from collections import defaultdict
 from aiohttp import WSMsgType, web
 
 import jarviss_auth
+import jarviss_accounts
 import kumar_messenger
 from kumar_communities import KumarDiscover
 from kumar_gameplay import RuleError
@@ -161,6 +162,8 @@ def register(app: web.Application, B) -> None:
             return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
         if not isinstance(body, dict):
             return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+        if not limiter.allow(int(uid)):
+            return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
         action = str(body.get("action") or "").lower()
         call_id = str(body.get("call_id") or "")[:40]
         try:
@@ -171,7 +174,7 @@ def register(app: web.Application, B) -> None:
                               if (str(k).lstrip("-").isdigit() and not (v or {}).get("left"))}
                 if int(uid) not in member_ids:
                     return reply({"ok": False, "msg": "Ты не участник этого чата."}, 403)
-                participants = set(member_ids)
+                participants = {int(uid)} | set(sorted(member_ids - {int(uid)})[:4])
                 if len(participants) < 2:
                     return reply({"ok": False, "msg": "В чате нет других участников."}, 400)
                 if len(participants) > 5:
