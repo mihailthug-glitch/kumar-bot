@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -14,7 +17,7 @@ import jarviss_accounts
 import kumar_messenger
 from kumar_communities import KumarDiscover
 from kumar_gameplay import RuleError
-from kumar_identity import public_user
+from kumar_identity import public_user, display_name
 from kumar_messenger import KumarMessenger, root as messenger_root
 from kumar_webapp import KumarWebApi, RateLimiter
 
@@ -26,6 +29,7 @@ class MessengerHub:
         self.clients: dict[int, set] = defaultdict(set)
         self.tickets: dict[str, tuple[int, float]] = {}
         self.ticket_hits: dict[int, list[float]] = defaultdict(list)
+        self.calls: dict[str, dict] = {}
 
     def issue(self, uid: int) -> str:
         now = time.monotonic()
@@ -62,6 +66,8 @@ def register(app: web.Application, B) -> None:
     hub = MessengerHub()
     api = KumarWebApi(B)
     limiter = RateLimiter(limit=60, window=10.0)
+    # ICE candidates can arrive in short bursts; keep a separate WebSocket guard.
+    signal_limiter = RateLimiter(limit=120, window=10.0)
 
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status,
@@ -69,7 +75,8 @@ def register(app: web.Application, B) -> None:
 
     async def authenticate(request):
         try:
-            return await jarviss_auth.authenticate_request(request)
+            uid = await jarviss_auth.authenticate_request(request)
+            return uid
         except Exception as exc:
             print(f"[Jarviss Messenger] auth error: {type(exc).__name__}")
             return None
@@ -136,6 +143,7 @@ def register(app: web.Application, B) -> None:
                 if target_uid < 0 and not await jarviss_accounts.account_exists(-target_uid):
                     return reply({"ok": False, "msg": "Аккаунт Kumar не найден."}, 404)
             elif action == "create_group":
+                # Negative ids belong exclusively to registered login/password accounts.
                 for raw_member in body.get("members") or []:
                     try:
                         member_uid = int(raw_member)
@@ -167,6 +175,188 @@ def register(app: web.Application, B) -> None:
             print(f"[Jarviss Messenger] request error: {type(exc).__name__}")
             return reply({"ok": False, "msg": "Ошибка сервера мессенджера."}, 500)
 
+    async def push_token_handler(request):
+        uid = await authenticate(request)
+        if uid is None:
+            return reply({"ok": False, "msg": "Войди в аккаунт Kumar."}, 401)
+        if not limiter.allow(int(uid)):
+            return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
+        try:
+            body = await request.json()
+        except Exception:
+            return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
+        if not isinstance(body, dict):
+            return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+        action = str(body.get("action") or "register").lower()
+        token = str(body.get("token") or "").strip()
+        if action not in ("register", "unregister") or (action == "register" and not 100 <= len(token) <= 4096):
+            return reply({"ok": False, "msg": "Некорректный FCM-токен."}, 400)
+        try:
+            economy = B.get_user_economy(int(uid))
+            tokens = economy.setdefault("fcm_tokens", [])
+            if not isinstance(tokens, list):
+                tokens = economy["fcm_tokens"] = []
+            if action == "register":
+                if token not in tokens:
+                    tokens.append(token)
+                economy["fcm_tokens"] = tokens[-10:]
+            else:
+                economy["fcm_tokens"] = [x for x in tokens if x != token]
+            await api._save()
+            return reply({"ok": True, "registered": action == "register"})
+        except Exception as exc:
+            print(f"[Jarviss Messenger] push token error: {type(exc).__name__}")
+            return reply({"ok": False, "msg": "Не удалось сохранить push-токен."}, 500)
+
+    async def call_handler(request):
+        uid = await authenticate(request)
+        if uid is None:
+            return reply({"ok": False, "msg": "Войди в аккаунт Kumar."}, 401)
+        try:
+            body = await request.json()
+        except Exception:
+            return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
+        if not isinstance(body, dict):
+            return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+        if not limiter.allow(int(uid)):
+            return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
+        action = str(body.get("action") or "").lower()
+        call_id = str(body.get("call_id") or "")[:40]
+        try:
+            if action == "start":
+                conv_id = str(body.get("conv_id") or "")[:40]
+                members = (messenger_root(B).get("members") or {}).get(conv_id) or {}
+                member_ids = {int(k) for k, v in members.items()
+                              if (str(k).lstrip("-").isdigit() and not (v or {}).get("left"))}
+                if int(uid) not in member_ids:
+                    return reply({"ok": False, "msg": "Ты не участник этого чата."}, 403)
+                if len(member_ids) != 2:
+                    return reply({"ok": False, "msg": "Пока доступны звонки один на один. Групповые звонки появятся после подключения mesh-соединений."}, 400)
+                participants = set(member_ids)
+                now = time.time()
+                for old_id, old_call in list(hub.calls.items()):
+                    invite_expired = now >= float(old_call.get("invite_expires_at") or 0)
+                    if old_call.get("ended") or (invite_expired and len(old_call.get("joined", ())) <= 1):
+                        hub.calls.pop(old_id, None)
+                now = time.time()
+                active = next((c for c in hub.calls.values()
+                               if not c.get("ended") and c.get("conv_id") == conv_id
+                               and (len(c.get("joined", ())) > 1
+                                    or now < float(c.get("invite_expires_at") or 0))), None)
+                if active:
+                    return reply({"ok": False, "msg": "В этом чате уже идёт звонок.", "call_id": active["id"]}, 409)
+                call_id = secrets.token_urlsafe(18)
+                invite_expires_at = now + 60.0
+                try:
+                    caller_name = (await jarviss_accounts.account_username(-int(uid))) if int(uid) < 0 else None
+                    caller_name = caller_name or display_name(B, int(uid))
+                except Exception:
+                    caller_name = "Пользователь Kumar"
+                call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
+                        "caller_name": str(caller_name)[:80],
+                        "participants": participants, "joined": {int(uid)},
+                        "created": now, "invite_expires_at": invite_expires_at,
+                        "ended": False, "video": bool(body.get("video"))}
+                hub.calls[call_id] = call
+                # Push is best-effort; active WebSocket delivery remains immediate.
+                recipient_ids = participants - {int(uid)}
+                for recipient_id in recipient_ids:
+                    try:
+                        recipient_tokens = B.get_user_economy(int(recipient_id)).get("fcm_tokens") or []
+                        if recipient_tokens:
+                            from kumar_fcm import send_incoming_call
+                            asyncio.create_task(asyncio.to_thread(
+                                send_incoming_call, list(recipient_tokens),
+                                call_id=call_id, conv_id=conv_id,
+                                caller_name=call["caller_name"], video=call["video"],
+                            ))
+                    except Exception as exc:
+                        print(f"[Kumar FCM] queue error: {type(exc).__name__}")
+                event = {"t": "call_invite", "call_id": call_id, "conv_id": conv_id,
+                         "caller": int(uid), "caller_name": call["caller_name"],
+                         "video": call["video"], "expires_at": invite_expires_at}
+                for peer in participants - {int(uid)}:
+                    for peer_ws in tuple(hub.clients.get(peer, ())):
+                        try: await peer_ws.send_json(event)
+                        except Exception: pass
+                return reply({"ok": True, "call": {"id": call_id, "conv_id": conv_id,
+                    "participants": sorted(participants), "joined": [int(uid)], "video": call["video"],
+                    "ice_servers": _ice_servers(int(uid))}})
+            if action in ("join", "decline", "leave", "end", "state"):
+                call = hub.calls.get(call_id)
+                if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
+                    return reply({"ok": False, "msg": "Звонок недоступен."}, 404)
+                if (action == "join" and int(uid) not in call.get("joined", set())
+                        and len(call.get("joined", ())) <= 1
+                        and time.time() >= float(call.get("invite_expires_at") or 0)):
+                    call["ended"] = True
+                    call["participants"].clear()
+                    expired_notice = {"t": "call_ended", "call_id": call_id, "reason": "invite_expired"}
+                    for peer in tuple(call.get("joined", ())):
+                        for peer_ws in tuple(hub.clients.get(peer, ())):
+                            try:
+                                await peer_ws.send_json(expired_notice)
+                            except Exception:
+                                hub.clients[peer].discard(peer_ws)
+                    return reply({"ok": False, "msg": "Время ожидания звонка истекло. Попроси собеседника позвонить ещё раз."}, 410)
+                notify_peers = set(call["joined"]) - {int(uid)}
+                if action == "join":
+                    call["joined"].add(int(uid))
+                    notice = {"t": "call_joined", "call_id": call_id, "uid": int(uid)}
+                elif action in ("leave", "decline", "end"):
+                    if action == "end" and int(uid) != int(call["caller"]):
+                        return reply({"ok": False, "msg": "Завершить звонок для всех может инициатор."}, 403)
+                    notify_peers = set(call["joined"]) - {int(uid)}
+                    call["joined"].discard(int(uid))
+                    if action in ("leave", "decline"):
+                        call["participants"].discard(int(uid))
+                    # A one-to-one call cannot remain active with only one joined peer.
+                    if action == "end" or len(call["joined"]) < 2:
+                        call["ended"] = True
+                        call["participants"].clear()
+                    notice = {"t": "call_ended" if call["ended"] else "call_left",
+                              "call_id": call_id, "uid": int(uid)}
+                else:
+                    notice = {"t": "call_state", "call_id": call_id}
+                for peer in notify_peers:
+                    if peer == int(uid): continue
+                    for peer_ws in tuple(hub.clients.get(peer, ())):
+                        try: await peer_ws.send_json(notice)
+                        except Exception: pass
+                return reply({"ok": True, "call": {"id": call_id, "joined": sorted(call["joined"]),
+                    "participants": sorted(call["participants"]), "ended": call["ended"],
+                    "ice_servers": _ice_servers(int(uid))}})
+            if action == "invite":
+                return reply({"ok": False, "msg": "Добавление участников в активный звонок появится вместе с групповым WebRTC mesh."}, 409)
+            return reply({"ok": False, "msg": "Неизвестное действие звонка."}, 400)
+        except (TypeError, ValueError):
+            return reply({"ok": False, "msg": "Некорректные параметры звонка."}, 400)
+
+    def _ice_servers(uid: int):
+        import os
+        servers = [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]
+        turn_urls = [x.strip() for x in os.environ.get("KUMAR_TURN_URLS", "").split(",") if x.strip()]
+        turn_secret = os.environ.get("KUMAR_TURN_SECRET", "")
+        if turn_urls and turn_secret:
+            # Coturn REST API credentials: username is expiry:uid and the password
+            # is Base64(HMAC-SHA1(shared-secret, username)). Credentials expire
+            # automatically, limiting the damage if a client extracts them.
+            try:
+                ttl = max(300, min(86400, int(os.environ.get("KUMAR_TURN_CREDENTIAL_TTL", "3600"))))
+            except (TypeError, ValueError):
+                ttl = 3600
+            username = f"{int(time.time()) + ttl}:{int(uid)}"
+            digest = hmac.new(turn_secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha1).digest()
+            credential = base64.b64encode(digest).decode("ascii")
+            servers.append({"urls": turn_urls, "username": username, "credential": credential})
+        else:
+            # Backward-compatible static credentials for existing deployments.
+            turn_user = os.environ.get("KUMAR_TURN_USERNAME", "")
+            turn_pass = os.environ.get("KUMAR_TURN_CREDENTIAL", "")
+            if turn_urls and turn_user and turn_pass:
+                servers.append({"urls": turn_urls, "username": turn_user, "credential": turn_pass})
+        return servers
+
     async def ticket_handler(request):
         uid = await authenticate(request)
         if uid is None:
@@ -192,10 +382,38 @@ def register(app: web.Application, B) -> None:
         if ticket_data is None or ticket_data[1] <= time.monotonic():
             return web.Response(status=401, text="Сессия истекла. Получи новый билет.")
         uid = int(ticket_data[0])
-        ws = web.WebSocketResponse(heartbeat=25.0, max_msg_size=8192)
+        # SDP (especially video) can exceed 8 KiB. Keep this above the
+        # explicit 24 KiB signaling-payload limit below.
+        ws = web.WebSocketResponse(heartbeat=25.0, max_msg_size=32768)
         await ws.prepare(request)
         hub.clients[uid].add(ws)
         await ws.send_json({"t": "hello", "uid": uid})
+        # Replay still-valid incoming invitations after a temporary disconnect.
+        # This covers app resume/reconnect; durable push delivery is a separate FCM stage.
+        now = time.time()
+        for call in tuple(hub.calls.values()):
+            if call.get("ended") or int(uid) not in call.get("participants", set()):
+                continue
+            if int(uid) == int(call.get("caller") or 0) or int(uid) in call.get("joined", set()):
+                continue
+            expires_at = float(call.get("invite_expires_at") or 0)
+            if expires_at <= now:
+                if len(call.get("joined", ())) <= 1:
+                    call["ended"] = True
+                    call["participants"].clear()
+                    expired_notice = {"t": "call_ended", "call_id": call.get("id"), "reason": "invite_expired"}
+                    for peer in tuple(call.get("joined", ())):
+                        for peer_ws in tuple(hub.clients.get(peer, ())):
+                            try:
+                                await peer_ws.send_json(expired_notice)
+                            except Exception:
+                                hub.clients[peer].discard(peer_ws)
+                continue
+            await ws.send_json({
+                "t": "call_invite", "call_id": call["id"], "conv_id": call["conv_id"],
+                "caller": int(call["caller"]), "caller_name": str(call.get("caller_name") or "Пользователь Kumar")[:80],
+                "video": bool(call.get("video")), "expires_at": expires_at, "replayed": True,
+            })
         try:
             async for message in ws:
                 if message.type == WSMsgType.TEXT:
@@ -205,6 +423,37 @@ def register(app: web.Application, B) -> None:
                         data = {}
                     if isinstance(data, dict) and data.get("t") == "ping":
                         await ws.send_json({"t": "pong", "ts": time.time()})
+                    elif isinstance(data, dict) and data.get("t") == "call_signal":
+                        if not signal_limiter.allow(int(uid)):
+                            await ws.send_json({"t": "call_error", "msg": "Слишком много сигналов. Подожди немного."})
+                            continue
+                        call_id = str(data.get("call_id") or "")[:40]
+                        call = hub.calls.get(call_id)
+                        if (not call or call.get("ended") or int(uid) not in call.get("participants", set())
+                                or int(uid) not in call.get("joined", set())):
+                            await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Звонок уже завершён или доступ запрещён."})
+                            continue
+                        kind = str(data.get("kind") or "")
+                        if kind not in ("offer", "answer", "ice", "renegotiate", "state", "ice_restart_request"):
+                            continue
+                        payload = data.get("data")
+                        if not isinstance(payload, dict):
+                            await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Некорректные данные сигнала."})
+                            continue
+                        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                        if len(encoded) > 24000:
+                            await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Слишком большой сигнал звонка."})
+                            continue
+                        event = {"t": "call_signal", "call_id": call_id, "from": int(uid),
+                                 "kind": kind, "data": payload}
+                        for recipient in tuple(call.get("joined", set())):
+                            if recipient == int(uid):
+                                continue
+                            for peer_ws in tuple(hub.clients.get(recipient, ())):
+                                try:
+                                    await peer_ws.send_json(event)
+                                except Exception:
+                                    hub.clients[recipient].discard(peer_ws)
                 elif message.type in (WSMsgType.ERROR, WSMsgType.CLOSE, WSMsgType.CLOSED):
                     break
         finally:
@@ -222,5 +471,7 @@ def register(app: web.Application, B) -> None:
     # Notify native clients about messages sent from both Jarviss and the Telegram Mini App.
     kumar_messenger.EVENT_SINK = event_sink
     app.router.add_post("/jarvis/messenger", messenger_handler)
+    app.router.add_post("/jarvis/messenger/push-token", push_token_handler)
     app.router.add_post("/jarvis/messenger/ws-ticket", ticket_handler)
+    app.router.add_post("/jarvis/messenger/call", call_handler)
     app.router.add_get("/jarvis/messenger/ws", websocket_handler)

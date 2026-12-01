@@ -51,6 +51,14 @@ class FakeConn:
             return {"id": self.db.next_id}
         if q.startswith("SELECT id, pw_hash FROM jarviss_accounts"):
             return self.db.users.get(args[0])
+        if q.startswith("SELECT id, username FROM jarviss_accounts"):
+            prefix, limit = args
+            rows = [
+                {"id": value["id"], "username": name}
+                for name, value in self.db.users.items()
+                if name.startswith(prefix[:-1])
+            ]
+            return sorted(rows, key=lambda row: row["username"])[:limit]
         if q.startswith("UPDATE jarviss_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()"):
             s = self.db.sessions.get(args[0])
             if s and not s["revoked"] and s["exp"] > time.time():

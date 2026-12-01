@@ -791,8 +791,9 @@ class KumarMessenger:
         if action == "open_dm":
             if not can_social(uid, "message", econ=self.B.get_user_economy(uid), app=self.B):
                 raise RuleError("Недостаточно прав.")
+            target_raw = body.get("target")
             try:
-                target_uid = int(body.get("target"))
+                target_uid = int(target_raw)
             except (TypeError, ValueError):
                 raise RuleError("Пользователь не найден.")
             if target_uid == 0 or abs(target_uid) > 10**15:

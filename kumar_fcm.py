@@ -1,0 +1,68 @@
+"""Optional Firebase Cloud Messaging delivery for Kumar incoming calls.
+
+Configure FIREBASE_SERVICE_ACCOUNT_JSON as a hosting secret containing the
+Firebase service-account JSON. No credential material belongs in source control.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+
+_lock = threading.Lock()
+_app = None
+
+
+def _firebase_app():
+    global _app
+    if _app is not None:
+        return _app
+    raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+    if not raw:
+        return None
+    with _lock:
+        if _app is not None:
+            return _app
+        try:
+            import firebase_admin
+            from firebase_admin import credentials
+            info = json.loads(raw)
+            try:
+                _app = firebase_admin.get_app("kumar-fcm")
+            except ValueError:
+                _app = firebase_admin.initialize_app(
+                    credentials.Certificate(info), name="kumar-fcm"
+                )
+            return _app
+        except Exception as exc:
+            print(f"[Kumar FCM] initialization failed: {type(exc).__name__}")
+            return None
+
+
+def send_incoming_call(tokens: list[str], *, call_id: str, conv_id: str,
+                       caller_name: str, video: bool) -> int:
+    """Send high-priority data messages; return number accepted by FCM."""
+    if not tokens:
+        return 0
+    app = _firebase_app()
+    if app is None:
+        return 0
+    try:
+        from firebase_admin import messaging
+        message = messaging.MulticastMessage(
+            tokens=list(dict.fromkeys(tokens))[:500],
+            data={
+                "type": "incoming_call",
+                "call_id": str(call_id)[:80],
+                "conv_id": str(conv_id)[:80],
+                "caller_name": str(caller_name)[:80],
+                "video": "true" if video else "false",
+                "body": "Входящий видеозвонок" if video else "Входящий голосовой звонок",
+            },
+            android=messaging.AndroidConfig(priority="high", ttl=60 * 1000),
+        )
+        result = messaging.send_each_for_multicast(message, app=app)
+        return int(result.success_count)
+    except Exception as exc:
+        print(f"[Kumar FCM] send failed: {type(exc).__name__}")
+        return 0

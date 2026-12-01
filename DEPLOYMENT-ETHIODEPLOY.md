@@ -27,3 +27,16 @@
 5. Не запускай одновременно локальную копию и Production polling.
 
 `TelegramNetworkError: ServerDisconnectedError` может быть временным сетевым разрывом. Сам по себе он не доказывает конфликт экземпляров.
+
+
+## TURN для надёжных голосовых и видеозвонков
+
+Без TURN WebRTC пытается соединить устройства напрямую через STUN. В мобильных сетях, CGNAT и строгих корпоративных сетях это может не сработать. Для production настрой Coturn или совместимый TURN-сервис и задай переменные окружения:
+
+- `KUMAR_TURN_URLS`: список через запятую, например `turn:turn.example.com:3478?transport=udp,turns:turn.example.com:5349?transport=tcp`.
+- `KUMAR_TURN_SECRET`: shared secret Coturn REST API (`use-auth-secret` / `static-auth-secret`). Храни только в секретах deployment, не в Android.
+- `KUMAR_TURN_CREDENTIAL_TTL`: срок временных учётных данных в секундах, по умолчанию 3600, допустимый диапазон 300–86400.
+
+Backend выдаёт каждому участнику временный username формата `expiry:uid` и HMAC-SHA1 credential, совместимый с Coturn REST API. Android получает эти данные через аутентифицированный ответ создания/подключения звонка. Не публикуй shared secret в приложении или репозитории.
+
+Старые `KUMAR_TURN_USERNAME` и `KUMAR_TURN_CREDENTIAL` остаются как fallback для миграции, но предпочтительнее временные credentials. Если TURN-переменные не заданы, звонки продолжают использовать только публичные STUN-серверы и не получают гарантии соединения через NAT.

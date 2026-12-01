@@ -10233,7 +10233,7 @@ async def jarvis_tts_handler(request):
     try:
         import edge_tts
         voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
-        comm = edge_tts.Communicate(text, voice, rate=os.environ.get("JARVIS_TTS_RATE", "+8%"), pitch=os.environ.get("JARVIS_TTS_PITCH", "-2Hz"))
+        comm = edge_tts.Communicate(text, voice, rate=os.environ.get("JARVIS_TTS_RATE", "+0%"), pitch=os.environ.get("JARVIS_TTS_PITCH", "-5Hz"))
         chunks = []
         async for ch in comm.stream():
             if ch.get("type") == "audio" and ch.get("data"):
@@ -10266,8 +10266,8 @@ async def jarvis_tts_stream_handler(request):
         voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
         comm = edge_tts.Communicate(
             text, voice,
-            rate=os.environ.get("JARVIS_TTS_RATE", "+8%"),
-            pitch=os.environ.get("JARVIS_TTS_PITCH", "-2Hz")
+            rate=os.environ.get("JARVIS_TTS_RATE", "+0%"),
+            pitch=os.environ.get("JARVIS_TTS_PITCH", "-5Hz")
         )
         response = web.StreamResponse(
             status=200,
