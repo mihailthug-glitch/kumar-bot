@@ -66,6 +66,8 @@ def register(app: web.Application, B) -> None:
     hub = MessengerHub()
     api = KumarWebApi(B)
     limiter = RateLimiter(limit=60, window=10.0)
+    # ICE candidates can arrive in short bursts; keep a separate WebSocket guard.
+    signal_limiter = RateLimiter(limit=120, window=10.0)
 
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status,
@@ -233,7 +235,8 @@ def register(app: web.Application, B) -> None:
                 participants = set(member_ids)
                 now = time.time()
                 for old_id, old_call in list(hub.calls.items()):
-                    if old_call.get("ended") and now - float(old_call.get("created") or now) > 3600:
+                    invite_expired = now >= float(old_call.get("invite_expires_at") or 0)
+                    if old_call.get("ended") or (invite_expired and len(old_call.get("joined", ())) <= 1):
                         hub.calls.pop(old_id, None)
                 now = time.time()
                 active = next((c for c in hub.calls.values()
@@ -307,7 +310,8 @@ def register(app: web.Application, B) -> None:
                     call["joined"].discard(int(uid))
                     if action in ("leave", "decline"):
                         call["participants"].discard(int(uid))
-                    if action == "end" or not call["joined"]:
+                    # A one-to-one call cannot remain active with only one joined peer.
+                    if action == "end" or len(call["joined"]) < 2:
                         call["ended"] = True
                         call["participants"].clear()
                     notice = {"t": "call_ended" if call["ended"] else "call_left",
@@ -378,7 +382,9 @@ def register(app: web.Application, B) -> None:
         if ticket_data is None or ticket_data[1] <= time.monotonic():
             return web.Response(status=401, text="Сессия истекла. Получи новый билет.")
         uid = int(ticket_data[0])
-        ws = web.WebSocketResponse(heartbeat=25.0, max_msg_size=8192)
+        # SDP (especially video) can exceed 8 KiB. Keep this above the
+        # explicit 24 KiB signaling-payload limit below.
+        ws = web.WebSocketResponse(heartbeat=25.0, max_msg_size=32768)
         await ws.prepare(request)
         hub.clients[uid].add(ws)
         await ws.send_json({"t": "hello", "uid": uid})
@@ -418,6 +424,9 @@ def register(app: web.Application, B) -> None:
                     if isinstance(data, dict) and data.get("t") == "ping":
                         await ws.send_json({"t": "pong", "ts": time.time()})
                     elif isinstance(data, dict) and data.get("t") == "call_signal":
+                        if not signal_limiter.allow(int(uid)):
+                            await ws.send_json({"t": "call_error", "msg": "Слишком много сигналов. Подожди немного."})
+                            continue
                         call_id = str(data.get("call_id") or "")[:40]
                         call = hub.calls.get(call_id)
                         if (not call or call.get("ended") or int(uid) not in call.get("participants", set())
@@ -428,8 +437,12 @@ def register(app: web.Application, B) -> None:
                         if kind not in ("offer", "answer", "ice", "renegotiate", "state", "ice_restart_request"):
                             continue
                         payload = data.get("data")
+                        if not isinstance(payload, dict):
+                            await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Некорректные данные сигнала."})
+                            continue
                         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                         if len(encoded) > 24000:
+                            await ws.send_json({"t": "call_error", "call_id": call_id, "msg": "Слишком большой сигнал звонка."})
                             continue
                         event = {"t": "call_signal", "call_id": call_id, "from": int(uid),
                                  "kind": kind, "data": payload}
