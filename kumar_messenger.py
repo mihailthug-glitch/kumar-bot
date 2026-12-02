@@ -166,6 +166,7 @@ def _pack_message(B, msg: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
         "deleted": deleted,
         "pinned": bool(msg.get("pinned")),
         "status": ctx.status(msg) if author_id == int(viewer) else None,
+        "call": msg.get("call") if msg.get("type") == "call" else None,
     }
 
 
