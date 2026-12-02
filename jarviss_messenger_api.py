@@ -208,6 +208,42 @@ def register(app: web.Application, B) -> None:
             print(f"[Jarviss Messenger] push token error: {type(exc).__name__}")
             return reply({"ok": False, "msg": "Не удалось сохранить push-токен."}, 500)
 
+    async def log_call(call: dict, reason: str, actor: int = 0) -> None:
+        """Write one call record into the chat (once per call): completed / missed / declined / cancelled."""
+        if not call or call.get("logged"):
+            return
+        call["logged"] = True
+        try:
+            started = call.get("connected_at")
+            if started:
+                outcome, duration = "completed", max(0, int(time.time() - float(started)))
+            else:
+                duration = 0
+                outcome = "declined" if reason == "decline" else ("cancelled" if reason in ("end", "leave") else "missed")
+            cid = str(call.get("conv_id") or "")
+            m = messenger_root(B)
+            bucket = m.setdefault("messages", {}).setdefault(cid, [])
+            now = time.time()
+            caller = int(call.get("caller") or 0)
+            text = {"completed": "Звонок завершён", "declined": "Звонок отклонён",
+                    "cancelled": "Отменённый звонок", "missed": "Пропущенный звонок"}[outcome]
+            bucket.append({
+                "id": secrets.token_hex(6), "conv_id": cid, "author": caller, "type": "call",
+                "text": text, "media": None, "reply_to": None, "reactions": {}, "created": now,
+                "edited_ts": 0, "deleted": False, "pinned": False,
+                "call": {"outcome": outcome, "duration": duration, "video": bool(call.get("video")),
+                         "caller": caller, "by": int(actor or 0)},
+            })
+            if len(bucket) > 2000:
+                del bucket[:-2000]
+            conv = (m.get("conversations") or {}).get(cid)
+            if isinstance(conv, dict):
+                conv["updated_ts"] = now
+            await api._save()
+            await hub.publish(B, cid, {"t": "conversation", "conv_id": cid})
+        except Exception as exc:
+            print(f"[Jarviss Messenger] call log error: {type(exc).__name__}")
+
     async def call_handler(request):
         uid = await authenticate(request)
         if uid is None:
@@ -237,6 +273,7 @@ def register(app: web.Application, B) -> None:
                 for old_id, old_call in list(hub.calls.items()):
                     invite_expired = now >= float(old_call.get("invite_expires_at") or 0)
                     if old_call.get("ended") or (invite_expired and len(old_call.get("joined", ())) <= 1):
+                        await log_call(old_call, "expired")
                         hub.calls.pop(old_id, None)
                 now = time.time()
                 active = next((c for c in hub.calls.values()
@@ -291,6 +328,7 @@ def register(app: web.Application, B) -> None:
                         and time.time() >= float(call.get("invite_expires_at") or 0)):
                     call["ended"] = True
                     call["participants"].clear()
+                    await log_call(call, "expired")
                     expired_notice = {"t": "call_ended", "call_id": call_id, "reason": "invite_expired"}
                     for peer in tuple(call.get("joined", ())):
                         for peer_ws in tuple(hub.clients.get(peer, ())):
@@ -302,6 +340,8 @@ def register(app: web.Application, B) -> None:
                 notify_peers = set(call["joined"]) - {int(uid)}
                 if action == "join":
                     call["joined"].add(int(uid))
+                    if len(call["joined"]) >= 2 and not call.get("connected_at"):
+                        call["connected_at"] = time.time()
                     notice = {"t": "call_joined", "call_id": call_id, "uid": int(uid)}
                 elif action in ("leave", "decline", "end"):
                     if action == "end" and int(uid) != int(call["caller"]):
@@ -314,6 +354,7 @@ def register(app: web.Application, B) -> None:
                     if action == "end" or len(call["joined"]) < 2:
                         call["ended"] = True
                         call["participants"].clear()
+                        await log_call(call, action, int(uid))
                     notice = {"t": "call_ended" if call["ended"] else "call_left",
                               "call_id": call_id, "uid": int(uid)}
                 else:
@@ -401,6 +442,7 @@ def register(app: web.Application, B) -> None:
                 if len(call.get("joined", ())) <= 1:
                     call["ended"] = True
                     call["participants"].clear()
+                    await log_call(call, "expired")
                     expired_notice = {"t": "call_ended", "call_id": call.get("id"), "reason": "invite_expired"}
                     for peer in tuple(call.get("joined", ())):
                         for peer_ws in tuple(hub.clients.get(peer, ())):
