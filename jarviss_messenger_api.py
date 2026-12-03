@@ -241,6 +241,19 @@ def register(app: web.Application, B) -> None:
                 conv["updated_ts"] = now
             await api._save()
             await hub.publish(B, cid, {"t": "conversation", "conv_id": cid})
+            if outcome in ("missed", "cancelled"):
+                # Stops the ringing notification and leaves a "missed call" one (best-effort).
+                for rid in call.get("invitees") or []:
+                    try:
+                        tokens = B.get_user_economy(int(rid)).get("fcm_tokens") or []
+                        if tokens:
+                            from kumar_fcm import send_missed_call
+                            asyncio.create_task(asyncio.to_thread(
+                                send_missed_call, list(tokens), call_id=str(call.get("id") or ""),
+                                conv_id=cid, caller_name=str(call.get("caller_name") or ""),
+                                video=bool(call.get("video"))))
+                    except Exception as exc:
+                        print(f"[Kumar FCM] missed-call queue error: {type(exc).__name__}")
         except Exception as exc:
             print(f"[Jarviss Messenger] call log error: {type(exc).__name__}")
 
@@ -291,7 +304,8 @@ def register(app: web.Application, B) -> None:
                     caller_name = "Пользователь Kumar"
                 call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
                         "caller_name": str(caller_name)[:80],
-                        "participants": participants, "joined": {int(uid)},
+                        "participants": participants, "invitees": sorted(participants - {int(uid)}),
+                        "joined": {int(uid)},
                         "created": now, "invite_expires_at": invite_expires_at,
                         "ended": False, "video": bool(body.get("video"))}
                 hub.calls[call_id] = call

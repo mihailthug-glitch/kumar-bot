@@ -66,3 +66,31 @@ def send_incoming_call(tokens: list[str], *, call_id: str, conv_id: str,
     except Exception as exc:
         print(f"[Kumar FCM] send failed: {type(exc).__name__}")
         return 0
+
+
+def send_missed_call(tokens: list[str], *, call_id: str, conv_id: str,
+                     caller_name: str, video: bool) -> int:
+    """Tell the callee's devices the call is over unanswered: clear the ringing notification, show a missed-call one."""
+    if not tokens:
+        return 0
+    app = _firebase_app()
+    if app is None:
+        return 0
+    try:
+        from firebase_admin import messaging
+        message = messaging.MulticastMessage(
+            tokens=list(dict.fromkeys(tokens))[:500],
+            data={
+                "type": "missed_call",
+                "call_id": str(call_id)[:80],
+                "conv_id": str(conv_id)[:80],
+                "caller_name": str(caller_name)[:80],
+                "video": "true" if video else "false",
+            },
+            android=messaging.AndroidConfig(priority="high", ttl=3600 * 1000),
+        )
+        result = messaging.send_each_for_multicast(message, app=app)
+        return int(result.success_count)
+    except Exception as exc:
+        print(f"[Kumar FCM] missed-call send failed: {type(exc).__name__}")
+        return 0
