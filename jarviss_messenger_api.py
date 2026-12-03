@@ -14,6 +14,7 @@ from aiohttp import WSMsgType, web
 
 import jarviss_auth
 import jarviss_accounts
+import jarviss_updates
 import kumar_messenger
 from kumar_communities import KumarDiscover
 from kumar_gameplay import RuleError
@@ -526,6 +527,16 @@ def register(app: web.Application, B) -> None:
 
     # Notify native clients about messages sent from both Jarviss and the Telegram Mini App.
     kumar_messenger.EVENT_SINK = event_sink
+    async def _start_update_watch(_app):
+        _app["jarviss_update_task"] = asyncio.create_task(jarviss_updates.watch(B, api._save))
+
+    async def _stop_update_watch(_app):
+        task = _app.get("jarviss_update_task")
+        if task:
+            task.cancel()
+
+    app.on_startup.append(_start_update_watch)
+    app.on_cleanup.append(_stop_update_watch)
     app.router.add_post("/jarvis/messenger", messenger_handler)
     app.router.add_post("/jarvis/messenger/push-token", push_token_handler)
     app.router.add_post("/jarvis/messenger/ws-ticket", ticket_handler)

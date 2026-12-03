@@ -94,3 +94,23 @@ def send_missed_call(tokens: list[str], *, call_id: str, conv_id: str,
     except Exception as exc:
         print(f"[Kumar FCM] missed-call send failed: {type(exc).__name__}")
         return 0
+
+
+def send_app_update(tokens: list[str], *, build: int, apk_url: str, page_url: str) -> int:
+    """Announce a new app build; the app shows a notification with a download link."""
+    if not tokens:
+        return 0
+    app = _firebase_app()
+    if app is None:
+        return 0
+    try:
+        from firebase_admin import messaging
+        message = messaging.MulticastMessage(
+            tokens=list(dict.fromkeys(tokens))[:500],
+            data={"type": "app_update", "build": str(int(build)), "apk_url": str(apk_url)[:400], "page_url": str(page_url)[:400]},
+            android=messaging.AndroidConfig(priority="normal", ttl=7 * 24 * 3600 * 1000),
+        )
+        return int(messaging.send_each_for_multicast(message, app=app).success_count)
+    except Exception as exc:
+        print(f"[Kumar FCM] app-update send failed: {type(exc).__name__}")
+        return 0
