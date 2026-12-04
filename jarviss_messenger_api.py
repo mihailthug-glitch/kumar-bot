@@ -216,7 +216,10 @@ def register(app: web.Application, B) -> None:
                 await api._save()
             room_id = str((result.get("room") or {}).get("id") or result.get("room_id") or body.get("room_id") or "")
             room = (B.get_global_data().get("music_rooms") or {}).get("rooms", {}).get(room_id)
-            if room_id and isinstance(room, dict):
+            # State reads are polled by clients and must never fan out another
+            # music_room event. Broadcasting a read causes every listener to
+            # refresh, which creates an unbounded request/event feedback loop.
+            if action not in ("list", "state", "library") and room_id and isinstance(room, dict):
                 event = {"t": "music_room", "room_id": room_id, "action": action,
                          "room": (result.get("room") if isinstance(result.get("room"), dict) else None)}
                 payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
