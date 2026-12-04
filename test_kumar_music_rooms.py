@@ -81,6 +81,14 @@ class MusicRoomTests(unittest.TestCase):
         with self.assertRaises(RuleError):
             rooms.act(self.backend, 2, {"action": "state", "room_id": self.room_id})
 
+    def test_removed_host_is_pruned_and_host_role_transfers(self):
+        rooms.act(self.backend, 2, {"action": "join", "room_id": self.room_id})
+        self.backend.data["social"]["messenger"]["members"]["group1"]["1"]["left"] = True
+        state = rooms.act(self.backend, 2, {"action": "state", "room_id": self.room_id})
+        self.assertEqual(state["room"]["members"], [2])
+        self.assertTrue(state["room"]["is_host"])
+        self.assertEqual(state["room"]["owner"], 2)
+
     def test_music_fragment_is_blocked_in_private_chats_to_preserve_e2ee(self):
         private_room = rooms.act(self.backend, 1, {
             "action": "create", "conv_id": "dm1", "title": "Private listening"
