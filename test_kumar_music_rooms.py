@@ -36,9 +36,12 @@ class MusicRoomTests(unittest.TestCase):
             "action": "create", "conv_id": "group1", "title": "Night Drive"
         })["room"]["id"]
 
+    def test_chat_participants_open_the_same_room(self):
+        opened = rooms.act(self.backend, 2, {"action": "create", "conv_id": "group1"})
+        self.assertEqual(opened["room"]["id"], self.room_id)
+        self.assertIn(2, opened["room"]["members"])
+
     def test_only_chat_members_can_join(self):
-        joined = rooms.act(self.backend, 2, {"action": "join", "room_id": self.room_id})
-        self.assertIn(2, joined["room"]["members"])
         with self.assertRaises(RuleError):
             rooms.act(self.backend, 99, {"action": "join", "room_id": self.room_id})
 
