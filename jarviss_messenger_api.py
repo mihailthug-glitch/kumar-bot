@@ -129,6 +129,13 @@ def register(app: web.Application, B) -> None:
                         ]
                         result["users"] = result["users"][:limit]
                     result["ok"] = True
+                elif section == "e2ee_key":
+                    try:
+                        target = int(body.get("user_id"))
+                    except (TypeError, ValueError):
+                        return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
+                    entry = B.get_user_economy(target).get("e2ee_pub") or {}
+                    result = {"ok": True, "key": str(entry.get("key") or ""), "ts": float(entry.get("ts") or 0)}
                 elif section == "profile":
                     result = {"user": public_user(B, uid, viewer_id=uid, include_private=True), "ok": True}
                 else:
@@ -136,6 +143,17 @@ def register(app: web.Application, B) -> None:
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action == "e2ee_set_key":
+                key = str(body.get("key") or "").strip()
+                try:
+                    raw = base64.b64decode(key, validate=True)
+                except Exception:
+                    raw = b""
+                if len(raw) != 91 and len(raw) != 65:  # X.509 P-256 public key (91 bytes) or raw EC point (65)
+                    return reply({"ok": False, "msg": "Некорректный ключ шифрования."}, 400)
+                B.get_user_economy(int(uid))["e2ee_pub"] = {"key": key, "ts": time.time()}
+                await api._save()
+                return reply({"ok": True})
             if action == "open_dm":
                 try:
                     target_uid = int(body.get("target"))
