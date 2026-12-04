@@ -89,8 +89,8 @@ def register(app: web.Application, B) -> None:
             return reply({"ok": False, "msg": "Войди в Kumar через Telegram или логин и пароль."}, 401)
         if not limiter.allow(int(uid)):
             return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
-        if request.content_length is not None and request.content_length > 300_000:
-            return reply({"ok": False, "msg": "Запрос слишком большой."}, 413)
+        if request.content_length is not None and request.content_length > 1_000_000:
+            return reply({"ok": False, "msg": "Запрос слишком большой (лимит 1 МБ)."}, 413)
         try:
             body = await request.json()
         except Exception:
@@ -138,12 +138,75 @@ def register(app: web.Application, B) -> None:
                     entry = B.get_user_economy(target).get("e2ee_pub") or {}
                     result = {"ok": True, "key": str(entry.get("key") or ""), "ts": float(entry.get("ts") or 0)}
                 elif section == "profile":
-                    result = {"user": public_user(B, uid, viewer_id=uid, include_private=True), "ok": True}
+                    try:
+                        target_uid = int(body.get("user_id") or uid)
+                    except (TypeError, ValueError):
+                        return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
+                    target_econ = B.get_user_economy(target_uid)
+                    card = public_user(B, target_uid, viewer_id=uid, econ=target_econ,
+                                       include_private=(target_uid == int(uid)))
+                    # Audio is returned only on an explicit profile request, never in user-search lists.
+                    # Private profiles do not expose their greeting clip to other users.
+                    if not card.get("hidden") and (target_uid == int(uid) or
+                            (target_econ.get("privacy") or {}).get("profile_public", True)):
+                        music = target_econ.get("social_intro_music") or {}
+                        if isinstance(music, dict) and music.get("data"):
+                            card["intro_music"] = {
+                                "mime": str(music.get("mime") or "audio/mp4"),
+                                "data": str(music.get("data") or ""),
+                                "duration_ms": 5000,
+                                "enabled": bool(target_econ.get("social_intro_music_enabled", True)),
+                            }
+                    result = {"user": card, "ok": True}
                 else:
                     result = KumarMessenger(B).view(uid, body)
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action == "profile_update":
+                from kumar_identity import update_profile_fields
+                ok, msg, card = update_profile_fields(
+                    B, int(uid),
+                    bio=body.get("bio") if isinstance(body.get("bio"), str) else None,
+                    nickname=body.get("nickname") if isinstance(body.get("nickname"), str) else None,
+                    username=body.get("username") if isinstance(body.get("username"), str) else None,
+                    avatar=body.get("avatar") if isinstance(body.get("avatar"), dict) else None,
+                    remove_avatar=bool(body.get("remove_avatar")),
+                )
+                if not ok:
+                    return reply({"ok": False, "msg": msg}, 400)
+                await api._save()
+                return reply({"ok": True, "msg": msg, "user": card})
+            if action == "profile_music_update":
+                econ = B.get_user_economy(int(uid))
+                enabled = body.get("enabled")
+                if enabled is not None:
+                    econ["social_intro_music_enabled"] = bool(enabled)
+                if body.get("remove") is True:
+                    econ.pop("social_intro_music", None)
+                elif isinstance(body.get("music"), dict):
+                    item = body["music"]
+                    mime = str(item.get("mime") or "").lower().strip()
+                    if mime not in ("audio/mp4", "audio/aac", "audio/mpeg", "audio/ogg", "audio/wav"):
+                        return reply({"ok": False, "msg": "Формат аудио не поддерживается."}, 400)
+                    encoded = str(item.get("data") or "")
+                    try:
+                        raw_audio = base64.b64decode(encoded, validate=True)
+                    except Exception:
+                        raw_audio = b""
+                    if not raw_audio or len(raw_audio) > 120_000:
+                        return reply({"ok": False, "msg": "Музыкальный фрагмент должен быть до 120 КБ."}, 400)
+                    if int(item.get("duration_ms") or 0) != 5000:
+                        return reply({"ok": False, "msg": "Нужен аудиофрагмент ровно 5 секунд."}, 400)
+                    econ["social_intro_music"] = {
+                        "mime": mime, "data": encoded, "duration_ms": 5000,
+                    }
+                    econ.setdefault("social_intro_music_enabled", True)
+                elif enabled is None:
+                    return reply({"ok": False, "msg": "Не передан музыкальный фрагмент."}, 400)
+                await api._save()
+                return reply({"ok": True, "enabled": bool(econ.get("social_intro_music_enabled", True)),
+                              "has_music": bool(econ.get("social_intro_music"))})
             if action == "e2ee_set_key":
                 key = str(body.get("key") or "").strip()
                 try:
