@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import secrets
 import time
+from urllib.parse import urlparse
 
 import kumar_music as MU
 from kumar_gameplay import RuleError
@@ -17,6 +18,25 @@ MAX_ROOM_MEMBERS = 50
 MAX_QUEUE = 100
 MAX_FRAGMENT_MS = 60_000
 MAX_POSITION_MS = 6 * 60 * 60 * 1000
+MAX_ROOM_CHAT = 100
+MAX_EXTERNAL_QUEUE = 50
+
+
+def _external_link(value: str) -> tuple[str, str]:
+    raw = str(value or "").strip()
+    if len(raw) > 2048:
+        raise RuleError("Ссылка слишком длинная.")
+    parsed = urlparse(raw)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise RuleError("Нужна корректная HTTPS-ссылка YouTube или SoundCloud.")
+    host = parsed.hostname.lower().rstrip(".")
+    if host in {"youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}:
+        provider = "youtube"
+    elif host in {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"}:
+        provider = "soundcloud"
+    else:
+        raise RuleError("Пока поддерживаются только YouTube и SoundCloud.")
+    return provider, raw
 
 
 def _root(B) -> dict:
@@ -100,6 +120,9 @@ def snapshot(room: dict, uid: int, now: float | None = None) -> dict:
             "server_time": now,
             "started_at": float(room.get("started_at") or 0),
             "is_host": int(room.get("owner") or 0) == int(uid),
+            "chat": list(room.get("chat") or [])[-MAX_ROOM_CHAT:],
+            "external_queue": list(room.get("external_queue") or [])[-MAX_EXTERNAL_QUEUE:],
+            "current_external": room.get("current_external"),
         },
         "ok": True,
     }
@@ -149,7 +172,10 @@ def act(B, uid: int, body: dict) -> dict:
             "owner": uid,
             "members": [_uid(uid)],
             "queue": [],
+            "external_queue": [],
+            "chat": [],
             "current_track": None,
+            "current_external": None,
             "playing": False,
             "position_ms": 0,
             "started_at": 0.0,
@@ -176,6 +202,61 @@ def act(B, uid: int, body: dict) -> dict:
     now = time.time()
 
     if action == "state":
+        return snapshot(room, uid, now)
+
+    if action == "send_link":
+        conv, _members = _conversation(B, str(room.get("conversation_id") or ""), uid)
+        if conv.get("type") != "group":
+            raise RuleError("Музыкальный чат со ссылками доступен только в групповых чатах.")
+        provider, url = _external_link(body.get("url"))
+        title = " ".join(str(body.get("title") or "").split())[:120]
+        message = {
+            "message_id": secrets.token_hex(8), "type": "link", "provider": provider,
+            "url": url, "title": title or ("YouTube" if provider == "youtube" else "SoundCloud"),
+            "sender_id": uid, "created_at": now,
+        }
+        chat = room.setdefault("chat", [])
+        chat.append(message)
+        del chat[:-MAX_ROOM_CHAT]
+        external_queue = room.setdefault("external_queue", [])
+        if len(external_queue) >= MAX_EXTERNAL_QUEUE:
+            raise RuleError("Очередь ссылок заполнена.")
+        item = {**message, "queue_id": secrets.token_hex(6), "added_by": uid}
+        external_queue.append(item)
+        return {**snapshot(room, uid, now), "message": message, "queued": item}
+
+    if action == "play_external":
+        if int(room.get("owner") or 0) != uid:
+            raise RuleError("Запуск общей музыки доступен только ведущему комнаты.")
+        queue_id = str(body.get("queue_id") or "")[:24]
+        item = next((x for x in room.get("external_queue") or [] if x.get("queue_id") == queue_id), None)
+        if item is None:
+            raise RuleError("Ссылка не найдена в очереди.")
+        room["current_external"] = {k: item[k] for k in ("provider", "url", "title", "sender_id") if k in item}
+        room["current_track"] = None
+        room["position_ms"] = 0
+        room["playing"] = True
+        room["started_at"] = now
+        room["external_queue"].remove(item)
+        return snapshot(room, uid, now)
+
+    if action in ("pause_external", "seek_external"):
+        if int(room.get("owner") or 0) != uid:
+            raise RuleError("Управлять воспроизведением может ведущий комнаты.")
+        if not room.get("current_external"):
+            raise RuleError("Внешний трек не выбран.")
+        if action == "pause_external":
+            room["position_ms"] = _position(room, now)
+            room["playing"] = False
+            room["started_at"] = 0.0
+        else:
+            try:
+                pos = int(body.get("position_ms"))
+            except (TypeError, ValueError):
+                raise RuleError("Некорректная позиция.")
+            room["position_ms"] = max(0, min(MAX_POSITION_MS, pos))
+            if room.get("playing"):
+                room["started_at"] = now
         return snapshot(room, uid, now)
 
     if action == "leave":
@@ -251,6 +332,7 @@ def act(B, uid: int, body: dict) -> dict:
             queue = room.setdefault("queue", [])
             if not queue:
                 room["current_track"] = None
+                room["current_external"] = None
                 room["playing"] = False
                 room["position_ms"] = 0
                 room["started_at"] = 0.0
