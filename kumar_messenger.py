@@ -18,6 +18,9 @@ from kumar_os_roles import can_social
 from kumar_social_util import clean_text, rate_limit, safe_int, validate_attachment
 
 MAX_MESSAGE_LEN = 4000
+MAX_E2E_LEN = 260_000          # opaque ciphertext blob of an end-to-end encrypted message
+ALLOWED_TTL = (0, 30, 300, 3600, 86400, 604800)  # disappearing-message timers, seconds
+MAX_POLL_OPTIONS = 8
 MAX_GROUP_MEMBERS = 50
 PAGE_SIZE = 40
 TYPING_TTL = 6.0
@@ -167,6 +170,25 @@ def _pack_message(B, msg: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
         "pinned": bool(msg.get("pinned")),
         "status": ctx.status(msg) if author_id == int(viewer) else None,
         "call": msg.get("call") if msg.get("type") == "call" else None,
+        "expires": msg.get("expires") or None,
+        "poll": _pack_poll(msg, viewer) if msg.get("type") == "poll" and not deleted else None,
+    }
+
+
+def _pack_poll(msg: dict, viewer: int) -> dict:
+    poll = msg.get("poll") or {}
+    options = [str(x) for x in poll.get("options") or []]
+    votes = poll.get("votes") or {}
+    counts = [0] * len(options)
+    for choice in votes.values():
+        if isinstance(choice, int) and 0 <= choice < len(counts):
+            counts[choice] += 1
+    mine = votes.get(_uid(viewer))
+    return {
+        "question": str(poll.get("question") or ""),
+        "options": [{"text": t, "votes": counts[i]} for i, t in enumerate(options)],
+        "total": sum(counts),
+        "my_vote": mine if isinstance(mine, int) else -1,
     }
 
 
@@ -191,6 +213,9 @@ def _pack_conv(B, m: dict, cid: str, viewer: int) -> dict:
     for msg in reversed(msgs):
         if not msg.get("deleted"):
             last = _pack_message(B, msg, viewer, ctx)
+            if last.get("type") == "e2e" and len(last.get("text") or "") > 3000:
+                last["text"] = ""  # keep the chat list light; the client shows a generic "encrypted" preview
+                last["e2e_large"] = True
             break
 
     unread = _unread_count(my, msgs, viewer)
@@ -363,6 +388,33 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dic
     return {"conversations": out, "unread_total": total_unread, "ok": True}
 
 
+def _purge_expired(m: dict, cid: str) -> None:
+    """Disappearing messages: drop everything whose timer ran out."""
+    bucket = m.get("messages", {}).get(cid)
+    if not bucket:
+        return
+    now = _now()
+    if any(x.get("expires") and x["expires"] < now for x in bucket):
+        bucket[:] = [x for x in bucket if not (x.get("expires") and x["expires"] < now)]
+
+
+def vote_poll(B, viewer: int, cid: str, mid: str, option: int) -> dict:
+    m = root(B)
+    _require_member(m, cid, viewer)
+    msg = next((x for x in m.get("messages", {}).get(cid) or [] if x.get("id") == mid), None)
+    if not msg or msg.get("type") != "poll" or msg.get("deleted"):
+        raise RuleError("Опрос не найден.")
+    poll = msg.setdefault("poll", {})
+    if not 0 <= option < len(poll.get("options") or []):
+        raise RuleError("Нет такого варианта.")
+    votes = poll.setdefault("votes", {})
+    if votes.get(_uid(viewer)) == option:
+        votes.pop(_uid(viewer), None)  # tapping your choice again withdraws the vote
+    else:
+        votes[_uid(viewer)] = option
+    return {"message": _pack_message(B, msg, viewer), "ok": True}
+
+
 def get_messages(
     B,
     viewer: int,
@@ -374,6 +426,7 @@ def get_messages(
 ) -> dict:
     m = root(B)
     info = _require_member(m, cid, viewer)
+    _purge_expired(m, cid)
     msgs = list(m.get("messages", {}).get(cid) or [])
     limit = max(1, min(100, int(limit)))
     info["last_delivered_ts"] = _now()
@@ -473,14 +526,44 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
 
     # "system" клиентом отправлять нельзя (подделка системных сообщений)
     msg_type = str(body.get("type") or "text").lower()
-    if msg_type not in ("text", "image", "file", "voice"):
+    if msg_type not in ("text", "image", "file", "voice", "e2e", "location", "poll"):
         msg_type = "text"
 
-    text = clean_text(body.get("text"), MAX_MESSAGE_LEN + 1, multiline=True)
+    poll = None
     media = None
+    if msg_type == "e2e":
+        # End-to-end encrypted payload: the server only stores and relays an opaque blob it cannot read.
+        text = str(body.get("text") or "")
+        if not text.startswith("e2e1:") or len(text) > MAX_E2E_LEN or not text.isascii():
+            raise RuleError("Некорректное зашифрованное сообщение.")
+        if conv.get("type") != "dm":
+            raise RuleError("Сквозное шифрование доступно только в личных чатах.")
+    elif msg_type == "location":
+        text = clean_text(body.get("text"), 64)
+        try:
+            lat_s, lon_s = text.split(",", 1)
+            lat, lon = float(lat_s), float(lon_s)
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+        except ValueError:
+            raise RuleError("Некорректная геопозиция.")
+        text = f"{lat:.5f},{lon:.5f}"
+    elif msg_type == "poll":
+        if conv.get("type") != "group":
+            raise RuleError("Опросы доступны в группах.")
+        question = clean_text(body.get("question") or body.get("text"), 200)
+        options = [clean_text(x, 80) for x in (body.get("options") or []) if clean_text(x, 80)]
+        if not question or not 2 <= len(options) <= MAX_POLL_OPTIONS:
+            raise RuleError(f"Опрос: вопрос и от 2 до {MAX_POLL_OPTIONS} вариантов.")
+        poll = {"question": question, "options": options, "votes": {}}
+        text = question
+    else:
+        text = clean_text(body.get("text"), MAX_MESSAGE_LEN + 1, multiline=True)
     if msg_type == "text":
         if not text or len(text) > MAX_MESSAGE_LEN:
             raise RuleError(f"Текст сообщения: 1–{MAX_MESSAGE_LEN} символов.")
+    elif msg_type in ("e2e", "location", "poll"):
+        pass
     else:
         media = validate_attachment(msg_type, body.get("media"))  # MIME whitelist + magic bytes + размер
         text = text[:500]
@@ -511,6 +594,14 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
         "deleted": False,
         "pinned": False,
     }
+    if poll:
+        msg["poll"] = poll
+    try:
+        ttl = int(body.get("ttl") or 0)
+    except (TypeError, ValueError):
+        ttl = 0
+    if ttl in ALLOWED_TTL and ttl > 0:
+        msg["expires"] = now + ttl
     bucket = m.setdefault("messages", {}).setdefault(cid, [])
     bucket.append(msg)
     if len(bucket) > 2000:
@@ -808,6 +899,8 @@ class KumarMessenger:
             return edit_message(self.B, uid, cid, str(body.get("msg_id") or ""), body.get("text") or "")
         if action == "delete":
             return delete_message(self.B, uid, cid, str(body.get("msg_id") or ""))
+        if action == "vote":
+            return vote_poll(self.B, uid, cid, str(body.get("msg_id") or ""), safe_int(body.get("option"), -1, -1, 50))
         if action == "react":
             return react_message(self.B, uid, cid, str(body.get("msg_id") or ""), body.get("reaction"), bool(body.get("enabled", True)))
         if action == "pin":
