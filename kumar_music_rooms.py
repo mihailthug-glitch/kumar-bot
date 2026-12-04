@@ -216,11 +216,11 @@ def act(B, uid: int, body: dict) -> dict:
             "sender_id": uid, "created_at": now,
         }
         chat = room.setdefault("chat", [])
-        chat.append(message)
-        del chat[:-MAX_ROOM_CHAT]
         external_queue = room.setdefault("external_queue", [])
         if len(external_queue) >= MAX_EXTERNAL_QUEUE:
             raise RuleError("Очередь ссылок заполнена.")
+        chat.append(message)
+        del chat[:-MAX_ROOM_CHAT]
         item = {**message, "queue_id": secrets.token_hex(6), "added_by": uid}
         external_queue.append(item)
         return {**snapshot(room, uid, now), "message": message, "queued": item}
@@ -240,12 +240,15 @@ def act(B, uid: int, body: dict) -> dict:
         room["external_queue"].remove(item)
         return snapshot(room, uid, now)
 
-    if action in ("pause_external", "seek_external"):
+    if action in ("resume_external", "pause_external", "seek_external"):
         if int(room.get("owner") or 0) != uid:
             raise RuleError("Управлять воспроизведением может ведущий комнаты.")
         if not room.get("current_external"):
             raise RuleError("Внешний трек не выбран.")
-        if action == "pause_external":
+        if action == "resume_external":
+            room["playing"] = True
+            room["started_at"] = now
+        elif action == "pause_external":
             room["position_ms"] = _position(room, now)
             room["playing"] = False
             room["started_at"] = 0.0
@@ -299,6 +302,7 @@ def act(B, uid: int, body: dict) -> dict:
         if action == "play":
             requested = str(body.get("track_id") or "")
             if requested:
+                room["current_external"] = None
                 track = _track(B, requested)
                 room["current_track"] = {
                     "track_id": str(track.get("id")),
@@ -308,6 +312,7 @@ def act(B, uid: int, body: dict) -> dict:
                 room["queue"] = [x for x in room.get("queue") or [] if x.get("track_id") != requested]
                 room["position_ms"] = max(0, min(MAX_POSITION_MS, int(body.get("position_ms") or 0)))
             elif not room.get("current_track") and room.get("queue"):
+                room["current_external"] = None
                 item = room["queue"].pop(0)
                 track = _track(B, item["track_id"])
                 room["current_track"] = {"track_id": str(track.get("id")), "title": str(track.get("title") or ""), "by": str(track.get("by") or "")}
@@ -339,6 +344,7 @@ def act(B, uid: int, body: dict) -> dict:
             else:
                 item = queue.pop(0)
                 track = _track(B, item["track_id"])
+                room["current_external"] = None
                 room["current_track"] = {"track_id": str(track.get("id")), "title": str(track.get("title") or ""), "by": str(track.get("by") or "")}
                 room["playing"] = True
                 room["position_ms"] = 0
