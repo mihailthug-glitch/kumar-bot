@@ -10,6 +10,7 @@ for name in ("asyncpg", "aiogram", "aiogram.filters"):
 
 import jarviss_accounts as acc  # noqa: E402
 import jarviss_auth  # noqa: E402
+from test_kumar_music_rooms import MusicRoomTests  # noqa: E402
 
 
 class FakeDB:

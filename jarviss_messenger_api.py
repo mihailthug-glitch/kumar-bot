@@ -15,6 +15,7 @@ from aiohttp import WSMsgType, web
 import jarviss_auth
 import jarviss_accounts
 import jarviss_updates
+import kumar_music_rooms
 import kumar_messenger
 from kumar_communities import KumarDiscover
 from kumar_gameplay import RuleError
@@ -193,6 +194,54 @@ def register(app: web.Application, B) -> None:
         except Exception as exc:
             print(f"[Jarviss Messenger] request error: {type(exc).__name__}")
             return reply({"ok": False, "msg": "Ошибка сервера мессенджера."}, 500)
+
+    async def music_handler(request):
+        uid = await authenticate(request)
+        if uid is None:
+            return reply({"ok": False, "msg": "Войди в аккаунт Kumar."}, 401)
+        if not limiter.allow(int(uid)):
+            return reply({"ok": False, "msg": "Слишком много запросов. Подожди немного."}, 429)
+        if request.content_length is not None and request.content_length > 12_000:
+            return reply({"ok": False, "msg": "Запрос слишком большой."}, 413)
+        try:
+            body = await request.json()
+        except Exception:
+            return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
+        if not isinstance(body, dict):
+            return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+        try:
+            result = kumar_music_rooms.act(B, int(uid), body)
+            action = str(body.get("action") or "list").lower()
+            if action not in ("list", "state"):
+                await api._save()
+            room_id = str((result.get("room") or {}).get("id") or result.get("room_id") or body.get("room_id") or "")
+            room = (B.get_global_data().get("music_rooms") or {}).get("rooms", {}).get(room_id)
+            if room_id and isinstance(room, dict):
+                event = {"t": "music_room", "room_id": room_id, "action": action,
+                         "room": (result.get("room") if isinstance(result.get("room"), dict) else None)}
+                payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+                for member in tuple(room.get("members") or []):
+                    try:
+                        member_id = int(member)
+                    except (TypeError, ValueError):
+                        continue
+                    for peer_ws in tuple(hub.clients.get(member_id, ())):
+                        try:
+                            await peer_ws.send_str(payload)
+                        except Exception:
+                            hub.clients[member_id].discard(peer_ws)
+            if action == "share_fragment" and result.get("conversation_id"):
+                await hub.publish(B, str(result["conversation_id"]), {
+                    "t": "conversation", "conv_id": str(result["conversation_id"])
+                })
+            return reply(result)
+        except RuleError as exc:
+            return reply({"ok": False, "msg": str(exc)}, 400)
+        except (TypeError, ValueError):
+            return reply({"ok": False, "msg": "Проверь параметры музыкальной комнаты."}, 400)
+        except Exception as exc:
+            print(f"[Jarviss Music] request error: {type(exc).__name__}")
+            return reply({"ok": False, "msg": "Ошибка Kumar Music."}, 500)
 
     async def push_token_handler(request):
         uid = await authenticate(request)
@@ -556,6 +605,7 @@ def register(app: web.Application, B) -> None:
     app.on_startup.append(_start_update_watch)
     app.on_cleanup.append(_stop_update_watch)
     app.router.add_post("/jarvis/messenger", messenger_handler)
+    app.router.add_post("/jarvis/messenger/music", music_handler)
     app.router.add_post("/jarvis/messenger/push-token", push_token_handler)
     app.router.add_post("/jarvis/messenger/ws-ticket", ticket_handler)
     app.router.add_post("/jarvis/messenger/call", call_handler)

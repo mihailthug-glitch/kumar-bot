@@ -1,0 +1,277 @@
+"""Shared, authenticated Kumar Music rooms for Jarviss Messenger.
+
+Room state lives in the bot's persistent global data. Playback positions are anchored
+to server time so clients can correct drift after reconnecting.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+import time
+
+import kumar_music as MU
+from kumar_gameplay import RuleError
+from kumar_messenger import root as messenger_root, KumarMessenger
+
+MAX_ROOM_MEMBERS = 50
+MAX_QUEUE = 100
+MAX_FRAGMENT_MS = 60_000
+MAX_POSITION_MS = 6 * 60 * 60 * 1000
+
+
+def _root(B) -> dict:
+    data = B.get_global_data().setdefault("music_rooms", {})
+    data.setdefault("rooms", {})
+    return data
+
+
+def _uid(value) -> str:
+    try:
+        uid = int(value)
+    except (TypeError, ValueError):
+        raise RuleError("Пользователь не найден.")
+    if uid == 0 or abs(uid) > 10**15:
+        raise RuleError("Пользователь не найден.")
+    return str(uid)
+
+
+def _conversation(B, conv_id: str, uid: int) -> tuple[dict, dict]:
+    m = messenger_root(B)
+    conv = (m.get("conversations") or {}).get(str(conv_id))
+    members = (m.get("members") or {}).get(str(conv_id)) or {}
+    info = members.get(_uid(uid))
+    if not conv or not info or info.get("left"):
+        raise RuleError("Музыкальная комната доступна только участникам чата.")
+    return conv, members
+
+
+def _room(B, room_id: str, uid: int) -> dict:
+    room = (_root(B).get("rooms") or {}).get(str(room_id))
+    if not isinstance(room, dict) or room.get("closed"):
+        raise RuleError("Музыкальная комната не найдена или закрыта.")
+    if _uid(uid) not in (room.get("members") or []):
+        raise RuleError("Сначала войди в музыкальную комнату.")
+    # Leaving or being removed from the source chat revokes room access immediately.
+    _conversation(B, str(room.get("conversation_id") or ""), uid)
+    return room
+
+
+def _track(B, track_id: str) -> dict:
+    store = MU.store_of(B.get_global_data())
+    track = MU.find_track(store, str(track_id))
+    if not track:
+        raise RuleError("Трек не найден в библиотеке Kumar Music.")
+    return track
+
+
+def _position(room: dict, now: float | None = None) -> int:
+    now = time.time() if now is None else float(now)
+    pos = max(0, int(room.get("position_ms") or 0))
+    if room.get("playing") and room.get("started_at"):
+        pos += max(0, int((now - float(room["started_at"])) * 1000))
+    return min(MAX_POSITION_MS, pos)
+
+
+def snapshot(room: dict, uid: int, now: float | None = None) -> dict:
+    now = time.time() if now is None else float(now)
+    return {
+        "room": {
+            "id": str(room["id"]),
+            "title": str(room.get("title") or "Kumar Music"),
+            "conversation_id": str(room.get("conversation_id") or ""),
+            "owner": int(room.get("owner") or 0),
+            "members": [int(x) for x in room.get("members") or []],
+            "queue": list(room.get("queue") or []),
+            "current_track": room.get("current_track"),
+            "playing": bool(room.get("playing")),
+            "position_ms": _position(room, now),
+            "server_time": now,
+            "started_at": float(room.get("started_at") or 0),
+            "is_host": int(room.get("owner") or 0) == int(uid),
+        },
+        "ok": True,
+    }
+
+
+def act(B, uid: int, body: dict) -> dict:
+    uid = int(uid)
+    action = str(body.get("action") or "list").strip().lower()
+    rooms = _root(B)["rooms"]
+
+    if action == "list":
+        out = []
+        for room in rooms.values():
+            if room.get("closed") or _uid(uid) not in (room.get("members") or []):
+                continue
+            try:
+                _conversation(B, str(room.get("conversation_id") or ""), uid)
+            except RuleError:
+                continue
+            out.append(snapshot(room, uid)["room"])
+        out.sort(key=lambda x: x["id"])
+        return {"rooms": out, "ok": True}
+
+    if action == "library":
+        directory = MU.music_dir(os.path.dirname(os.path.abspath(__file__)))
+        tracks = MU.public_list(MU.store_of(B.get_global_data()), directory)
+        return {"tracks": tracks, "ok": True}
+
+    if action == "create":
+        conv_id = str(body.get("conv_id") or "").strip()[:40]
+        conv, _members = _conversation(B, conv_id, uid)
+        # One shared room per chat: the next participant opening Music joins the same room.
+        existing = next((r for r in reversed(list(rooms.values()))
+                         if not r.get("closed") and r.get("conversation_id") == conv_id), None)
+        if existing:
+            members = existing.setdefault("members", [])
+            if _uid(uid) not in members:
+                if len(members) >= MAX_ROOM_MEMBERS:
+                    raise RuleError("В комнате уже 50 участников.")
+                members.append(_uid(uid))
+            return snapshot(existing, uid)
+        room_id = secrets.token_urlsafe(9)
+        room = {
+            "id": room_id,
+            "title": " ".join(str(body.get("title") or "Kumar Music").split())[:60] or "Kumar Music",
+            "conversation_id": conv_id,
+            "owner": uid,
+            "members": [_uid(uid)],
+            "queue": [],
+            "current_track": None,
+            "playing": False,
+            "position_ms": 0,
+            "started_at": 0.0,
+            "created_at": time.time(),
+            "closed": False,
+        }
+        rooms[room_id] = room
+        return snapshot(room, uid)
+
+    room_id = str(body.get("room_id") or "").strip()[:40]
+    if action == "join":
+        room = rooms.get(room_id)
+        if not isinstance(room, dict) or room.get("closed"):
+            raise RuleError("Музыкальная комната не найдена.")
+        _conversation(B, str(room.get("conversation_id") or ""), uid)
+        members = room.setdefault("members", [])
+        if _uid(uid) not in members:
+            if len(members) >= MAX_ROOM_MEMBERS:
+                raise RuleError("В комнате уже 50 участников.")
+            members.append(_uid(uid))
+        return snapshot(room, uid)
+
+    room = _room(B, room_id, uid)
+    now = time.time()
+
+    if action == "state":
+        return snapshot(room, uid, now)
+
+    if action == "leave":
+        room["members"] = [x for x in room.get("members") or [] if x != _uid(uid)]
+        if not room["members"]:
+            room["closed"] = True
+            room["playing"] = False
+        elif int(room.get("owner") or 0) == uid:
+            room["owner"] = int(room["members"][0])
+        return {"room_id": room_id, "closed": bool(room.get("closed")), "ok": True}
+
+    if action == "enqueue":
+        track = _track(B, str(body.get("track_id") or ""))
+        queue = room.setdefault("queue", [])
+        if len(queue) >= MAX_QUEUE:
+            raise RuleError("Очередь заполнена.")
+        queue_item = {
+            "queue_id": secrets.token_hex(6),
+            "track_id": str(track.get("id")),
+            "title": str(track.get("title") or "Без названия")[:80],
+            "by": str(track.get("by") or "")[:40],
+            "added_by": uid,
+        }
+        queue.append(queue_item)
+        return {**snapshot(room, uid, now), "queued": queue_item}
+
+    if action == "remove":
+        queue_id = str(body.get("queue_id") or "")[:24]
+        item = next((x for x in room.get("queue") or [] if x.get("queue_id") == queue_id), None)
+        if not item:
+            raise RuleError("Элемент очереди не найден.")
+        if int(room.get("owner") or 0) != uid and int(item.get("added_by") or 0) != uid:
+            raise RuleError("Убрать трек может добавивший его или ведущий комнаты.")
+        room["queue"].remove(item)
+        return snapshot(room, uid, now)
+
+    if action in ("play", "pause", "seek", "next"):
+        if int(room.get("owner") or 0) != uid:
+            raise RuleError("Управлять воспроизведением может ведущий комнаты.")
+        if action == "play":
+            requested = str(body.get("track_id") or "")
+            if requested:
+                track = _track(B, requested)
+                room["current_track"] = {
+                    "track_id": str(track.get("id")),
+                    "title": str(track.get("title") or "Без названия")[:80],
+                    "by": str(track.get("by") or "")[:40],
+                }
+                room["queue"] = [x for x in room.get("queue") or [] if x.get("track_id") != requested]
+                room["position_ms"] = max(0, min(MAX_POSITION_MS, int(body.get("position_ms") or 0)))
+            elif not room.get("current_track") and room.get("queue"):
+                item = room["queue"].pop(0)
+                track = _track(B, item["track_id"])
+                room["current_track"] = {"track_id": str(track.get("id")), "title": str(track.get("title") or ""), "by": str(track.get("by") or "")}
+                room["position_ms"] = 0
+            if not room.get("current_track"):
+                raise RuleError("Добавь трек в очередь.")
+            room["playing"] = True
+            room["started_at"] = now
+        elif action == "pause":
+            room["position_ms"] = _position(room, now)
+            room["playing"] = False
+            room["started_at"] = 0.0
+        elif action == "seek":
+            try:
+                pos = int(body.get("position_ms"))
+            except (TypeError, ValueError):
+                raise RuleError("Некорректная позиция.")
+            room["position_ms"] = max(0, min(MAX_POSITION_MS, pos))
+            if room.get("playing"):
+                room["started_at"] = now
+        elif action == "next":
+            queue = room.setdefault("queue", [])
+            if not queue:
+                room["current_track"] = None
+                room["playing"] = False
+                room["position_ms"] = 0
+                room["started_at"] = 0.0
+            else:
+                item = queue.pop(0)
+                track = _track(B, item["track_id"])
+                room["current_track"] = {"track_id": str(track.get("id")), "title": str(track.get("title") or ""), "by": str(track.get("by") or "")}
+                room["playing"] = True
+                room["position_ms"] = 0
+                room["started_at"] = now
+        return snapshot(room, uid, now)
+
+    if action == "share_fragment":
+        conv_id = str(room.get("conversation_id") or "")
+        conv, _ = _conversation(B, conv_id, uid)
+        if conv.get("type") != "group":
+            raise RuleError("Фрагмент музыки можно отправить только в групповой чат, чтобы не обходить E2EE личных сообщений.")
+        track = _track(B, str(body.get("track_id") or ""))
+        try:
+            start_ms = int(body.get("start_ms") or 0)
+            duration_ms = int(body.get("duration_ms") or 0)
+        except (TypeError, ValueError):
+            raise RuleError("Некорректный фрагмент.")
+        if start_ms < 0 or not 1000 <= duration_ms <= MAX_FRAGMENT_MS:
+            raise RuleError("Фрагмент должен длиться от 1 до 60 секунд.")
+        text = (
+            f"🎵 Фрагмент Kumar Music: {str(track.get('title') or 'Трек')[:80]}\n"
+            f"kumar://music-fragment/{track.get('id')}?start={start_ms}&duration={duration_ms}"
+        )
+        result = KumarMessenger(B).act(uid, {
+            "action": "send", "conv_id": conv_id, "type": "text",
+            "text": text, "idempotency_key": secrets.token_hex(16),
+        })
+        return {"message": result.get("message"), "conversation_id": conv_id, "ok": True}
+
+    raise RuleError("Неизвестное действие Kumar Music.")
