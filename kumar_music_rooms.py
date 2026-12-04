@@ -112,10 +112,15 @@ def act(B, uid: int, body: dict) -> dict:
     if action == "create":
         conv_id = str(body.get("conv_id") or "").strip()[:40]
         conv, _members = _conversation(B, conv_id, uid)
-        existing = next((r for r in rooms.values()
-                         if not r.get("closed") and r.get("conversation_id") == conv_id
-                         and int(r.get("owner") or 0) == uid), None)
+        # One shared room per chat: the next participant opening Music joins the same room.
+        existing = next((r for r in reversed(list(rooms.values()))
+                         if not r.get("closed") and r.get("conversation_id") == conv_id), None)
         if existing:
+            members = existing.setdefault("members", [])
+            if _uid(uid) not in members:
+                if len(members) >= MAX_ROOM_MEMBERS:
+                    raise RuleError("В комнате уже 50 участников.")
+                members.append(_uid(uid))
             return snapshot(existing, uid)
         room_id = secrets.token_urlsafe(9)
         room = {
