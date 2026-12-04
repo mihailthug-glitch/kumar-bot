@@ -49,10 +49,22 @@ def _room(B, room_id: str, uid: int) -> dict:
     room = (_root(B).get("rooms") or {}).get(str(room_id))
     if not isinstance(room, dict) or room.get("closed"):
         raise RuleError("Музыкальная комната не найдена или закрыта.")
-    if _uid(uid) not in (room.get("members") or []):
+    # The source chat is authoritative. Prune room members who were removed
+    # from it, and elect a new host if the previous host lost access.
+    _conv, chat_members = _conversation(B, str(room.get("conversation_id") or ""), uid)
+    active_members = [
+        member_id for member_id in (room.get("members") or [])
+        if (chat_members.get(str(member_id)) or {}).get("left") is not True
+    ]
+    room["members"] = active_members
+    if not active_members:
+        room["closed"] = True
+        room["playing"] = False
+        raise RuleError("В музыкальной комнате больше нет участников.")
+    if str(room.get("owner") or "") not in {str(x) for x in active_members}:
+        room["owner"] = int(active_members[0])
+    if _uid(uid) not in active_members:
         raise RuleError("Сначала войди в музыкальную комнату.")
-    # Leaving or being removed from the source chat revokes room access immediately.
-    _conversation(B, str(room.get("conversation_id") or ""), uid)
     return room
 
 
