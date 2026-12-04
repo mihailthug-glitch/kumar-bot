@@ -51,6 +51,8 @@ def _room(B, room_id: str, uid: int) -> dict:
         raise RuleError("Музыкальная комната не найдена или закрыта.")
     if _uid(uid) not in (room.get("members") or []):
         raise RuleError("Сначала войди в музыкальную комнату.")
+    # Leaving or being removed from the source chat revokes room access immediately.
+    _conversation(B, str(room.get("conversation_id") or ""), uid)
     return room
 
 
@@ -99,8 +101,13 @@ def act(B, uid: int, body: dict) -> dict:
     if action == "list":
         out = []
         for room in rooms.values():
-            if not room.get("closed") and _uid(uid) in (room.get("members") or []):
-                out.append(snapshot(room, uid)["room"])
+            if room.get("closed") or _uid(uid) not in (room.get("members") or []):
+                continue
+            try:
+                _conversation(B, str(room.get("conversation_id") or ""), uid)
+            except RuleError:
+                continue
+            out.append(snapshot(room, uid)["room"])
         out.sort(key=lambda x: x["id"])
         return {"rooms": out, "ok": True}
 
