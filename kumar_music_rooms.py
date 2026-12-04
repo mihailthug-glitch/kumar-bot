@@ -5,6 +5,7 @@ to server time so clients can correct drift after reconnecting.
 """
 from __future__ import annotations
 
+import os
 import secrets
 import time
 
@@ -102,6 +103,11 @@ def act(B, uid: int, body: dict) -> dict:
                 out.append(snapshot(room, uid)["room"])
         out.sort(key=lambda x: x["id"])
         return {"rooms": out, "ok": True}
+
+    if action == "library":
+        directory = MU.music_dir(os.path.dirname(os.path.abspath(__file__)))
+        tracks = MU.public_list(MU.store_of(B.get_global_data()), directory)
+        return {"tracks": tracks, "ok": True}
 
     if action == "create":
         conv_id = str(body.get("conv_id") or "").strip()[:40]
