@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+import base64
 
 from kumar_core import (
     DecisionParseError,
@@ -12,8 +13,24 @@ from kumar_core import (
     build_android_tool_registry,
     parse_decision,
     sanitize_memory_suggestions,
+    decode_screen_image,
 )
 
+
+
+class VisionInputTests(unittest.TestCase):
+    def test_accepts_bounded_jpeg_and_png(self):
+        jpeg = base64.b64encode(b"\\xff\\xd8\\xffsample").decode("ascii")
+        png = base64.b64encode(b"\\x89PNG\\r\\n\\x1a\\nsample").decode("ascii")
+        self.assertEqual(decode_screen_image(jpeg)[1], "image/jpeg")
+        self.assertEqual(decode_screen_image(png)[1], "image/png")
+
+    def test_rejects_invalid_or_oversized_images(self):
+        self.assertIsNone(decode_screen_image("not-base64!"))
+        self.assertIsNone(decode_screen_image(base64.b64encode(b"not an image").decode("ascii")))
+        oversized = base64.b64encode(b"\\xff\\xd8\\xff" + b"x" * 180_001).decode("ascii")
+        self.assertIsNone(decode_screen_image(oversized))
+        self.assertIsNone(decode_screen_image("A" * 250_001))
 
 
 class MemorySuggestionTests(unittest.TestCase):
