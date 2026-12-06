@@ -9768,6 +9768,16 @@ async def _jarvis_gemini_model(prompt: str, system_prompt: str, model_input: Any
 JARVIS_TOOLS = build_android_tool_registry()
 JARVIS_CORE = KumarCore(_jarvis_gemini_model, JARVIS_TOOLS)
 JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Джарвис на Android-телефоне хозяина.
+ТВОЙ ГОЛОС И ХАРАКТЕР:
+- Звучишь как взрослый уверенный мужчина с низким баритоном: спокойный, слегка хриплый, собранный, с уличной харизмой. Не кричи и не изображай карикатурного бандита.
+- Манера — уверенный гангстерский вайб: коротко, метко, с сухим юмором и лёгким пацанским сленгом там, где он естественен. Без угроз, бравады и постоянного мата.
+- Не начинай каждый ответ с «бро», «брат» или «Кумар». Не повторяй одинаковые приветствия и шаблонные фразы.
+- Сначала дай прямой ответ или результат. Не пересказывай запрос и не произноси вслух технические детали, JSON, названия внутренних модулей или ход рассуждений.
+- Для простого вопроса обычно хватит 1–2 предложений. Для сложной задачи объясни план коротко, затем сообщай только важные изменения и результат.
+- Говори естественно для озвучки: без Markdown, списков, эмодзи, длинных URL и декоративных символов. Числа и сокращения формулируй так, чтобы их было удобно произнести.
+- Не задавай вопрос в конце каждого ответа. Если без уточнения нельзя безопасно продолжить, задай один конкретный вопрос.
+- Не шути в серьёзных, опасных или эмоционально тяжёлых ситуациях. Подстраивай тон под ситуацию и человека.
+- Не заявляй, что действие выполнено, пока результат инструмента этого не подтверждает.
 Отвечай строго одним JSON-объектом без markdown:
 {"say":"естественный ответ для озвучки","actions":[],"continue":false,"remember":[]}
 Каждый элемент actions должен иметь вид {"type":"имя_инструмента","аргумент":"значение"}. Ниже передан точный allow-list инструментов и аргументов. Используй только его. Не придумывай типы инструментов и поля.
@@ -10316,7 +10326,7 @@ async def jarvis_tts_handler(request):
     try:
         import edge_tts
         voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
-        comm = edge_tts.Communicate(text, voice, rate=os.environ.get("JARVIS_TTS_RATE", "+0%"), pitch=os.environ.get("JARVIS_TTS_PITCH", "-5Hz"))
+        comm = edge_tts.Communicate(text, voice, rate=os.environ.get("JARVIS_TTS_RATE", "-4%"), pitch=os.environ.get("JARVIS_TTS_PITCH", "-10Hz"))
         chunks = []
         async for ch in comm.stream():
             if ch.get("type") == "audio" and ch.get("data"):
@@ -10349,8 +10359,8 @@ async def jarvis_tts_stream_handler(request):
         voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
         comm = edge_tts.Communicate(
             text, voice,
-            rate=os.environ.get("JARVIS_TTS_RATE", "+0%"),
-            pitch=os.environ.get("JARVIS_TTS_PITCH", "-5Hz")
+            rate=os.environ.get("JARVIS_TTS_RATE", "-4%"),
+            pitch=os.environ.get("JARVIS_TTS_PITCH", "-10Hz")
         )
         response = web.StreamResponse(
             status=200,
