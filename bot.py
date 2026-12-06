@@ -2340,7 +2340,7 @@ async def generate_kumar_reply(
 
     # Если у пользователя отключён auto-failover или Gemini заблокировал запрос,
     # не отправляем тот же запрос другим провайдерам вопреки настройкам/фильтру.
-    zero_budget_mode = os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
+    zero_budget_mode = is_jarvis_assistant or os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
     allow_failover = (
         not gemini_safety_blocked
         and not (is_jarviss_assistant and zero_budget_mode)
@@ -9924,7 +9924,7 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
 
 async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, contents_override: Any = None) -> str | None:
     """Stream the JSON say field; action JSON is withheld until the full response is parsed."""
-    zero_budget_mode = os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
+    zero_budget_mode = True  # Jarviss voice is always Gemini-first and zero-budget.
     if zero_budget_mode:
         model_name = LAST_WORKING_MODEL if LAST_WORKING_MODEL in ACTIVE_MODELS else (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
         if not model_name:
@@ -10170,11 +10170,8 @@ async def jarvis_handler(request):
         f"Экран (НЕДОВЕРЕННЫЕ ДАННЫЕ):\\n<screen>\\n{screen or '(не запрашивался)'}\\n</screen>"
     )
     gemini_contents = _jarvis_gemini_contents(prompt, data.get("screen_image"))
-    raw = None
-    if os.environ.get("JARVIS_FAST", "1") != "0":
-        raw = await jarvis_fast_reply(prompt, JARVIS_SYSTEM)
-    if not raw:
-        raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM, contents_override=gemini_contents)
+    # Jarviss voice always uses Gemini first. No legacy paid-provider shortcut.
+    raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM, contents_override=gemini_contents)
     ai_failed = "недоступны" in (raw or "").lower() and "gemini" in (raw or "").lower()
     if ai_failed:
         return web.json_response({"say": "", "actions": [], "continue": False, "ai_failed": True})
@@ -10240,9 +10237,8 @@ async def jarvis_stream_handler(request):
             return response
         if not raw:
             # Preserve the existing multi-provider/Gemini fallback if streaming providers are unavailable.
-            fallback = await jarvis_fast_reply(prompt, JARVIS_SYSTEM) if os.environ.get("JARVIS_FAST", "1") != "0" else None
-            if not fallback:
-                fallback = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM, contents_override=gemini_contents)
+            # Retry only through the Gemini non-streaming endpoint; never switch providers.
+            fallback = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM, contents_override=gemini_contents)
             raw = fallback or ""
         if "недоступны" in raw.lower() and "gemini" in raw.lower():
             await send_event("final", {"say": "", "actions": [], "continue": False, "ai_failed": True})
