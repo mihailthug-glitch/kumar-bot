@@ -32,6 +32,7 @@ from google import genai
 from google.genai import types as genai_types
 from kumar_core import DecisionParseError, KumarCore, build_android_tool_registry
 from kumar_core.memory import sanitize_memory_suggestions
+from kumar_core.vision import decode_screen_image
 
 from kumar_sushnyak import (
     SUSHNYAK_WALK_SECONDS, SUSHNYAK_ATTACK_SECONDS, SUSHNYAK_DEFEND_CHANCE,
@@ -10128,21 +10129,11 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, c
 
 
 def _jarvis_gemini_contents(prompt: str, encoded_image: Any):
-    """Build a bounded, in-memory Gemini multimodal request; invalid images are ignored."""
-    if not isinstance(encoded_image, str) or not encoded_image or len(encoded_image) > 250_000:
+    """Build an in-memory Gemini multimodal request from a validated image."""
+    decoded = decode_screen_image(encoded_image)
+    if decoded is None:
         return None
-    try:
-        image_bytes = base64.b64decode(encoded_image, validate=True)
-    except Exception:
-        return None
-    if not image_bytes or len(image_bytes) > 180_000:
-        return None
-    if image_bytes.startswith(b"\xff\xd8\xff"):
-        mime_type = "image/jpeg"
-    elif image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
-        mime_type = "image/png"
-    else:
-        return None
+    image_bytes, mime_type = decoded
     return genai_types.Content(
         role="user",
         parts=[
