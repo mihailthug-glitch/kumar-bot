@@ -260,6 +260,24 @@ class KumarCoreEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run.tool_results[0].status, "success")
         self.assertEqual(run.tool_results[0].result, {"opened": "YouTube"})
 
+    async def test_model_adapter_receives_request_scoped_multimodal_input(self):
+        registry = ToolRegistry()
+        seen = {}
+        image_payload = object()
+
+        async def model(prompt, system_prompt, model_input=None):
+            seen["model_input"] = model_input
+            return '{"say":"Экран вижу","actions":[]}'
+
+        core = KumarCore(model, registry)
+        decision = await core.think(
+            "Что на экране?",
+            system_prompt="Ты Kumar",
+            model_input=image_payload,
+        )
+        self.assertIs(seen["model_input"], image_payload)
+        self.assertEqual(decision.say, "Экран вижу")
+
     async def test_high_risk_action_waits_for_exact_approval(self):
         registry = ToolRegistry()
         registry.register(
