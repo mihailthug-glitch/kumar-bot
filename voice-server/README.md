@@ -44,7 +44,9 @@ Do not open port 8000. Docker exposes the app only to the internal Compose netwo
 ## 3. Start the service
 
 ```bash
-git clone https://github.com/mihailthug-glitch/kumar-bot.git
+# kumar-bot is private: authenticate with GitHub CLI or your existing Git credentials first.
+gh auth login
+gh repo clone mihailthug-glitch/kumar-bot
 cd kumar-bot/voice-server
 cp .env.example .env
 openssl rand -hex 32
