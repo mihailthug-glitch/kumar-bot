@@ -76,6 +76,12 @@ class ToolRegistryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, "blocked")
         self.assertEqual(result.reason, "unknown_tool")
 
+    async def test_malformed_tool_call_fails_closed(self):
+        registry = ToolRegistry()
+        result = await registry.execute(ToolCall(None, {}))
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.reason, "invalid_tool_call")
+
     async def test_message_and_call_actions_are_blocked(self):
         registry = ToolRegistry()
         with self.assertRaises(ValueError):
