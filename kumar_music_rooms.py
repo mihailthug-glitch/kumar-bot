@@ -39,6 +39,17 @@ def _external_link(value: str) -> tuple[str, str]:
     return provider, raw
 
 
+def _start_external(room: dict, item: dict, now: float) -> None:
+    room["current_external"] = {
+        **{k: item[k] for k in ("provider", "url", "title", "sender_id") if k in item},
+        "play_id": secrets.token_hex(6),
+    }
+    room["current_track"] = None
+    room["position_ms"] = 0
+    room["playing"] = True
+    room["started_at"] = now
+
+
 def _root(B) -> dict:
     data = B.get_global_data().setdefault("music_rooms", {})
     data.setdefault("rooms", {})
@@ -206,8 +217,6 @@ def act(B, uid: int, body: dict) -> dict:
 
     if action == "send_link":
         conv, _members = _conversation(B, str(room.get("conversation_id") or ""), uid)
-        if conv.get("type") != "group":
-            raise RuleError("Музыкальный чат со ссылками доступен только в групповых чатах.")
         provider, url = _external_link(body.get("url"))
         title = " ".join(str(body.get("title") or "").split())[:120]
         message = {
@@ -216,33 +225,38 @@ def act(B, uid: int, body: dict) -> dict:
             "sender_id": uid, "created_at": now,
         }
         chat = room.setdefault("chat", [])
-        external_queue = room.setdefault("external_queue", [])
-        if len(external_queue) >= MAX_EXTERNAL_QUEUE:
-            raise RuleError("Очередь ссылок заполнена.")
         chat.append(message)
         del chat[:-MAX_ROOM_CHAT]
         item = {**message, "queue_id": secrets.token_hex(6), "added_by": uid}
-        external_queue.append(item)
+        # A pasted link starts playing for the whole room right away, whether or not
+        # anyone else is connected: server time is the single source of truth, and
+        # late joiners catch up from the anchored position.
+        _start_external(room, item, now)
         return {**snapshot(room, uid, now), "message": message, "queued": item}
 
     if action == "play_external":
-        if int(room.get("owner") or 0) != uid:
-            raise RuleError("Запуск общей музыки доступен только ведущему комнаты.")
         queue_id = str(body.get("queue_id") or "")[:24]
         item = next((x for x in room.get("external_queue") or [] if x.get("queue_id") == queue_id), None)
         if item is None:
             raise RuleError("Ссылка не найдена в очереди.")
-        room["current_external"] = {k: item[k] for k in ("provider", "url", "title", "sender_id") if k in item}
-        room["current_track"] = None
-        room["position_ms"] = 0
-        room["playing"] = True
-        room["started_at"] = now
         room["external_queue"].remove(item)
+        _start_external(room, item, now)
+        return snapshot(room, uid, now)
+
+    if action == "external_ended":
+        current = room.get("current_external") or {}
+        if not current or str(current.get("play_id") or "") != str(body.get("play_id") or ""):
+            return snapshot(room, uid, now)  # already advanced by another client
+        queue = room.setdefault("external_queue", [])
+        if queue:
+            _start_external(room, queue.pop(0), now)
+        else:
+            room["playing"] = False
+            room["position_ms"] = 0
+            room["started_at"] = 0.0
         return snapshot(room, uid, now)
 
     if action in ("resume_external", "pause_external", "seek_external"):
-        if int(room.get("owner") or 0) != uid:
-            raise RuleError("Управлять воспроизведением может ведущий комнаты.")
         if not room.get("current_external"):
             raise RuleError("Внешний трек не выбран.")
         if action == "resume_external":
@@ -297,8 +311,11 @@ def act(B, uid: int, body: dict) -> dict:
         return snapshot(room, uid, now)
 
     if action in ("play", "pause", "seek", "next"):
-        if int(room.get("owner") or 0) != uid:
-            raise RuleError("Управлять воспроизведением может ведущий комнаты.")
+        if action == "next" and body.get("ended_track_id"):
+            # Every client reports "track ended"; only the first report advances the room.
+            current = room.get("current_track") or {}
+            if str(current.get("track_id") or "") != str(body.get("ended_track_id")):
+                return snapshot(room, uid, now)
         if action == "play":
             requested = str(body.get("track_id") or "")
             if requested:

@@ -45,15 +45,13 @@ class MusicRoomTests(unittest.TestCase):
         with self.assertRaises(RuleError):
             rooms.act(self.backend, 99, {"action": "join", "room_id": self.room_id})
 
-    def test_queue_and_host_only_playback(self):
+    def test_queue_and_any_member_playback(self):
         rooms.act(self.backend, 2, {"action": "join", "room_id": self.room_id})
         queued = rooms.act(self.backend, 2, {
             "action": "enqueue", "room_id": self.room_id, "track_id": "trackA"
         })
         self.assertEqual(queued["queued"]["title"], "Track A")
-        with self.assertRaises(RuleError):
-            rooms.act(self.backend, 2, {"action": "play", "room_id": self.room_id})
-        playing = rooms.act(self.backend, 1, {"action": "play", "room_id": self.room_id})
+        playing = rooms.act(self.backend, 2, {"action": "play", "room_id": self.room_id})
         self.assertTrue(playing["room"]["playing"])
         self.assertEqual(playing["room"]["current_track"]["track_id"], "trackA")
 
@@ -100,18 +98,27 @@ class MusicRoomTests(unittest.TestCase):
             })
 
 
-    def test_external_links_are_validated_and_added_to_chat_and_queue(self):
+    def test_external_links_start_playing_immediately(self):
         cases = [
             ("https://youtu.be/abc123", "youtube"),
             ("https://soundcloud.com/artist/track", "soundcloud"),
         ]
         for url, provider in cases:
-            result = rooms.act(self.backend, 1, {
-                "action": "send_link", "room_id": self.room_id, "url": url,
-            })
+            with patch.object(rooms.time, "time", return_value=500.0):
+                result = rooms.act(self.backend, 1, {
+                    "action": "send_link", "room_id": self.room_id, "url": url,
+                })
             self.assertEqual(result["message"]["provider"], provider)
             self.assertEqual(result["room"]["chat"][-1]["url"], url)
-            self.assertEqual(result["room"]["external_queue"][-1]["url"], url)
+            self.assertTrue(result["room"]["playing"])
+            self.assertEqual(result["room"]["current_external"]["url"], url)
+            self.assertTrue(result["room"]["current_external"]["play_id"])
+        # A member who joins later catches up from the server clock.
+        rooms.act(self.backend, 2, {"action": "join", "room_id": self.room_id})
+        with patch.object(rooms.time, "time", return_value=512.0):
+            late = rooms.act(self.backend, 2, {"action": "state", "room_id": self.room_id})
+        self.assertTrue(late["room"]["playing"])
+        self.assertEqual(late["room"]["position_ms"], 12000)
 
     def test_external_links_reject_untrusted_urls(self):
         for url in ("http://youtube.com/watch?v=abc", "https://youtube.com.evil.test/x",
@@ -121,33 +128,50 @@ class MusicRoomTests(unittest.TestCase):
                     "action": "send_link", "room_id": self.room_id, "url": url,
                 })
 
-    def test_external_playback_is_host_controlled(self):
+    def test_any_member_controls_external_playback(self):
         rooms.act(self.backend, 2, {"action": "join", "room_id": self.room_id})
-        queued = rooms.act(self.backend, 2, {
+        rooms.act(self.backend, 2, {
             "action": "send_link", "room_id": self.room_id,
             "url": "https://www.youtube.com/watch?v=abc123", "title": "Shared song",
         })
-        queue_id = queued["queued"]["queue_id"]
-        with self.assertRaises(RuleError):
-            rooms.act(self.backend, 2, {
-                "action": "play_external", "room_id": self.room_id, "queue_id": queue_id,
-            })
-        played = rooms.act(self.backend, 1, {
-            "action": "play_external", "room_id": self.room_id, "queue_id": queue_id,
-        })
-        self.assertTrue(played["room"]["playing"])
-        self.assertEqual(played["room"]["current_external"]["title"], "Shared song")
-        self.assertIsNone(played["room"]["current_track"])
+        paused = rooms.act(self.backend, 2, {"action": "pause_external", "room_id": self.room_id})
+        self.assertFalse(paused["room"]["playing"])
+        resumed = rooms.act(self.backend, 1, {"action": "resume_external", "room_id": self.room_id})
+        self.assertTrue(resumed["room"]["playing"])
+        self.assertEqual(resumed["room"]["current_external"]["title"], "Shared song")
+        self.assertIsNone(resumed["room"]["current_track"])
 
-    def test_music_link_chat_is_blocked_in_private_chats(self):
-        private_room = rooms.act(self.backend, 1, {
-            "action": "create", "conv_id": "dm1",
-        })["room"]["id"]
-        with self.assertRaises(RuleError):
-            rooms.act(self.backend, 1, {
-                "action": "send_link", "room_id": private_room,
-                "url": "https://youtu.be/abc123",
-            })
+    def test_external_ended_is_idempotent_and_advances_queue(self):
+        first = rooms.act(self.backend, 1, {
+            "action": "send_link", "room_id": self.room_id, "url": "https://youtu.be/aaa111"})
+        play_id = first["room"]["current_external"]["play_id"]
+        self.backend.data["music_rooms"]["rooms"][self.room_id]["external_queue"].append(
+            {"queue_id": "q1", "provider": "youtube", "url": "https://youtu.be/bbb222", "title": "B"})
+        once = rooms.act(self.backend, 1, {"action": "external_ended", "room_id": self.room_id, "play_id": play_id})
+        self.assertEqual(once["room"]["current_external"]["url"], "https://youtu.be/bbb222")
+        twice = rooms.act(self.backend, 1, {"action": "external_ended", "room_id": self.room_id, "play_id": play_id})
+        self.assertEqual(twice["room"]["current_external"]["url"], "https://youtu.be/bbb222")
+        last = rooms.act(self.backend, 1, {
+            "action": "external_ended", "room_id": self.room_id,
+            "play_id": twice["room"]["current_external"]["play_id"]})
+        self.assertFalse(last["room"]["playing"])
+
+    def test_track_ended_report_only_advances_once(self):
+        for track in ("trackA", "trackB"):
+            rooms.act(self.backend, 1, {"action": "enqueue", "room_id": self.room_id, "track_id": track})
+        rooms.act(self.backend, 1, {"action": "play", "room_id": self.room_id})
+        rooms.act(self.backend, 2, {"action": "join", "room_id": self.room_id})
+        for uid in (1, 2):
+            state = rooms.act(self.backend, uid, {
+                "action": "next", "room_id": self.room_id, "ended_track_id": "trackA"})
+        self.assertEqual(state["room"]["current_track"]["track_id"], "trackB")
+        self.assertEqual(state["room"]["queue"], [])
+
+    def test_music_links_work_in_private_chats(self):
+        private_room = rooms.act(self.backend, 1, {"action": "create", "conv_id": "dm1"})["room"]["id"]
+        result = rooms.act(self.backend, 1, {
+            "action": "send_link", "room_id": private_room, "url": "https://youtu.be/abc123"})
+        self.assertTrue(result["room"]["playing"])
 
 
 if __name__ == "__main__":
