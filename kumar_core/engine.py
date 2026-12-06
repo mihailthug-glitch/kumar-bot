@@ -1,12 +1,13 @@
 """Provider-independent Kumar orchestration engine."""
 
+import asyncio
 import inspect
 import json
 import os
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Sequence
-
-import aiohttp
 
 from .contracts import AssistantDecision, ToolCall, ToolResult
 from .decision import DecisionParseError, parse_decision
@@ -27,8 +28,7 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
     if not keys:
         return None
 
-    model = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
-    timeout = aiohttp.ClientTimeout(total=20, connect=5, sock_read=15)
+    model = os.environ.get("GROQ_TEXT_MODEL", "").strip() or "openai/gpt-oss-120b"
     payload = {
         "model": model,
         "messages": [
@@ -37,22 +37,33 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
         ],
         "max_completion_tokens": 1600,
     }
+
+    def send_request(key: str) -> tuple[int, bytes]:
+        request = urllib.request.Request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=18) as response:
+                return response.status, response.read(1_000_000)
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(1000)
+
     for index, key in enumerate(keys, 1):
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {key}",
-                        "Content-Type": "application/json",
-                    },
-                    json=payload,
-                ) as response:
-                    if response.status != 200:
-                        detail = (await response.text())[:180]
-                        print(f"[Kumar Core Groq fallback] key#{index} HTTP {response.status}: {detail}")
-                        continue
-                    data = await response.json(content_type=None)
+            status, body = await asyncio.to_thread(send_request, key)
+            if status != 200:
+                print(
+                    f"[Kumar Core Groq fallback] key#{index} HTTP {status}: "
+                    f"{body.decode('utf-8', errors='replace')[:180]}"
+                )
+                continue
+            data = json.loads(body.decode("utf-8"))
             choices = data.get("choices") if isinstance(data, dict) else None
             message = choices[0].get("message", {}) if choices else {}
             content = message.get("content") if isinstance(message, dict) else None
