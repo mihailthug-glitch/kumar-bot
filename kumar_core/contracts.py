@@ -45,4 +45,4 @@ class AssistantDecision:
     say: str
     actions: tuple[ToolCall, ...] = ()
     continue_conversation: bool = False
-    remember: tuple[str, ...] = ()
+    remember: tuple[Any, ...] = ()
