@@ -89,6 +89,12 @@ class DecisionParserTests(unittest.TestCase):
         self.assertEqual(decision.actions[0].name, "open_app")
         self.assertEqual(decision.actions[0].arguments, {"name": "YouTube"})
 
+    def test_parser_accepts_structured_memory_objects(self):
+        decision = parse_decision(
+            '{"say":"Запомнил","actions":[],"remember":[{"type":"project","name":"Jarviss","summary":"Android assistant"}]}'
+        )
+        self.assertEqual(decision.remember[0]["type"], "project")
+
     def test_rejects_non_json(self):
         with self.assertRaises(DecisionParseError):
             parse_decision("Просто текст без JSON")
@@ -264,6 +270,17 @@ class KumarCoreEngineTests(unittest.IsolatedAsyncioTestCase):
 
         approved = await core.execute(decision, approved_calls=(decision.actions[0],))
         self.assertEqual(approved[0].status, "success")
+
+    async def test_process_response_uses_registered_tools_and_memory(self):
+        registry = build_android_tool_registry()
+        core = KumarCore(None, registry)
+        run = await core.process_response(
+            '{"say":"Открываю YouTube","actions":[{"type":"open_app","name":"YouTube"}],'
+            '"remember":[{"type":"project","name":"Jarviss","summary":"AI assistant"}]}'
+        )
+        self.assertEqual(run.tool_results[0].status, "success")
+        self.assertEqual(run.tool_results[0].result, {"type": "open_app", "name": "YouTube"})
+        self.assertEqual(run.decision.remember[0]["type"], "project")
 
     async def test_model_failure_is_explicit(self):
         def broken_model(prompt, system_prompt):
