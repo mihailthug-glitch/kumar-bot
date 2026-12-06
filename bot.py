@@ -9974,6 +9974,7 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
 
 async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, contents_override: Any = None) -> str | None:
     """Stream the JSON say field; action JSON is withheld until the full response is parsed."""
+    global LAST_WORKING_MODEL
     zero_budget_mode = True  # Jarviss voice is always Gemini-first and zero-budget.
     if zero_budget_mode:
         model_name = LAST_WORKING_MODEL if LAST_WORKING_MODEL in ACTIVE_MODELS else (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
