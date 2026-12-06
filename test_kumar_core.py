@@ -10,7 +10,37 @@ from kumar_core import (
     ToolRegistry,
     ToolSpec,
     parse_decision,
+    sanitize_memory_suggestions,
 )
+
+
+
+class MemorySuggestionTests(unittest.TestCase):
+    def test_sanitizes_structured_memory_types(self):
+        values = sanitize_memory_suggestions([
+            "A short user fact",
+            {"type": "project", "name": "Jarviss", "summary": "Android AI assistant", "status": "active", "secret": "drop"},
+            {"type": "task", "task": "Fix memory", "status": "done", "result": "Tests pass"},
+            {"type": "unknown", "value": "discard"},
+            {"type": "project", "name": "Missing summary"},
+        ])
+        self.assertEqual(len(values), 3)
+        self.assertEqual(values[0], "A short user fact")
+        self.assertEqual(values[1], {
+            "type": "project",
+            "name": "Jarviss",
+            "summary": "Android AI assistant",
+            "status": "active",
+        })
+        self.assertEqual(values[2]["type"], "task")
+
+    def test_limits_count_and_field_lengths(self):
+        values = sanitize_memory_suggestions([
+            {"type": "fact", "text": "x" * 500}
+            for _ in range(8)
+        ])
+        self.assertEqual(len(values), 5)
+        self.assertEqual(len(values[0]["text"]), 200)
 
 
 class DecisionParserTests(unittest.TestCase):
