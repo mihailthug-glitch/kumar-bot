@@ -39,6 +39,7 @@ class KumarCore:
         *,
         system_prompt: str,
         context: str = "",
+        model_input: Any = None,
     ) -> AssistantDecision:
         if not isinstance(user_message, str) or not user_message.strip():
             raise ValueError("user_message_is_required")
@@ -65,7 +66,18 @@ class KumarCore:
             + "\n</user_message_untrusted>"
         )
         try:
-            raw = self._model(prompt, effective_system)
+            try:
+                parameters = inspect.signature(self._model).parameters
+                accepts_model_input = (
+                    "model_input" in parameters
+                    or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+                )
+            except (TypeError, ValueError):
+                accepts_model_input = False
+            if accepts_model_input:
+                raw = self._model(prompt, effective_system, model_input=model_input)
+            else:
+                raw = self._model(prompt, effective_system)
             if inspect.isawaitable(raw):
                 raw = await raw
         except Exception as exc:
@@ -102,11 +114,13 @@ class KumarCore:
         system_prompt: str,
         context: str = "",
         approved_calls: Sequence[ToolCall] = (),
+        model_input: Any = None,
     ) -> KumarRun:
         decision = await self.think(
             user_message,
             system_prompt=system_prompt,
             context=context,
+            model_input=model_input,
         )
         results = await self.execute(decision, approved_calls=approved_calls)
         return KumarRun(decision=decision, tool_results=results)
