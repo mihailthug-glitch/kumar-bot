@@ -24,7 +24,8 @@ def _target(contact: str = "", phone: str = "", username: str = "") -> dict[str,
         values["contact"] = _text(contact, "contact", 80)
     if phone:
         phone = _text(phone, "phone", 32)
-        if not re.fullmatch(r"\+?[0-9][0-9\s()\-]{4,30}", phone):
+        phone = re.sub(r"[\s()\-]", "", phone)
+        if not re.fullmatch(r"\+?[0-9]{5,15}", phone):
             raise ValueError("phone_is_invalid")
         values["phone"] = phone
     if username:
