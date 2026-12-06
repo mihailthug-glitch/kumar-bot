@@ -9,6 +9,7 @@ from kumar_core import (
     ToolCall,
     ToolRegistry,
     ToolSpec,
+    build_android_tool_registry,
     parse_decision,
     sanitize_memory_suggestions,
 )
@@ -41,6 +42,42 @@ class MemorySuggestionTests(unittest.TestCase):
         ])
         self.assertEqual(len(values), 5)
         self.assertEqual(len(values[0]["text"]), 200)
+
+
+
+class AndroidToolBridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dialer_only_opens_system_dialer(self):
+        registry = build_android_tool_registry()
+        result = await registry.execute(ToolCall("open_dialer", {"number": "+48123456789"}))
+        self.assertTrue(result.ok)
+        self.assertEqual(result.result, {"type": "call", "phone": "+48123456789"})
+        self.assertNotIn("send", result.result)
+
+    async def test_message_tool_only_prepares_draft(self):
+        registry = build_android_tool_registry()
+        result = await registry.execute(ToolCall(
+            "prepare_message",
+            {"app": "WhatsApp", "contact": "Alex", "text": "Привет"},
+        ))
+        self.assertTrue(result.ok)
+        self.assertEqual(result.result["type"], "messenger_message")
+        self.assertNotIn("send", result.result)
+
+    async def test_unsupported_ui_typing_and_clicking_are_not_registered(self):
+        registry = build_android_tool_registry()
+        self.assertEqual(
+            (await registry.execute(ToolCall("click", {"text": "Оплатить"}))).status,
+            "blocked",
+        )
+        self.assertEqual(
+            (await registry.execute(ToolCall("type", {"text": "secret"}))).status,
+            "blocked",
+        )
+
+    async def test_rejects_non_https_urls(self):
+        registry = build_android_tool_registry()
+        result = await registry.execute(ToolCall("open_url", {"url": "http://example.com"}))
+        self.assertEqual(result.status, "error")
 
 
 class DecisionParserTests(unittest.TestCase):
