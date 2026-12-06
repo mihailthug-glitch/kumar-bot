@@ -52,6 +52,8 @@ def build_android_tool_registry() -> ToolRegistry:
 
     def open_dialer(contact="", number=""):
         target = _target(contact=contact, phone=number)
+        if "phone" in target:
+            target["number"] = target.pop("phone")
         return {"type": "call", **target}
 
     registry.register(
