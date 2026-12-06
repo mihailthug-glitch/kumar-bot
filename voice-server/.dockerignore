@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+.git
+__pycache__/
+*.py[cod]
+*.mp3
+*.wav
