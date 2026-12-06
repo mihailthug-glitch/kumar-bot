@@ -27,8 +27,8 @@ class KumarCore:
     Approvals are matched against the exact ToolCall, never just a tool name.
     """
 
-    def __init__(self, model: Callable[..., Any], tools: ToolRegistry) -> None:
-        if not callable(model):
+    def __init__(self, model: Callable[..., Any] | None, tools: ToolRegistry) -> None:
+        if model is not None and not callable(model):
             raise TypeError("model_adapter_must_be_callable")
         self._model = model
         self._tools = tools
@@ -45,6 +45,8 @@ class KumarCore:
         if not isinstance(system_prompt, str) or not system_prompt.strip():
             raise ValueError("system_prompt_is_required")
 
+        if self._model is None:
+            raise ModelUnavailable("model_adapter_not_configured")
         tool_catalog = json.dumps(self._tools.describe(), ensure_ascii=False)
         effective_system = (
             system_prompt.strip()
@@ -69,6 +71,26 @@ class KumarCore:
         except Exception as exc:
             raise ModelUnavailable("configured_model_unavailable") from exc
         return parse_decision(raw)
+
+    async def process_response(
+        self,
+        raw: str,
+        *,
+        approved_calls: Sequence[ToolCall] = (),
+    ) -> KumarRun:
+        decision = parse_decision(raw)
+        return await self.process_response(
+            json.dumps({
+                "say": decision.say,
+                "actions": [
+                    {"type": call.name, **dict(call.arguments)}
+                    for call in decision.actions
+                ],
+                "continue": decision.continue_conversation,
+                "remember": list(decision.remember),
+            }, ensure_ascii=False),
+            approved_calls=approved_calls,
+        )
 
     async def execute(
         self,
