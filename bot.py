@@ -2338,30 +2338,34 @@ async def generate_kumar_reply(
             else:
                 MODEL_STATUS[model_name] = err_str[:120]
 
-    # Если у пользователя отключён auto-failover или Gemini заблокировал запрос,
-    # не отправляем тот же запрос другим провайдерам вопреки настройкам/фильтру.
+    # Jarviss работает в zero-budget режиме: после Gemini разрешаем только
+    # бесплатный Groq. Платные/непроверенные провайдеры не должны вызываться.
     zero_budget_mode = is_jarvis_assistant or os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
-    allow_failover = (
-        not gemini_safety_blocked
-        and not (is_jarvis_assistant and zero_budget_mode)
-        and (
-            profile is None
-            or profile["os_plan"] == "free"
-            or profile["os_settings"].get("auto_failover", True)
-        )
+    user_allows_failover = (
+        profile is None
+        or profile["os_plan"] == "free"
+        or profile["os_settings"].get("auto_failover", True)
+    )
+    allow_failover = not gemini_safety_blocked and user_allows_failover and (
+        (is_jarvis_assistant and zero_budget_mode and bool(GROQ_API_KEYS))
+        or not (is_jarvis_assistant and zero_budget_mode)
     )
 
     if allow_failover:
-        # Запускаем только настроенные провайдеры. Небольшой stagger сохраняет
-        # приоритет быстрых сервисов и не расходует все API-квоты при каждом запросе.
-        fallback_plan = [
-            (groq_chat_fallback, bool(GROQ_API_KEYS), 0.0),
-            (cerebras_chat_fallback, bool(CEREBRAS_API_KEYS), 0.12),
-            (openai_chat_fallback, bool(OPENAI_API_KEYS), 0.24),
-            (mistral_chat_fallback, bool(MISTRAL_API_KEYS), 0.36),
-            (openrouter_chat_fallback, bool(OPENROUTER_API_KEYS), 0.48),
-            (nvidia_chat_fallback, bool(NVIDIA_API_KEYS), 0.60),
-        ]
+        # В Jarviss zero-budget используем только проверенный бесплатный Groq.
+        # Для остальных сценариев сохраняем обычную цепочку резервов.
+        fallback_plan = (
+            [(groq_chat_fallback, True, 0.0)]
+            if is_jarvis_assistant and zero_budget_mode
+            else [
+                (groq_chat_fallback, bool(GROQ_API_KEYS), 0.0),
+                (cerebras_chat_fallback, bool(CEREBRAS_API_KEYS), 0.12),
+                (openai_chat_fallback, bool(OPENAI_API_KEYS), 0.24),
+                (mistral_chat_fallback, bool(MISTRAL_API_KEYS), 0.36),
+                (openrouter_chat_fallback, bool(OPENROUTER_API_KEYS), 0.48),
+                (nvidia_chat_fallback, bool(NVIDIA_API_KEYS), 0.60),
+            ]
+        )
         active_fallbacks = [(fn, delay) for fn, enabled, delay in fallback_plan if enabled]
 
         async def run_fallback(fn, delay):
