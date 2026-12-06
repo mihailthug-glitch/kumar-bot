@@ -76,6 +76,10 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
             headers={
                 "Authorization": f"Bearer {key}",
                 "Content-Type": "application/json",
+                # Cloudflare (error 1010) blocks bare urllib from some datacenter IPs
+                # without a normal browser-like User-Agent.
+                "User-Agent": "KumarBot/1.0 (+https://kumar-bot.ethiodeploy.app; Python-urllib)",
+                "Accept": "application/json",
             },
             method="POST",
         )
