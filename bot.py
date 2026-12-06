@@ -29,6 +29,7 @@ from aiogram.types import (
 from aiohttp import web
 from google import genai
 from google.genai import types as genai_types
+from kumar_core.memory import sanitize_memory_suggestions
 
 from kumar_sushnyak import (
     SUSHNYAK_WALK_SECONDS, SUSHNYAK_ATTACK_SECONDS, SUSHNYAK_DEFEND_CHANCE,
@@ -9866,45 +9867,7 @@ def sanitize_jarvis_actions(raw):
     return safe
 
 def sanitize_jarvis_memory(raw):
-    """Allow-list short memory suggestions; Android applies local privacy filters before storage."""
-    if not isinstance(raw, list):
-        return []
-    safe = []
-    limits = {
-        "fact": {"text": 200},
-        "project": {"name": 80, "summary": 700, "status": 40},
-        "episode": {"title": 100, "detail": 600},
-        "knowledge": {"topic": 100, "content": 900},
-        "task": {"task": 180, "status": 32, "result": 500},
-    }
-    required = {
-        "fact": ("text",),
-        "project": ("name", "summary"),
-        "episode": ("title", "detail"),
-        "knowledge": ("topic", "content"),
-        "task": ("task", "status"),
-    }
-    for item in raw[:5]:
-        if isinstance(item, str):
-            text_value = item.strip()[:200]
-            if text_value:
-                safe.append(text_value)
-            continue
-        if not isinstance(item, dict):
-            continue
-        kind = str(item.get("type", "")).strip().lower()
-        schema = limits.get(kind)
-        if schema is None:
-            continue
-        record = {"type": kind}
-        for key, limit in schema.items():
-            value = item.get(key)
-            if isinstance(value, str) and value.strip():
-                record[key] = value.strip()[:limit]
-        if all(record.get(key) for key in required[kind]):
-            safe.append(record)
-    return safe
-
+    return sanitize_memory_suggestions(raw)
 
 
 def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
