@@ -10114,24 +10114,8 @@ async def jarvis_handler(request):
     ai_failed = "недоступны" in (raw or "").lower() and "gemini" in (raw or "").lower()
     if ai_failed:
         return web.json_response({"say": "", "actions": [], "continue": False, "ai_failed": True})
-    result = None
-    try:
-        a, b = raw.find("{"), raw.rfind("}")
-        if a != -1 and b > a:
-            result = json.loads(raw[a:b + 1])
-    except Exception:
-        result = None
-    if not isinstance(result, dict):
-        return web.json_response({"say": raw[:700], "actions": [], "continue": False})
-    acts = sanitize_jarvis_actions(result.get("actions"))
-    rem = sanitize_jarvis_memory(result.get("remember"))
-    return web.json_response({
-        "remember": rem,
-        "say": str(result.get("say", ""))[:700],
-        "actions": acts,
-        "continue": bool(result.get("continue", False)),
-    })
-
+    result = await _jarvis_process_raw(raw)
+    return web.json_response(result)
 
 
 async def jarvis_stream_handler(request):
@@ -10198,21 +10182,7 @@ async def jarvis_stream_handler(request):
         if "недоступны" in raw.lower() and "gemini" in raw.lower():
             await send_event("final", {"say": "", "actions": [], "continue": False, "ai_failed": True})
         else:
-            result = None
-            try:
-                a, b = raw.find("{"), raw.rfind("}")
-                if a != -1 and b > a:
-                    result = json.loads(raw[a:b + 1])
-            except Exception:
-                result = None
-            if not isinstance(result, dict):
-                result = {"say": raw[:700], "actions": [], "continue": False}
-            result = {
-                "remember": sanitize_jarvis_memory(result.get("remember")),
-                "say": str(result.get("say", ""))[:700],
-                "actions": sanitize_jarvis_actions(result.get("actions")),
-                "continue": bool(result.get("continue", False)),
-            }
+            result = await _jarvis_process_raw(raw)
             await send_event("final", result)
         await response.write_eof()
     except (ConnectionResetError, asyncio.CancelledError):
