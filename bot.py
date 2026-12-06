@@ -31,7 +31,6 @@ from google import genai
 from google.genai import types as genai_types
 from kumar_core import DecisionParseError, KumarCore, build_android_tool_registry
 from kumar_core.memory import sanitize_memory_suggestions
-from kumar_core.memory import sanitize_memory_suggestions
 
 from kumar_sushnyak import (
     SUSHNYAK_WALK_SECONDS, SUSHNYAK_ATTACK_SECONDS, SUSHNYAK_DEFEND_CHANCE,
