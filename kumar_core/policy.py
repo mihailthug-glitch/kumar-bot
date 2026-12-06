@@ -23,6 +23,8 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 def validate_tool_call(call: ToolCall, spec: ToolSpec) -> str | None:
     """Return a rejection reason, or None when the call matches its schema."""
+    if not isinstance(call.name, str):
+        return "invalid_tool_name"
     name = call.name.strip().lower()
     if not _NAME_RE.fullmatch(name):
         return "invalid_tool_name"
