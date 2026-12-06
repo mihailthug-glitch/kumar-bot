@@ -17,6 +17,8 @@ class DecisionParseError(ValueError):
 def _extract_json(raw: str) -> dict[str, Any]:
     if not isinstance(raw, str) or not raw.strip():
         raise DecisionParseError("empty_model_response")
+    if len(raw) > 50000:
+        raise DecisionParseError("model_response_too_large")
     text = raw.strip()
     if text.startswith("```"):
         text = text.split("\n", 1)[1] if "\n" in text else ""
@@ -62,9 +64,18 @@ def parse_decision(raw: str) -> AssistantDecision:
         actions.append(ToolCall(name=name.strip().lower(), arguments=arguments))
 
     raw_memory = payload.get("remember", [])
-    if not isinstance(raw_memory, list) or any(not isinstance(item, str) for item in raw_memory):
-        raise DecisionParseError("remember_must_be_a_list_of_text")
-    remember = tuple(item.strip()[:500] for item in raw_memory[:MAX_MEMORY_ITEMS] if item.strip())
+    if not isinstance(raw_memory, list):
+        raise DecisionParseError("remember_must_be_a_list")
+    remember_items = []
+    for item in raw_memory[:MAX_MEMORY_ITEMS]:
+        if isinstance(item, str):
+            if item.strip():
+                remember_items.append(item.strip()[:500])
+        elif isinstance(item, dict):
+            remember_items.append(dict(item))
+        else:
+            raise DecisionParseError("remember_items_must_be_text_or_objects")
+    remember = tuple(remember_items)
 
     keep_going = payload.get("continue", False)
     if not isinstance(keep_going, bool):
