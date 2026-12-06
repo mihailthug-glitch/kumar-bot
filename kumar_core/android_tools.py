@@ -1,7 +1,7 @@
 """Safe bridge from Gemini tool calls to Jarviss Android action payloads."""
 
 import re
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from .contracts import ToolSpec
 from .registry import ToolRegistry
@@ -199,6 +199,20 @@ def build_android_tool_registry() -> ToolRegistry:
     registry.register(
         ToolSpec("open_url", "Open a secure HTTPS link", ("url",), ("url",)),
         open_url,
+    )
+
+    def youtube_search(query):
+        value = _text(query, "query", 200)
+        return {"type": "open_url", "url": "https://www.youtube.com/results?search_query=" + quote(value, safe="")}
+
+    registry.register(
+        ToolSpec(
+            "youtube_search",
+            "Open YouTube search results for a song, artist or video (use for 'play/включи music/video X on YouTube'; the user taps the result)",
+            ("query",),
+            ("query",),
+        ),
+        youtube_search,
     )
 
     registry.register(

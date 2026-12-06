@@ -91,6 +91,15 @@ class AndroidToolBridgeTests(unittest.IsolatedAsyncioTestCase):
             "blocked",
         )
 
+    async def test_youtube_search_opens_encoded_results_page(self):
+        registry = build_android_tool_registry()
+        result = await registry.execute(ToolCall("youtube_search", {"query": "кизару & live"}))
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.result["type"], "open_url")
+        self.assertTrue(result.result["url"].startswith("https://www.youtube.com/results?search_query="))
+        self.assertNotIn(" ", result.result["url"])
+        self.assertNotIn("&live", result.result["url"])
+
     async def test_rejects_non_https_urls(self):
         registry = build_android_tool_registry()
         result = await registry.execute(ToolCall("open_url", {"url": "http://example.com"}))
