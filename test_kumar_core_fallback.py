@@ -31,6 +31,31 @@ class KumarCoreFallbackTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(decision.say, "Резерв ответил")
 
+    async def test_text_fallback_is_not_used_after_partial_stream_was_emitted(self):
+        emitted = []
+
+        async def broken_primary(prompt, system_prompt, model_input=None):
+            await model_input["on_delta"]("Часть ответа")
+            return None
+
+        async def groq(prompt, system_prompt):
+            self.fail("Fallback must not duplicate text already streamed to the phone")
+
+        core = KumarCore(broken_primary, ToolRegistry())
+        with patch("kumar_core.engine._groq_fallback_completion", groq):
+            with self.assertRaises(ModelUnavailable):
+                await core.think(
+                    "Привет",
+                    system_prompt="Ты Кумар",
+                    model_input={
+                        "_kumar_stream": True,
+                        "contents": None,
+                        "on_delta": lambda piece: emitted.append(piece),
+                    },
+                )
+
+        self.assertEqual(emitted, ["Часть ответа"])
+
     async def test_text_fallback_is_not_used_for_failed_vision_request(self):
         async def broken_primary(prompt, system_prompt, model_input=None):
             return None
