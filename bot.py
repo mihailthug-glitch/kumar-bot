@@ -2284,15 +2284,16 @@ async def generate_kumar_reply(
     # В личке и группах теперь одинаковый быстрый путь: только одна модель
     # и один запрос без thinking. Не гоняем пользователя по длинной цепочке моделей.
     model_name = ordered_models[0] if ordered_models else None
+    is_jarviss_assistant = bool(system_override and "голосовой ассистент-Джарвис" in system_override)
     if model_name:
         metric_key = None
         metric_started = None
         try:
             config = genai_types.GenerateContentConfig(
                 system_instruction=sys_prompt,
-                temperature=0.95,
+                temperature=0.2 if is_jarviss_assistant else 0.95,
                 top_p=0.9,
-                max_output_tokens=260,
+                max_output_tokens=1800 if is_jarviss_assistant else 260,
                 safety_settings=SAFETY_RELAXED,
                 thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
             )
@@ -2339,7 +2340,6 @@ async def generate_kumar_reply(
 
     # Если у пользователя отключён auto-failover или Gemini заблокировал запрос,
     # не отправляем тот же запрос другим провайдерам вопреки настройкам/фильтру.
-    is_jarviss_assistant = bool(system_override and "голосовой ассистент-Джарвис" in system_override)
     zero_budget_mode = os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
     allow_failover = (
         not gemini_safety_blocked
