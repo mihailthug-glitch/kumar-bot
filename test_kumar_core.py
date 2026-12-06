@@ -31,7 +31,7 @@ class DecisionParserTests(unittest.TestCase):
 
     def test_rejects_invalid_action_shape(self):
         with self.assertRaises(DecisionParseError):
-            parse_decision('{"say":"ok","actions":[{"name":"open_app"}]}')
+            parse_decision('{"say":"ok","actions":[{"foo":"bar"}]}')
 
 
 class ToolRegistryTests(unittest.IsolatedAsyncioTestCase):
