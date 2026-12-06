@@ -50,7 +50,7 @@ class AndroidToolBridgeTests(unittest.IsolatedAsyncioTestCase):
         registry = build_android_tool_registry()
         result = await registry.execute(ToolCall("open_dialer", {"number": "+48123456789"}))
         self.assertTrue(result.ok)
-        self.assertEqual(result.result, {"type": "call", "phone": "+48123456789"})
+        self.assertEqual(result.result, {"type": "call", "number": "+48123456789"})
         self.assertNotIn("send", result.result)
 
     async def test_message_tool_only_prepares_draft(self):
