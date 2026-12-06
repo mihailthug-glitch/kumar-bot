@@ -94,7 +94,7 @@ docker compose restart voice-api
 docker compose pull caddy && docker compose up -d
 ```
 
-The service is designed to restart after VM or container restarts. Always Free means no compute charge within the published limits, not a contractual uptime SLA. Keep an eye on Oracle's idle-resource policy, regional capacity, VM status and disk usage. Back up the Compose directory and the `.env` secret securely.
+The service is designed to restart after VM or container restarts. Always Free means no compute charge within the published limits, not a contractual uptime SLA. Oracle may reclaim an Always Free VM if, over a 7-day period, CPU P95 is below 20%, network use is below 20%, and (for A1) memory use is below 20%. A lightly used voice server can meet those conditions, so Oracle Always Free is not a guaranteed 24/7 host. Check the current idle-instance policy, region capacity, VM status and disk usage. If the service must never disappear, use a small paid VPS instead. Back up the Compose directory and the `.env` secret securely.
 
 ## Security
 
