@@ -76,8 +76,8 @@ def synthesize_mp3(text: str) -> bytes:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global voice
-    if not API_KEY:
-        raise RuntimeError("VOICE_API_KEY must be configured")
+    if len(API_KEY) < 32:
+        raise RuntimeError("VOICE_API_KEY must contain at least 32 characters")
     if not MODEL_PATH.is_file():
         raise RuntimeError(f"Piper model not found: {MODEL_PATH}")
     voice = await asyncio.to_thread(PiperVoice.load, str(MODEL_PATH))
