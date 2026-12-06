@@ -30,7 +30,7 @@ from aiogram.types import (
 from aiohttp import web
 from google import genai
 from google.genai import types as genai_types
-from kumar_core import DecisionParseError, KumarCore, build_android_tool_registry
+from kumar_core import DecisionParseError, KumarCore, ModelUnavailable, build_android_tool_registry
 from kumar_core.memory import sanitize_memory_suggestions
 from kumar_core.vision import decode_screen_image
 
