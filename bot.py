@@ -2343,7 +2343,7 @@ async def generate_kumar_reply(
     zero_budget_mode = is_jarvis_assistant or os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
     allow_failover = (
         not gemini_safety_blocked
-        and not (is_jarviss_assistant and zero_budget_mode)
+        and not (is_jarvis_assistant and zero_budget_mode)
         and (
             profile is None
             or profile["os_plan"] == "free"
