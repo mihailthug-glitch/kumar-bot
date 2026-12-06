@@ -1,6 +1,7 @@
 """Explicit allow-list registry for executable tools."""
 
 import inspect
+import re
 from typing import Any, Callable
 
 from .contracts import RiskLevel, ToolCall, ToolResult, ToolSpec
@@ -17,8 +18,16 @@ class ToolRegistry:
         name = spec.name.strip().lower()
         if name in BLOCKED_TOOL_NAMES:
             raise ValueError("tool_forbidden_by_safety_policy")
-        if not name or name != spec.name or name in self._tools:
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name) or name != spec.name or name in self._tools:
             raise ValueError("invalid_or_duplicate_tool")
+        if not isinstance(spec.description, str) or not spec.description.strip():
+            raise ValueError("tool_description_is_required")
+        if len(set(spec.allowed_arguments)) != len(spec.allowed_arguments):
+            raise ValueError("duplicate_tool_arguments")
+        if not set(spec.required_arguments).issubset(set(spec.allowed_arguments)):
+            raise ValueError("required_arguments_must_be_allowed")
+        if any(not isinstance(arg, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", arg) for arg in spec.allowed_arguments):
+            raise ValueError("invalid_tool_argument_name")
         if spec.risk >= RiskLevel.CRITICAL:
             raise ValueError("critical_risk_tools_cannot_be_registered")
         if not callable(handler):
