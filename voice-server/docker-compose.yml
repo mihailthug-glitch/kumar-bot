@@ -1,0 +1,51 @@
+services:
+  voice-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      VOICE_API_KEY: ${VOICE_API_KEY:?Set VOICE_API_KEY in .env}
+      PIPER_MODEL_PATH: /models/ru_RU-dmitri-medium.onnx
+      PIPER_VOICE_NAME: ru_RU-dmitri-medium
+      MAX_TEXT_LENGTH: "2500"
+      MAX_CONCURRENT_SYNTHESIS: "1"
+    restart: unless-stopped
+    init: true
+    mem_limit: 8g
+    cpus: "1.8"
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    networks:
+      - voice-internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      voice-api:
+        condition: service_healthy
+    environment:
+      VOICE_DOMAIN: ${VOICE_DOMAIN:?Set VOICE_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - voice-internal
+
+networks:
+  voice-internal:
+
+volumes:
+  caddy_data:
+  caddy_config:
