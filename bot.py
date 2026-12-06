@@ -9932,7 +9932,7 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -
         emitted = ""
         try:
             config = genai_types.GenerateContentConfig(
-                system_instruction=system_prompt + "\\n\\nВАЖНО ДЛЯ ПОТОКА: верни валидный JSON. Первым ключом обязательно поставь say, затем actions, continue и remember. Не помещай JSON-разметку внутрь say.",
+                system_instruction=system_prompt + "\n\nВАЖНО ДЛЯ ПОТОКА: верни валидный JSON. Первым ключом обязательно поставь say, затем actions, continue и remember. Не помещай JSON-разметку внутрь say.",
                 temperature=0.2,
                 max_output_tokens=1800,
                 safety_settings=SAFETY_RELAXED,
