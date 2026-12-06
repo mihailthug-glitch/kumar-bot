@@ -18,6 +18,26 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
+# Names that are not valid on api.groq.com (often set by mistake in GROQ_TEXT_MODEL).
+_INVALID_GROQ_MODELS = {
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "gpt-oss-120b",
+    "gpt-oss-20b",
+    "gpt-4o",
+    "gpt-4o-mini",
+    "gpt-4",
+    "gpt-3.5-turbo",
+}
+
+_DEFAULT_GROQ_MODELS = (
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    "gemma2-9b-it",
+    "mixtral-8x7b-32768",
+)
+
+
 async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | None:
     """Free Groq fallback used only after the primary Gemini adapter fails."""
     keys: list[str] = []
@@ -26,21 +46,17 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
             if key and key not in keys:
                 keys.append(key)
     if not keys:
+        print("[Kumar Core Groq fallback] no GROQ_API_KEY in environment")
         return None
 
-    # Prefer explicit env, otherwise try real public Groq models (in order).
-    # Previous default "openai/gpt-oss-120b" does not exist on api.groq.com and caused
-    # every fallback to fail → Android always said «ИИ сейчас недоступен».
-    env_model = os.environ.get("GROQ_TEXT_MODEL", "").strip()
     models: list[str] = []
-    if env_model:
+    env_model = os.environ.get("GROQ_TEXT_MODEL", "").strip()
+    if env_model and env_model.lower() not in {m.lower() for m in _INVALID_GROQ_MODELS}:
         models.append(env_model)
-    for m in (
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "gemma2-9b-it",
-        "mixtral-8x7b-32768",
-    ):
+    elif env_model:
+        print(f"[Kumar Core Groq fallback] ignoring invalid GROQ_TEXT_MODEL={env_model!r}")
+
+    for m in _DEFAULT_GROQ_MODELS:
         if m not in models:
             models.append(m)
 
@@ -70,19 +86,26 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
             return exc.code, exc.read(1000)
 
     for index, key in enumerate(keys, 1):
+        auth_failed = False
         for model in models:
             try:
                 status, body = await asyncio.to_thread(send_request, key, model)
                 if status != 200:
+                    snippet = body.decode("utf-8", errors="replace")[:180]
                     print(
-                        f"[Kumar Core Groq fallback] key#{index} model={model} HTTP {status}: "
-                        f"{body.decode('utf-8', errors='replace')[:180]}"
+                        f"[Kumar Core Groq fallback] key#{index} model={model} HTTP {status}: {snippet}"
                     )
-                    # Model not found / decommissioned → try next model with same key
-                    if status in (400, 404):
+                    # Bad model / forbidden model / not found → try next model
+                    if status in (400, 403, 404):
                         continue
-                    # Auth / rate-limit → try next key
-                    break
+                    # 401 invalid key → next key
+                    if status == 401:
+                        auth_failed = True
+                        break
+                    # 429 rate limit → try next model, then next key
+                    if status == 429:
+                        continue
+                    continue
                 data = json.loads(body.decode("utf-8"))
                 choices = data.get("choices") if isinstance(data, dict) else None
                 message = choices[0].get("message", {}) if choices else {}
@@ -97,7 +120,11 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
                     print(f"[Kumar Core] Groq fallback succeeded ({model})")
                     return content.strip()
             except Exception as exc:
-                print(f"[Kumar Core Groq fallback] key#{index} model={model}: {type(exc).__name__}")
+                print(
+                    f"[Kumar Core Groq fallback] key#{index} model={model}: {type(exc).__name__}: {exc}"
+                )
+        if auth_failed:
+            continue
     return None
 
 
@@ -186,7 +213,7 @@ class KumarCore:
             if inspect.isawaitable(raw):
                 raw = await raw
         except Exception as exc:
-            print(f"[Kumar Core] primary model failed: {type(exc).__name__}")
+            print(f"[Kumar Core] primary model failed: {type(exc).__name__}: {exc}")
 
         try:
             return parse_decision(raw)
