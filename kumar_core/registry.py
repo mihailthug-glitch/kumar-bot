@@ -17,7 +17,7 @@ class ToolRegistry:
         name = spec.name.strip().lower()
         if name in BLOCKED_TOOL_NAMES:
             raise ValueError("tool_forbidden_by_safety_policy")
-        if not name or name in self._tools:
+        if not name or name != spec.name or name in self._tools:
             raise ValueError("invalid_or_duplicate_tool")
         if spec.risk >= RiskLevel.CRITICAL:
             raise ValueError("critical_risk_tools_cannot_be_registered")
