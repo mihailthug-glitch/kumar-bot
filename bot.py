@@ -8746,7 +8746,7 @@ async def _kumar_voice_server_tts(text: str, *, max_chars: int = 2500) -> bytes 
     clean_text = re.sub(r"\s+", " ", text or "").strip()[:max_chars]
     if not clean_text or not KUMAR_VOICE_URL or not KUMAR_VOICE_API_KEY:
         return None
-    timeout = aiohttp.ClientTimeout(total=75, connect=5, sock_read=60)
+    timeout = aiohttp.ClientTimeout(total=45, connect=4, sock_read=40)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
