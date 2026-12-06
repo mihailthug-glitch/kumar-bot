@@ -8743,7 +8743,7 @@ async def elevenlabs_transcribe_voice(audio_bytes: bytes, filename: str = "voice
 
 async def _kumar_voice_server_tts(text: str, *, max_chars: int = 2500) -> bytes | None:
     """Запрашивает локальную нейроозвучку у отдельного Kumar Voice Server."""
-    clean_text = re.sub(r"\\s+", " ", text or "").strip()[:max_chars]
+    clean_text = re.sub(r"\s+", " ", text or "").strip()[:max_chars]
     if not clean_text or not KUMAR_VOICE_URL or not KUMAR_VOICE_API_KEY:
         return None
     timeout = aiohttp.ClientTimeout(total=75, connect=5, sock_read=60)
@@ -10363,7 +10363,7 @@ async def jarvis_tts_handler(request):
         data = await request.json()
     except Exception:
         return web.Response(status=400, text="bad request")
-    text = re.sub(r"\\s+", " ", str(data.get("text", ""))).strip()[:900]
+    text = re.sub(r"\s+", " ", str(data.get("text", ""))).strip()[:900]
     if not text:
         return web.Response(status=400, text="empty")
 
@@ -10403,7 +10403,7 @@ async def jarvis_tts_stream_handler(request):
         data = await request.json()
     except Exception:
         return web.Response(status=400, text="bad request")
-    text = re.sub(r"\\s+", " ", str(data.get("text", ""))).strip()[:900]
+    text = re.sub(r"\s+", " ", str(data.get("text", ""))).strip()[:900]
     if not text:
         return web.Response(status=400, text="empty")
 
