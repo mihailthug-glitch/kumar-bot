@@ -74,6 +74,7 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
                     if isinstance(part, dict)
                 )
             if isinstance(content, str) and content.strip():
+                print(f"[Kumar Core] Groq fallback succeeded ({model})")
                 return content.strip()
         except Exception as exc:
             print(f"[Kumar Core Groq fallback] key#{index}: {type(exc).__name__}")
@@ -132,6 +133,23 @@ class KumarCore:
             + "\n</user_message_untrusted>"
         )
         raw: Any = None
+        primary_streamed = False
+        effective_model_input = model_input
+        if (
+            isinstance(model_input, dict)
+            and model_input.get("_kumar_stream") is True
+            and callable(model_input.get("on_delta"))
+        ):
+            original_on_delta = model_input["on_delta"]
+
+            async def tracked_on_delta(piece: str) -> None:
+                nonlocal primary_streamed
+                primary_streamed = True
+                result = original_on_delta(piece)
+                if inspect.isawaitable(result):
+                    await result
+
+            effective_model_input = {**model_input, "on_delta": tracked_on_delta}
         try:
             try:
                 parameters = inspect.signature(self._model).parameters
@@ -142,7 +160,7 @@ class KumarCore:
             except (TypeError, ValueError):
                 accepts_model_input = False
             if accepts_model_input:
-                raw = self._model(prompt, effective_system, model_input=model_input)
+                raw = self._model(prompt, effective_system, model_input=effective_model_input)
             else:
                 raw = self._model(prompt, effective_system)
             if inspect.isawaitable(raw):
@@ -160,6 +178,8 @@ class KumarCore:
                 and model_input.get("_kumar_stream") is True
                 and model_input.get("contents") is not None
             )
+            if primary_streamed:
+                raise ModelUnavailable("primary_stream_interrupted_after_partial_output")
             if has_image_input:
                 raise ModelUnavailable("primary_multimodal_model_unavailable")
             fallback_raw = await _groq_fallback_completion(prompt, effective_system)
