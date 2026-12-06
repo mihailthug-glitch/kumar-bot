@@ -79,18 +79,8 @@ class KumarCore:
         approved_calls: Sequence[ToolCall] = (),
     ) -> KumarRun:
         decision = parse_decision(raw)
-        return await self.process_response(
-            json.dumps({
-                "say": decision.say,
-                "actions": [
-                    {"type": call.name, **dict(call.arguments)}
-                    for call in decision.actions
-                ],
-                "continue": decision.continue_conversation,
-                "remember": list(decision.remember),
-            }, ensure_ascii=False),
-            approved_calls=approved_calls,
-        )
+        results = await self.execute(decision, approved_calls=approved_calls)
+        return KumarRun(decision=decision, tool_results=results)
 
     async def execute(
         self,
