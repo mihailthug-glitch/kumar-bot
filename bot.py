@@ -9747,7 +9747,17 @@ async def kumar_donor_daily_rewards_loop():
         await asyncio.sleep(3600)
 
 async def _jarvis_gemini_model(prompt: str, system_prompt: str, model_input: Any = None) -> str:
-    """Gemini adapter owned by Kumar Core; image input remains request-scoped."""
+    """Gemini adapter owned by Kumar Core; image and stream callbacks stay request-scoped."""
+    if isinstance(model_input, dict) and model_input.get("_kumar_stream") is True:
+        callback = model_input.get("on_delta")
+        if not callable(callback):
+            raise ValueError("stream_callback_required")
+        return await _jarvis_stream_completion(
+            prompt,
+            system_prompt,
+            callback,
+            contents_override=model_input.get("contents"),
+        )
     return await generate_kumar_reply(
         prompt,
         system_override=system_prompt,
@@ -10254,24 +10264,26 @@ async def jarvis_stream_handler(request):
         await send_event("delta", {"text": piece})
 
     try:
-        raw = await _jarvis_stream_completion(prompt, JARVIS_SYSTEM, emit_delta, contents_override=gemini_contents)
-        if not raw and streamed_pieces:
-            # The provider failed after speech began: do not switch models or execute
-            # actions from a different answer. Finish with the text already delivered.
-            result = {"say": "".join(streamed_pieces)[:700], "actions": [], "continue": False, "stream_error": True}
-            await send_event("final", result)
-            await response.write_eof()
-            return response
-        if not raw:
-            # Preserve the existing multi-provider/Gemini fallback if streaming providers are unavailable.
-            # Retry only through the Gemini non-streaming endpoint; never switch providers.
-            fallback = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM, contents_override=gemini_contents)
-            raw = fallback or ""
-        if "недоступны" in raw.lower() and "gemini" in raw.lower():
-            await send_event("final", {"say": "", "actions": [], "continue": False, "ai_failed": True})
-        else:
-            result = await _jarvis_process_raw(raw)
-            await send_event("final", result)
+        result = await _jarvis_run_prompt(
+            prompt,
+            model_input={
+                "_kumar_stream": True,
+                "contents": gemini_contents,
+                "on_delta": emit_delta,
+            },
+        )
+        if result.get("ai_failed") and streamed_pieces:
+            # Never execute actions from an incomplete streamed decision.
+            result = {
+                "say": "".join(streamed_pieces)[:700],
+                "actions": [],
+                "remember": [],
+                "continue": False,
+                "stream_error": True,
+            }
+        elif result.get("ai_failed"):
+            result["say"] = ""
+        await send_event("final", result)
         await response.write_eof()
     except (ConnectionResetError, asyncio.CancelledError):
         print(f"[jarvis stream] client {uid} disconnected")
