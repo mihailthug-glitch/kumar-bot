@@ -1,0 +1,229 @@
+"""Safe bridge from Gemini tool calls to Jarviss Android action payloads."""
+
+import re
+from urllib.parse import urlparse
+
+from .contracts import ToolSpec
+from .registry import ToolRegistry
+
+MESSENGER_APPS = {"WhatsApp", "Telegram", "Viber"}
+
+
+def _text(value: str, field: str, limit: int) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field}_must_be_text")
+    value = value.strip()
+    if not value or len(value) > limit:
+        raise ValueError(f"{field}_is_invalid")
+    return value
+
+
+def _target(contact: str = "", phone: str = "", username: str = "") -> dict[str, str]:
+    values = {}
+    if contact:
+        values["contact"] = _text(contact, "contact", 80)
+    if phone:
+        phone = _text(phone, "phone", 32)
+        phone = re.sub(r"[\s()\-]", "", phone)
+        if not re.fullmatch(r"\+?[0-9]{5,15}", phone):
+            raise ValueError("phone_is_invalid")
+        values["phone"] = phone
+    if username:
+        values["username"] = _text(username, "username", 64).removeprefix("@")
+    if not values:
+        raise ValueError("contact_phone_or_username_required")
+    return values
+
+
+def _messenger(app: str) -> str:
+    value = _text(app, "app", 20)
+    if value not in MESSENGER_APPS:
+        raise ValueError("unsupported_messenger")
+    return value
+
+
+def build_android_tool_registry() -> ToolRegistry:
+    """Register only actions that cannot send messages or initiate calls by themselves."""
+    registry = ToolRegistry()
+
+    registry.register(
+        ToolSpec("open_app", "Open an installed Android app", ("name",), ("name",)),
+        lambda name: {"type": "open_app", "name": _text(name, "name", 80)},
+    )
+
+    def open_dialer(contact="", number=""):
+        target = _target(contact=contact, phone=number)
+        if "phone" in target:
+            target["number"] = target.pop("phone")
+        return {"type": "call", **target}
+
+    registry.register(
+        ToolSpec("open_dialer", "Open the Android dialer; the user places the call", (), ("contact", "number")),
+        open_dialer,
+    )
+
+    def open_chat(app, contact="", phone="", username=""):
+        return {"type": "open_chat", "app": _messenger(app), **_target(contact, phone, username)}
+
+    registry.register(
+        ToolSpec("open_chat", "Open a chat without sending anything", ("app",), ("app", "contact", "phone", "username")),
+        open_chat,
+    )
+
+    def open_chat_for_call(app, contact="", phone="", username=""):
+        return {"type": "messenger_call", "app": _messenger(app), **_target(contact, phone, username)}
+
+    registry.register(
+        ToolSpec("open_chat_for_call", "Open a messenger chat; the user starts the call", ("app",), ("app", "contact", "phone", "username")),
+        open_chat_for_call,
+    )
+
+    def prepare_message(app, text, contact="", phone="", username=""):
+        message = _text(text, "text", 1000)
+        return {
+            "type": "messenger_message",
+            "app": _messenger(app),
+            **_target(contact, phone, username),
+            "text": message,
+        }
+
+    registry.register(
+        ToolSpec(
+            "prepare_message",
+            "Prepare a draft in a messenger; the user reviews and sends it manually",
+            ("app", "text"),
+            ("app", "contact", "phone", "username", "text"),
+        ),
+        prepare_message,
+    )
+
+    def prepare_sms(to, text):
+        return {
+            "type": "sms",
+            "to": _text(to, "to", 80),
+            "text": _text(text, "text", 1000),
+        }
+
+    registry.register(
+        ToolSpec("prepare_sms", "Open an SMS draft; the user sends it manually", ("to", "text"), ("to", "text")),
+        prepare_sms,
+    )
+
+    def set_alarm(hour, minute, label=""):
+        if type(hour) is not int or hour not in range(24):
+            raise ValueError("hour_is_invalid")
+        if type(minute) is not int or minute not in range(60):
+            raise ValueError("minute_is_invalid")
+        result = {"type": "alarm", "hour": hour, "minute": minute}
+        if label:
+            result["label"] = _text(label, "label", 100)
+        return result
+
+    registry.register(
+        ToolSpec("set_alarm", "Create an Android alarm", ("hour", "minute"), ("hour", "minute", "label")),
+        set_alarm,
+    )
+
+    def set_timer(seconds):
+        if type(seconds) is not int or seconds not in range(1, 86401):
+            raise ValueError("seconds_is_invalid")
+        return {"type": "timer", "seconds": seconds}
+
+    registry.register(
+        ToolSpec("set_timer", "Start an Android timer", ("seconds",), ("seconds",)),
+        set_timer,
+    )
+
+    def media(command):
+        command = _text(command, "command", 16)
+        if command not in {"play", "pause", "play_pause", "next", "previous"}:
+            raise ValueError("media_command_is_invalid")
+        return {"type": "media", "command": command}
+
+    registry.register(
+        ToolSpec("media", "Control the current media player", ("command",), ("command",)),
+        media,
+    )
+
+    def volume(dir="", percent=None, delta=None):
+        result = {"type": "volume"}
+        if percent is not None:
+            if type(percent) is not int or percent not in range(101):
+                raise ValueError("volume_percent_is_invalid")
+            result["percent"] = percent
+        elif delta is not None:
+            if type(delta) is not int or delta not in range(-100, 101):
+                raise ValueError("volume_delta_is_invalid")
+            result["delta"] = delta
+        elif dir in {"up", "down"}:
+            result["dir"] = dir
+        else:
+            raise ValueError("volume_change_is_required")
+        return result
+
+    registry.register(
+        ToolSpec("volume", "Adjust media volume", (), ("dir", "percent", "delta")),
+        volume,
+    )
+
+    def flashlight(on=True):
+        if type(on) is not bool:
+            raise ValueError("flashlight_state_is_invalid")
+        return {"type": "flashlight", "on": on}
+
+    registry.register(
+        ToolSpec("flashlight", "Toggle the flashlight", (), ("on",)),
+        flashlight,
+    )
+
+    for name, description, android_type in (
+        ("lock_screen", "Lock the Android screen", "lock_screen"),
+        ("power_menu", "Open the Android power menu", "power_menu"),
+        ("back", "Navigate back", "back"),
+        ("home", "Go to the Android home screen", "home"),
+        ("recents", "Open recent Android apps", "recents"),
+        ("notifications", "Open the notification shade", "notifications"),
+    ):
+        registry.register(
+            ToolSpec(name, description),
+            lambda android_type=android_type: {"type": android_type},
+        )
+
+    def open_url(url):
+        value = _text(url, "url", 2048)
+        parsed = urlparse(value)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise ValueError("https_url_required")
+        return {"type": "open_url", "url": value}
+
+    registry.register(
+        ToolSpec("open_url", "Open a secure HTTPS link", ("url",), ("url",)),
+        open_url,
+    )
+
+    registry.register(
+        ToolSpec("search", "Search the web in Google", ("query",), ("query",)),
+        lambda query: {"type": "search", "query": _text(query, "query", 200)},
+    )
+
+    def scroll(dir):
+        if dir not in {"up", "down"}:
+            raise ValueError("scroll_direction_is_invalid")
+        return {"type": "scroll", "dir": dir}
+
+    registry.register(
+        ToolSpec("scroll", "Scroll the current screen", ("dir",), ("dir",)),
+        scroll,
+    )
+
+    def wait(ms):
+        if type(ms) is not int or ms not in range(100, 5001):
+            raise ValueError("wait_duration_is_invalid")
+        return {"type": "wait", "ms": ms}
+
+    registry.register(
+        ToolSpec("wait", "Wait briefly before the next step", ("ms",), ("ms",)),
+        wait,
+    )
+
+    return registry

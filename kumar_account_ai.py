@@ -1131,7 +1131,8 @@ class AccountAIManager:
             rec.pop("history_enc", None)  # локальная история больше не нужна: .вспомнить ищет через Telegram
             rec.pop("_history_dirty", None)
             await self.app.save_memory_to_storage(force=True, reason="Запуск личного режима аккаунта")
-            await self._notify_saved(user_id, "🔄 Личный режим Кумара восстановлен." if restored else "🟢 Личный режим Кумара запущен. Список команд: .помощь")
+            if not restored:
+                await self._notify_saved(user_id, "🟢 Личный режим Кумара запущен. Список команд: .помощь")
             return True, "Личный режим запущен. Автоответы отключены."
         except Exception as exc:
             print(f"[Account AI start user={user_id}] {type(exc).__name__}")
