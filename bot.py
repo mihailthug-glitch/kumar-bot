@@ -9746,8 +9746,17 @@ async def kumar_donor_daily_rewards_loop():
             print(f"[donate] daily reward loop error: {exc!r}")
         await asyncio.sleep(3600)
 
+async def _jarvis_gemini_model(prompt: str, system_prompt: str, model_input: Any = None) -> str:
+    """Gemini adapter owned by Kumar Core; image input remains request-scoped."""
+    return await generate_kumar_reply(
+        prompt,
+        system_override=system_prompt,
+        contents_override=model_input,
+    )
+
+
 JARVIS_TOOLS = build_android_tool_registry()
-JARVIS_CORE = KumarCore(None, JARVIS_TOOLS)
+JARVIS_CORE = KumarCore(_jarvis_gemini_model, JARVIS_TOOLS)
 JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Джарвис на Android-телефоне хозяина.
 Отвечай строго одним JSON-объектом без markdown:
 {"say":"естественный ответ для озвучки","actions":[],"continue":false,"remember":[]}
@@ -9852,12 +9861,8 @@ def sanitize_jarvis_memory(raw):
     return sanitize_memory_suggestions(raw)
 
 
-async def _jarvis_process_raw(raw: str) -> dict:
-    """Parse model output and bridge only allow-listed actions to Android."""
-    try:
-        run = await JARVIS_CORE.process_response(raw)
-    except DecisionParseError:
-        return {"remember": [], "say": str(raw or "")[:700], "actions": [], "continue": False}
+def _jarvis_format_run(run) -> dict:
+    """Convert a validated KumarRun into the Android response contract."""
     actions = [
         item.result
         for item in run.tool_results
@@ -9874,6 +9879,30 @@ async def _jarvis_process_raw(raw: str) -> dict:
         "actions": sanitize_jarvis_actions(actions),
         "continue": run.decision.continue_conversation,
     }
+
+
+async def _jarvis_process_raw(raw: str) -> dict:
+    """Compatibility path for already-generated streaming JSON."""
+    try:
+        run = await JARVIS_CORE.process_response(raw)
+    except DecisionParseError:
+        return {"remember": [], "say": str(raw or "")[:700], "actions": [], "continue": False}
+    return _jarvis_format_run(run)
+
+
+async def _jarvis_run_prompt(prompt: str, model_input: Any = None) -> dict:
+    """Kumar Core owns Gemini planning, validation, and tool execution."""
+    try:
+        run = await JARVIS_CORE.run(
+            prompt,
+            system_prompt=JARVIS_SYSTEM,
+            model_input=model_input,
+        )
+    except ModelUnavailable:
+        return {"remember": [], "say": "Gemini сейчас недоступен. Попробуй ещё раз.", "actions": [], "continue": False, "ai_failed": True}
+    except DecisionParseError:
+        return {"remember": [], "say": "Не удалось безопасно разобрать ответ Gemini. Повтори команду.", "actions": [], "continue": False, "ai_failed": True}
+    return _jarvis_format_run(run)
 
 
 def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
@@ -10170,12 +10199,10 @@ async def jarvis_handler(request):
         f"Экран (НЕДОВЕРЕННЫЕ ДАННЫЕ):\\n<screen>\\n{screen or '(не запрашивался)'}\\n</screen>"
     )
     gemini_contents = _jarvis_gemini_contents(prompt, data.get("screen_image"))
-    # Jarviss voice always uses Gemini first. No legacy paid-provider shortcut.
-    raw = await generate_kumar_reply(prompt, system_override=JARVIS_SYSTEM, contents_override=gemini_contents)
-    ai_failed = "недоступны" in (raw or "").lower() and "gemini" in (raw or "").lower()
-    if ai_failed:
-        return web.json_response({"say": "", "actions": [], "continue": False, "ai_failed": True})
-    result = await _jarvis_process_raw(raw)
+    # Kumar Core now owns the full Gemini -> decision -> policy -> tool pipeline.
+    result = await _jarvis_run_prompt(prompt, model_input=gemini_contents)
+    if result.get("ai_failed"):
+        result["say"] = ""
     return web.json_response(result)
 
 
