@@ -28,17 +28,32 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
     if not keys:
         return None
 
-    model = os.environ.get("GROQ_TEXT_MODEL", "").strip() or "openai/gpt-oss-120b"
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ],
-        "max_completion_tokens": 1600,
-    }
+    # Prefer explicit env, otherwise try real public Groq models (in order).
+    # Previous default "openai/gpt-oss-120b" does not exist on api.groq.com and caused
+    # every fallback to fail → Android always said «ИИ сейчас недоступен».
+    env_model = os.environ.get("GROQ_TEXT_MODEL", "").strip()
+    models: list[str] = []
+    if env_model:
+        models.append(env_model)
+    for m in (
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "gemma2-9b-it",
+        "mixtral-8x7b-32768",
+    ):
+        if m not in models:
+            models.append(m)
 
-    def send_request(key: str) -> tuple[int, bytes]:
+    def send_request(key: str, model: str) -> tuple[int, bytes]:
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "max_completion_tokens": 1600,
+            "temperature": 0.4,
+        }
         request = urllib.request.Request(
             "https://api.groq.com/openai/v1/chat/completions",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -49,35 +64,40 @@ async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | No
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=18) as response:
+            with urllib.request.urlopen(request, timeout=22) as response:
                 return response.status, response.read(1_000_000)
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read(1000)
 
     for index, key in enumerate(keys, 1):
-        try:
-            status, body = await asyncio.to_thread(send_request, key)
-            if status != 200:
-                print(
-                    f"[Kumar Core Groq fallback] key#{index} HTTP {status}: "
-                    f"{body.decode('utf-8', errors='replace')[:180]}"
-                )
-                continue
-            data = json.loads(body.decode("utf-8"))
-            choices = data.get("choices") if isinstance(data, dict) else None
-            message = choices[0].get("message", {}) if choices else {}
-            content = message.get("content") if isinstance(message, dict) else None
-            if isinstance(content, list):
-                content = "".join(
-                    str(part.get("text", ""))
-                    for part in content
-                    if isinstance(part, dict)
-                )
-            if isinstance(content, str) and content.strip():
-                print(f"[Kumar Core] Groq fallback succeeded ({model})")
-                return content.strip()
-        except Exception as exc:
-            print(f"[Kumar Core Groq fallback] key#{index}: {type(exc).__name__}")
+        for model in models:
+            try:
+                status, body = await asyncio.to_thread(send_request, key, model)
+                if status != 200:
+                    print(
+                        f"[Kumar Core Groq fallback] key#{index} model={model} HTTP {status}: "
+                        f"{body.decode('utf-8', errors='replace')[:180]}"
+                    )
+                    # Model not found / decommissioned → try next model with same key
+                    if status in (400, 404):
+                        continue
+                    # Auth / rate-limit → try next key
+                    break
+                data = json.loads(body.decode("utf-8"))
+                choices = data.get("choices") if isinstance(data, dict) else None
+                message = choices[0].get("message", {}) if choices else {}
+                content = message.get("content") if isinstance(message, dict) else None
+                if isinstance(content, list):
+                    content = "".join(
+                        str(part.get("text", ""))
+                        for part in content
+                        if isinstance(part, dict)
+                    )
+                if isinstance(content, str) and content.strip():
+                    print(f"[Kumar Core] Groq fallback succeeded ({model})")
+                    return content.strip()
+            except Exception as exc:
+                print(f"[Kumar Core Groq fallback] key#{index} model={model}: {type(exc).__name__}")
     return None
 
 
