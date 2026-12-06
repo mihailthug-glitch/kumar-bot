@@ -2334,8 +2334,11 @@ async def generate_kumar_reply(
 
     # Если у пользователя отключён auto-failover или Gemini заблокировал запрос,
     # не отправляем тот же запрос другим провайдерам вопреки настройкам/фильтру.
+    is_jarviss_assistant = bool(system_override and "голосовой ассистент-Джарвис" in system_override)
+    zero_budget_mode = os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
     allow_failover = (
         not gemini_safety_blocked
+        and not (is_jarviss_assistant and zero_budget_mode)
         and (
             profile is None
             or profile["os_plan"] == "free"
@@ -9776,7 +9779,9 @@ JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Д
 
 
 async def jarvis_fast_reply(prompt: str, sys_prompt: str) -> str | None:
-    """Гонка провайдеров: самые быстрые стартуют сразу, остальные подстраховывают с небольшой задержкой. Побеждает первый непустой ответ."""
+    """Legacy multi-provider fast path. Disabled for Jarviss in zero-budget mode."""
+    if os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no"):
+        return None
     plan = [(groq_chat_fallback, 0.0), (cerebras_chat_fallback, 0.0), (mistral_chat_fallback, 0.7),
             (nvidia_chat_fallback, 1.1), (openrouter_chat_fallback, 1.5), (openai_chat_fallback, 2.0)]
 
@@ -9914,7 +9919,8 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -
     Action JSON is never sent as deltas. It is returned only after the full response
     has been received and parsed by the caller.
     """
-    plan = [
+    zero_budget_mode = os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
+    plan = [] if zero_budget_mode else [
         ("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None),
         ("Cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_API_KEYS, CEREBRAS_TEXT_MODEL, "max_completion_tokens", None),
         ("OpenAI", "https://api.openai.com/v1/chat/completions", OPENAI_API_KEYS, OPENAI_TEXT_MODEL, "max_completion_tokens", None),
