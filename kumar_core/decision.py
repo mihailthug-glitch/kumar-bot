@@ -51,10 +51,14 @@ def parse_decision(raw: str) -> AssistantDecision:
     for item in raw_actions:
         if not isinstance(item, dict):
             raise DecisionParseError("each_action_must_be_an_object")
-        name = item.get("type") or item.get("name")
+        if "type" in item:
+            name = item.get("type")
+            arguments = {key: value for key, value in item.items() if key != "type"}
+        else:
+            name = item.get("name")
+            arguments = {key: value for key, value in item.items() if key != "name"}
         if not isinstance(name, str) or not name.strip():
             raise DecisionParseError("action_type_is_required")
-        arguments = {key: value for key, value in item.items() if key not in {"type", "name"}}
         actions.append(ToolCall(name=name.strip().lower(), arguments=arguments))
 
     raw_memory = payload.get("remember", [])
