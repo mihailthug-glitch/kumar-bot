@@ -3,6 +3,8 @@ import unittest
 
 from kumar_core import (
     DecisionParseError,
+    KumarCore,
+    ModelUnavailable,
     RiskLevel,
     ToolCall,
     ToolRegistry,
@@ -129,6 +131,74 @@ class ToolRegistryTests(unittest.IsolatedAsyncioTestCase):
         )
         result = await registry.execute(ToolCall("echo", {"value": "kumar"}))
         self.assertEqual(result.result, "KUMAR")
+
+
+
+class KumarCoreEngineTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_plans_and_registered_tool_executes(self):
+        registry = ToolRegistry()
+        registry.register(
+            ToolSpec(
+                name="open_app",
+                description="Open an installed app",
+                required_arguments=("name",),
+                allowed_arguments=("name",),
+            ),
+            lambda name: {"opened": name},
+        )
+        seen = {}
+
+        async def model(prompt, system_prompt):
+            seen["prompt"] = prompt
+            seen["system_prompt"] = system_prompt
+            return '{"say":"Открываю YouTube","actions":[{"type":"open_app","name":"YouTube"}]}'
+
+        core = KumarCore(model, registry)
+        run = await core.run(
+            "Открой YouTube",
+            system_prompt="Ты Kumar",
+            context="Текущий экран: launcher",
+        )
+        self.assertIn("YouTube", seen["prompt"])
+        self.assertIn("open_app", seen["system_prompt"])
+        self.assertEqual(run.tool_results[0].status, "success")
+        self.assertEqual(run.tool_results[0].result, {"opened": "YouTube"})
+
+    async def test_high_risk_action_waits_for_exact_approval(self):
+        registry = ToolRegistry()
+        registry.register(
+            ToolSpec(
+                name="delete_local_file",
+                description="Delete a user-selected file",
+                required_arguments=("path",),
+                allowed_arguments=("path",),
+                risk=RiskLevel.HIGH,
+            ),
+            lambda path: {"deleted": path},
+        )
+        model = lambda prompt, system_prompt: (
+            '{"say":"Нужно удалить файл","actions":'
+            '[{"type":"delete_local_file","path":"/tmp/report.txt"}]}'
+        )
+        core = KumarCore(model, registry)
+        decision = await core.think("Удалить файл", system_prompt="Ты Kumar")
+        pending = await core.execute(decision)
+        self.assertEqual(pending[0].status, "needs_confirmation")
+
+        wrong_approval = ToolCall("delete_local_file", {"path": "/tmp/other.txt"})
+        still_pending = await core.execute(decision, approved_calls=(wrong_approval,))
+        self.assertEqual(still_pending[0].status, "needs_confirmation")
+
+        approved = await core.execute(decision, approved_calls=(decision.actions[0],))
+        self.assertEqual(approved[0].status, "success")
+
+    async def test_model_failure_is_explicit(self):
+        def broken_model(prompt, system_prompt):
+            raise RuntimeError("provider internals must not leak")
+
+        core = KumarCore(broken_model, ToolRegistry())
+        with self.assertRaises(ModelUnavailable):
+            await core.think("Привет", system_prompt="Ты Kumar")
 
 
 if __name__ == "__main__":
