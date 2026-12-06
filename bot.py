@@ -9920,13 +9920,59 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
 
 
 async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -> str | None:
-    """Stream only the JSON 'say' field from an OpenAI-compatible provider.
-
-    Action JSON is never sent as deltas. It is returned only after the full response
-    has been received and parsed by the caller.
-    """
+    """Stream the JSON say field; action JSON is withheld until the full response is parsed."""
     zero_budget_mode = os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
-    plan = [] if zero_budget_mode else [
+    if zero_budget_mode:
+        model_name = LAST_WORKING_MODEL if LAST_WORKING_MODEL in ACTIVE_MODELS else (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
+        if not model_name:
+            MODEL_STATUS["jarvis_stream"] = "Gemini model is not configured"
+            return None
+        metric_key, started = _ai_metric_start("Gemini-stream", model_name)
+        raw_parts = []
+        emitted = ""
+        try:
+            config = genai_types.GenerateContentConfig(
+                system_instruction=system_prompt + "\\n\\nВАЖНО ДЛЯ ПОТОКА: верни валидный JSON. Первым ключом обязательно поставь say, затем actions, continue и remember. Не помещай JSON-разметку внутрь say.",
+                temperature=0.2,
+                max_output_tokens=1800,
+                safety_settings=SAFETY_RELAXED,
+                thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
+            )
+            stream = await ai_client.aio.models.generate_content_stream(
+                model=model_name,
+                contents=prompt,
+                config=config,
+            )
+            async for chunk in stream:
+                piece = getattr(chunk, "text", None)
+                if not isinstance(piece, str) or not piece:
+                    continue
+                raw_parts.append(piece)
+                decoded = _jarvis_partial_json_string("".join(raw_parts))
+                if decoded is not None and decoded.startswith(emitted):
+                    delta = decoded[len(emitted):]
+                    if delta:
+                        await on_delta(delta)
+                        emitted = decoded
+            raw = "".join(raw_parts)
+            if raw:
+                _ai_metric_finish(metric_key, started, True, "OK")
+                LAST_WORKING_MODEL = model_name
+                MODEL_STATUS["jarvis_stream"] = f"OK (Gemini, {model_name})"
+                return raw
+            _ai_metric_finish(metric_key, started, False, "Пустой ответ")
+            MODEL_STATUS["jarvis_stream"] = "Пустой ответ Gemini"
+            return None
+        except asyncio.CancelledError:
+            _ai_metric_finish(metric_key, started, False, "Отменено")
+            raise
+        except Exception as exc:
+            _ai_metric_finish(metric_key, started, False, str(exc)[:100])
+            MODEL_STATUS["jarvis_stream"] = str(exc)[:160]
+            print(f"[Jarvis Gemini stream] {type(exc).__name__}: {str(exc)[:180]}")
+            return None
+
+    plan = [
         ("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None),
         ("Cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_API_KEYS, CEREBRAS_TEXT_MODEL, "max_completion_tokens", None),
         ("OpenAI", "https://api.openai.com/v1/chat/completions", OPENAI_API_KEYS, OPENAI_TEXT_MODEL, "max_completion_tokens", None),
