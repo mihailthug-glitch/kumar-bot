@@ -76,11 +76,10 @@ class KumarCore:
         *,
         approved_calls: Sequence[ToolCall] = (),
     ) -> tuple[ToolResult, ...]:
-        approved = set(approved_calls)
         results: list[ToolResult] = []
         for call in decision.actions:
             results.append(
-                await self._tools.execute(call, approved=call in approved)
+                await self._tools.execute(call, approved=call in approved_calls)
             )
         return tuple(results)
 
