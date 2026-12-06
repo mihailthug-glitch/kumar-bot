@@ -21,6 +21,8 @@ on:
       - "jarviss_accounts.py"
       - "jarviss_messenger_api.py"
       - "kumar_messenger.py"
+      - "kumar_core/**"
+      - "test_kumar_core.py"
       - "test_jarviss_accounts.py"
       - ".github/workflows/jarviss-auth-check.yml"
 
@@ -33,8 +35,8 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile Python sources
-        run: python -m py_compile bot.py jarviss_auth.py jarviss_accounts.py jarviss_messenger_api.py kumar_messenger.py
+        run: python -m py_compile bot.py jarviss_auth.py jarviss_accounts.py jarviss_messenger_api.py kumar_messenger.py kumar_core/*.py test_kumar_core.py
       - name: Compile music room sources
         run: python -m py_compile kumar_music_rooms.py test_kumar_music_rooms.py
-      - name: Test login/password accounts and music rooms
-        run: python -m unittest test_jarviss_accounts test_kumar_music_rooms -v
+      - name: Test login/password accounts, music rooms, and Kumar Core
+        run: python -m unittest test_jarviss_accounts test_kumar_music_rooms test_kumar_core -v
