@@ -2,16 +2,71 @@
 
 import inspect
 import json
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
+import aiohttp
+
 from .contracts import AssistantDecision, ToolCall, ToolResult
-from .decision import parse_decision
+from .decision import DecisionParseError, parse_decision
 from .registry import ToolRegistry
 
 
 class ModelUnavailable(RuntimeError):
     pass
+
+
+async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | None:
+    """Free Groq fallback used only after the primary Gemini adapter fails."""
+    keys: list[str] = []
+    for env_name in ("GROQ_API_KEY", "GROQ_API_KEYS"):
+        for key in os.environ.get(env_name, "").replace(",", " ").replace(";", " ").split():
+            if key and key not in keys:
+                keys.append(key)
+    if not keys:
+        return None
+
+    model = os.environ.get("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
+    timeout = aiohttp.ClientTimeout(total=20, connect=5, sock_read=15)
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+        "max_completion_tokens": 1600,
+    }
+    for index, key in enumerate(keys, 1):
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                ) as response:
+                    if response.status != 200:
+                        detail = (await response.text())[:180]
+                        print(f"[Kumar Core Groq fallback] key#{index} HTTP {response.status}: {detail}")
+                        continue
+                    data = await response.json(content_type=None)
+            choices = data.get("choices") if isinstance(data, dict) else None
+            message = choices[0].get("message", {}) if choices else {}
+            content = message.get("content") if isinstance(message, dict) else None
+            if isinstance(content, list):
+                content = "".join(
+                    str(part.get("text", ""))
+                    for part in content
+                    if isinstance(part, dict)
+                )
+            if isinstance(content, str) and content.strip():
+                return content.strip()
+        except Exception as exc:
+            print(f"[Kumar Core Groq fallback] key#{index}: {type(exc).__name__}")
+    return None
 
 
 @dataclass(frozen=True)
@@ -65,6 +120,7 @@ class KumarCore:
             + user_message[:8000]
             + "\n</user_message_untrusted>"
         )
+        raw: Any = None
         try:
             try:
                 parameters = inspect.signature(self._model).parameters
@@ -81,8 +137,27 @@ class KumarCore:
             if inspect.isawaitable(raw):
                 raw = await raw
         except Exception as exc:
-            raise ModelUnavailable("configured_model_unavailable") from exc
-        return parse_decision(raw)
+            print(f"[Kumar Core] primary model failed: {type(exc).__name__}")
+
+        try:
+            return parse_decision(raw)
+        except (DecisionParseError, TypeError):
+            # A text-only fallback must never pretend it inspected an image that
+            # Gemini was supposed to analyse.
+            has_image_input = (
+                isinstance(model_input, dict)
+                and model_input.get("_kumar_stream") is True
+                and model_input.get("contents") is not None
+            )
+            if has_image_input:
+                raise ModelUnavailable("primary_multimodal_model_unavailable")
+            fallback_raw = await _groq_fallback_completion(prompt, effective_system)
+            if not fallback_raw:
+                raise ModelUnavailable("primary_and_free_fallback_unavailable")
+            try:
+                return parse_decision(fallback_raw)
+            except DecisionParseError as exc:
+                raise DecisionParseError("fallback_model_returned_invalid_decision") from exc
 
     async def process_response(
         self,
