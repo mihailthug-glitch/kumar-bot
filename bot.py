@@ -2249,6 +2249,7 @@ async def generate_kumar_reply(
     system_override: str | None = None,
     user_id: int | None = None,
     fast_mode: bool = False,
+    contents_override: Any = None,
 ) -> str:
     """Быстрый единый движок: одна попытка Gemini, затем гонка доступных резервов."""
     global LAST_WORKING_MODEL
@@ -2297,7 +2298,7 @@ async def generate_kumar_reply(
             response = await asyncio.wait_for(
                 ai_client.aio.models.generate_content(
                     model=model_name,
-                    contents=prompt,
+                    contents=contents_override if contents_override is not None else prompt,
                     config=config,
                 ),
                 timeout=8.0,
@@ -9919,7 +9920,7 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
     return "".join(out)
 
 
-async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -> str | None:
+async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, contents_override: Any = None) -> str | None:
     """Stream the JSON say field; action JSON is withheld until the full response is parsed."""
     zero_budget_mode = os.environ.get("KUMAR_ZERO_BUDGET", "1").strip().lower() not in ("0", "false", "no")
     if zero_budget_mode:
@@ -9940,7 +9941,7 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta) -
             )
             stream = await ai_client.aio.models.generate_content_stream(
                 model=model_name,
-                contents=prompt,
+                contents=contents_override if contents_override is not None else prompt,
                 config=config,
             )
             async for chunk in stream:
