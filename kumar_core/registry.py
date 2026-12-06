@@ -15,6 +15,8 @@ class ToolRegistry:
         self._tools: dict[str, tuple[ToolSpec, ToolHandler]] = {}
 
     def register(self, spec: ToolSpec, handler: ToolHandler) -> None:
+        if not isinstance(spec, ToolSpec) or not isinstance(spec.name, str):
+            raise TypeError("tool_spec_is_invalid")
         name = spec.name.strip().lower()
         if name in BLOCKED_TOOL_NAMES:
             raise ValueError("tool_forbidden_by_safety_policy")
@@ -28,6 +30,8 @@ class ToolRegistry:
             raise ValueError("required_arguments_must_be_allowed")
         if any(not isinstance(arg, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", arg) for arg in spec.allowed_arguments):
             raise ValueError("invalid_tool_argument_name")
+        if not isinstance(spec.risk, RiskLevel):
+            raise ValueError("tool_risk_level_is_invalid")
         if spec.risk >= RiskLevel.CRITICAL:
             raise ValueError("critical_risk_tools_cannot_be_registered")
         if not callable(handler):
@@ -48,6 +52,8 @@ class ToolRegistry:
         ]
 
     async def execute(self, call: ToolCall, *, approved: bool = False) -> ToolResult:
+        if not isinstance(call, ToolCall) or not isinstance(call.name, str):
+            return ToolResult("invalid", "blocked", reason="invalid_tool_call")
         name = call.name.strip().lower()
         registered = self._tools.get(name)
         if registered is None:
