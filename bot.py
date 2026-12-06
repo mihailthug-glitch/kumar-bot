@@ -101,6 +101,9 @@ ELEVENLABS_STT_MODEL = os.environ.get("ELEVENLABS_STT_MODEL", "scribe_v2").strip
 EDGE_TTS_VOICE = os.environ.get("EDGE_TTS_VOICE", "ru-RU-DmitryNeural").strip()
 EDGE_TTS_RATE = os.environ.get("EDGE_TTS_RATE", "+0%").strip()
 EDGE_TTS_PITCH = os.environ.get("EDGE_TTS_PITCH", "-5Hz").strip()
+KUMAR_VOICE_URL = os.environ.get("KUMAR_VOICE_URL", "").strip().rstrip("/")
+KUMAR_VOICE_API_KEY = os.environ.get("KUMAR_VOICE_API_KEY", "").strip()
+KUMAR_VOICE_NAME = os.environ.get("KUMAR_VOICE_NAME", "ru_RU-dmitri-medium").strip()
 
 UPSTASH_URL = os.environ.get("UPSTASH_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_TOKEN", "").strip()
@@ -8738,6 +8741,37 @@ async def elevenlabs_transcribe_voice(audio_bytes: bytes, filename: str = "voice
         return None, "Голосовое сейчас не удалось распознать. Попробуй ещё раз."
 
 
+async def _kumar_voice_server_tts(text: str, *, max_chars: int = 2500) -> bytes | None:
+    """Запрашивает локальную нейроозвучку у отдельного Kumar Voice Server."""
+    clean_text = re.sub(r"\\s+", " ", text or "").strip()[:max_chars]
+    if not clean_text or not KUMAR_VOICE_URL or not KUMAR_VOICE_API_KEY:
+        return None
+    timeout = aiohttp.ClientTimeout(total=75, connect=5, sock_read=60)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                f"{KUMAR_VOICE_URL}/v1/tts",
+                headers={"Authorization": f"Bearer {KUMAR_VOICE_API_KEY}"},
+                json={"text": clean_text, "voice": KUMAR_VOICE_NAME},
+            ) as response:
+                if response.status != 200:
+                    detail = (await response.text())[:240]
+                    print(f"[Kumar Voice] HTTP {response.status}: {detail}")
+                    return None
+                content_type = response.headers.get("Content-Type", "").lower()
+                if "audio/" not in content_type:
+                    print(f"[Kumar Voice] unexpected content type: {content_type[:80]}")
+                    return None
+                audio = await response.read()
+                if not audio or len(audio) > 12 * 1024 * 1024:
+                    print("[Kumar Voice] empty or oversized audio response")
+                    return None
+                return audio
+    except Exception as exc:
+        print(f"[Kumar Voice] server unavailable: {type(exc).__name__}: {str(exc)[:160]}")
+        return None
+
+
 async def edge_text_to_speech(text: str) -> bytes | None:
     """Генерирует бесплатное MP3-голосовое через Microsoft Edge TTS (без API-ключа)."""
     clean_text = re.sub(r"<[^>]+>", "", text or "").strip()
@@ -8745,6 +8779,10 @@ async def edge_text_to_speech(text: str) -> bytes | None:
     if not clean_text:
         MODEL_STATUS["edge_tts"] = "пустой текст"
         return None
+    remote_audio = await _kumar_voice_server_tts(clean_text)
+    if remote_audio:
+        MODEL_STATUS["edge_tts"] = f"Kumar Voice OK ({len(remote_audio)} bytes)"
+        return remote_audio
     try:
         # Импорт внутри функции: бот сможет стартовать даже до установки edge-tts,
         # а ошибка будет видна в /debug при первой попытке озвучки.
@@ -10315,7 +10353,7 @@ async def jarvis_stream_handler(request):
 
 
 async def jarvis_tts_handler(request):
-    """Нейроголос для Jarviss: возвращает MP3 (Edge TTS, мужской голос)."""
+    """Нейроголос для Jarviss: сначала собственный Kumar Voice, затем Edge TTS."""
     tts_uid = await jarviss_auth.authenticate_request(request)
     if tts_uid is None:
         return web.Response(status=401, text="no access")
@@ -10325,13 +10363,22 @@ async def jarvis_tts_handler(request):
         data = await request.json()
     except Exception:
         return web.Response(status=400, text="bad request")
-    text = re.sub(r"\s+", " ", str(data.get("text", ""))).strip()[:900]
+    text = re.sub(r"\\s+", " ", str(data.get("text", ""))).strip()[:900]
     if not text:
         return web.Response(status=400, text="empty")
+
+    audio = await _kumar_voice_server_tts(text, max_chars=900)
+    if audio:
+        return web.Response(body=audio, content_type="audio/mpeg")
+
     try:
         import edge_tts
         voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
-        comm = edge_tts.Communicate(text, voice, rate=os.environ.get("JARVIS_TTS_RATE", "-4%"), pitch=os.environ.get("JARVIS_TTS_PITCH", "-10Hz"))
+        comm = edge_tts.Communicate(
+            text, voice,
+            rate=os.environ.get("JARVIS_TTS_RATE", "-4%"),
+            pitch=os.environ.get("JARVIS_TTS_PITCH", "-10Hz"),
+        )
         chunks = []
         async for ch in comm.stream():
             if ch.get("type") == "audio" and ch.get("data"):
@@ -10346,7 +10393,7 @@ async def jarvis_tts_handler(request):
 
 
 async def jarvis_tts_stream_handler(request):
-    """Потоковая нейроозвучка: MP3 отправляется клиенту по мере генерации Edge TTS."""
+    """Потоковая нейроозвучка: Kumar Voice MP3 или Edge TTS как резерв."""
     tts_uid = await jarviss_auth.authenticate_request(request)
     if tts_uid is None:
         return web.Response(status=401, text="no access")
@@ -10356,16 +10403,34 @@ async def jarvis_tts_stream_handler(request):
         data = await request.json()
     except Exception:
         return web.Response(status=400, text="bad request")
-    text = re.sub(r"\s+", " ", str(data.get("text", ""))).strip()[:900]
+    text = re.sub(r"\\s+", " ", str(data.get("text", ""))).strip()[:900]
     if not text:
         return web.Response(status=400, text="empty")
+
+    remote_audio = await _kumar_voice_server_tts(text, max_chars=900)
+    if remote_audio:
+        response = web.StreamResponse(
+            status=200,
+            headers={
+                "Content-Type": "audio/mpeg",
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            },
+        )
+        response.enable_chunked_encoding()
+        await response.prepare(request)
+        for offset in range(0, len(remote_audio), 16 * 1024):
+            await response.write(remote_audio[offset:offset + 16 * 1024])
+        await response.write_eof()
+        return response
+
     try:
         import edge_tts
         voice = os.environ.get("JARVIS_TTS_VOICE", "ru-RU-DmitryNeural")
         comm = edge_tts.Communicate(
             text, voice,
             rate=os.environ.get("JARVIS_TTS_RATE", "-4%"),
-            pitch=os.environ.get("JARVIS_TTS_PITCH", "-10Hz")
+            pitch=os.environ.get("JARVIS_TTS_PITCH", "-10Hz"),
         )
         response = web.StreamResponse(
             status=200,
