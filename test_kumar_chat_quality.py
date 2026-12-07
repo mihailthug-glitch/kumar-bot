@@ -10,6 +10,10 @@ class ChatQualityProfileTests(unittest.TestCase):
         self.assertEqual(profile.thinking_level, "low")
         self.assertGreater(profile.max_output_tokens, 260)
 
+    def test_short_questions_are_not_mistaken_for_greetings(self):
+        profile = classify_chat_request("Что такое память?")
+        self.assertEqual(profile.mode, "standard")
+
     def test_normal_questions_get_more_room_than_legacy_budget(self):
         profile = classify_chat_request("Расскажи, как устроена память компьютера")
         self.assertEqual(profile.mode, "standard")
