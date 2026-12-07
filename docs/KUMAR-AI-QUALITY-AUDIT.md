@@ -78,3 +78,18 @@ python score_kumar_ru_benchmark.py benchmark_results/kumar_ru_YYYYMMDD_HHMMSS.cs
 Команда проверяет, что по каждому ответу заполнены все пять оценок от 0 до 2, затем выводит общий процент и результаты по категориям. Незаполненные или выходящие за диапазон значения не засчитываются молча, а приводят к явной ошибке.
 
 - Added a comparison utility for two manually scored benchmark runs. It requires the exact same scenario IDs and categories, then reports overall, per-category, per-dimension and per-case deltas; missing or duplicate scenarios are rejected.
+
+ 
+## Сравнение версий Кумара
+
+После ручной оценки каждого CSV можно получить JSON-сводку:
+ 
+```bash
+python score_kumar_ru_benchmark.py benchmark_results/baseline.csv --output reports/baseline.json
+python score_kumar_ru_benchmark.py benchmark_results/candidate.csv --output reports/candidate.json
+python compare_kumar_ru_benchmarks.py reports/baseline.json reports/candidate.json --left-label "База" --right-label "Новая версия" --output reports/comparison.json
+```
+
+Сравнение допускается только при одинаковом полном наборе ID и категорий. Отчёт показывает общий прирост, количество улучшенных/ухудшившихся ответов, а также дельты по категориям и отдельным шкалам. Баллы по отдельным измерениям сохраняются в каждом отчёте. Дубли сценариев, пропущенные оценки и несовпадающие наборы блокируют сравнение, чтобы не получить ложный прирост из-за разных вопросов.
+ 
+Для безопасной проверки запускателя в CI используется поддельный Gemini-клиент. Эти тесты проверяют передачу системной инструкции, токены, поиск, обработку квот и формирование файлов, не расходуя реальные API-запросы.
