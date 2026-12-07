@@ -76,3 +76,5 @@ python score_kumar_ru_benchmark.py benchmark_results/kumar_ru_YYYYMMDD_HHMMSS.cs
 ```
 
 Команда проверяет, что по каждому ответу заполнены все пять оценок от 0 до 2, затем выводит общий процент и результаты по категориям. Незаполненные или выходящие за диапазон значения не засчитываются молча, а приводят к явной ошибке.
+
+- Added a comparison utility for two manually scored benchmark runs. It requires the exact same scenario IDs and categories, then reports overall, per-category, per-dimension and per-case deltas; missing or duplicate scenarios are rejected.
