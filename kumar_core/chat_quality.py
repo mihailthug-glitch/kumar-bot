@@ -58,7 +58,7 @@ def classify_chat_request(text: str, *, fast_mode: bool = False) -> ChatGenerati
         return ChatGenerationProfile("deep", "xhigh", 0.4, 16384, 45.0)
     if _COMPLEX_RE.search(value) or len(words) >= 55 or len(value) >= 420:
         return ChatGenerationProfile("reasoning", "high", 0.48, 10240, 35.0)
-    if _SIMPLE_RE.fullmatch(value) or (len(words) <= 5 and len(value) <= 55):
+    if _SIMPLE_RE.fullmatch(value):
         return ChatGenerationProfile("quick", "low", 0.72, 2048, 16.0)
     if fast_mode:
         return ChatGenerationProfile("quick", "low", 0.78, 2048, 16.0)
