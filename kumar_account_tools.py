@@ -521,36 +521,62 @@ async def _claude_chat(app, system: str, user: str, max_chars: int = 3500) -> st
 
 
 async def ask_llm(app, system: str, user: str, max_chars: int = 3500) -> str:
-    """Groq → OpenAI → Claude (резерв) → Gemini. Возвращает текст или бросает RuntimeError со списком причин."""
+    """Kumar Core/Gemini first; provider-specific fallbacks only if the core is unavailable."""
     errors = []
+    safe_system = (
+        str(system or "").strip()
+        + "\n\nНе создавай изображения и не генерируй исходный код, скрипты или блоки кода. "
+        "Не выдумывай факты и прямо отмечай неопределённость."
+    )
+    core = getattr(app, "generate_kumar_reply", None)
+    if callable(core):
+        try:
+            answer = await core(
+                str(user or "")[:12000],
+                system_override=safe_system,
+                request_text=str(user or "")[:5000],
+            )
+            if isinstance(answer, str) and answer.strip():
+                cleaned = answer.strip()
+                if not cleaned.lower().startswith((
+                    "сейчас не удалось получить ответ от ai-провайдеров",
+                    "сейчас недоступны gemini",
+                )):
+                    return cleaned[:max_chars]
+                errors.append("Kumar Core: провайдеры недоступны")
+        except Exception as exc:
+            errors.append(f"Kumar Core: {str(exc)[:80]}")
+
+    # Compatibility fallback for deployments where the main Kumar engine is absent.
     key = getattr(app, "GROQ_API_KEY", "")
     if key:
         for model in await _groq_chat_models(key):
             try:
                 payload = {"model": model, "temperature": 0.3, "messages": [
-                    {"role": "system", "content": system}, {"role": "user", "content": user}]}
-                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
-                    async with s.post("https://api.groq.com/openai/v1/chat/completions",
-                                      headers={"Authorization": f"Bearer {key}"}, json=payload) as r:
-                        raw = await r.text()
-                        if r.status >= 400:
-                            errors.append(f"Groq {model}: HTTP {r.status}")
+                    {"role": "system", "content": safe_system}, {"role": "user", "content": user}]}
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
+                    async with session.post("https://api.groq.com/openai/v1/chat/completions",
+                                             headers={"Authorization": f"Bearer {key}"}, json=payload) as response:
+                        raw = await response.text()
+                        if response.status >= 400:
+                            errors.append(f"Groq {model}: HTTP {response.status}")
                             continue
                 text = (json.loads(raw).get("choices") or [{}])[0].get("message", {}).get("content") or ""
                 if text.strip():
                     return text.strip()[:max_chars]
             except Exception as exc:
                 errors.append(f"Groq {model}: {str(exc)[:60]}")
+
     okey = getattr(app, "OPENAI_API_KEY", "")
     if okey:
         try:
-            payload = {"model": app.OPENAI_TEXT_MODEL, "instructions": system, "input": user}
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
-                async with s.post("https://api.openai.com/v1/responses",
-                                  headers={"Authorization": f"Bearer {okey}"}, json=payload) as r:
-                    raw = await r.text()
-                    if r.status >= 400:
-                        raise RuntimeError(f"HTTP {r.status}")
+            payload = {"model": app.OPENAI_TEXT_MODEL, "instructions": safe_system, "input": user}
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
+                async with session.post("https://api.openai.com/v1/responses",
+                                         headers={"Authorization": f"Bearer {okey}"}, json=payload) as response:
+                    raw = await response.text()
+                    if response.status >= 400:
+                        raise RuntimeError(f"HTTP {response.status}")
             text = ""
             for item in json.loads(raw).get("output") or []:
                 for part in item.get("content") or []:
@@ -560,17 +586,24 @@ async def ask_llm(app, system: str, user: str, max_chars: int = 3500) -> str:
                 return text.strip()[:max_chars]
         except Exception as exc:
             errors.append(f"OpenAI: {str(exc)[:60]}")
+
     if getattr(app, "ANTHROPIC_API_KEY", ""):
         try:
-            return await _claude_chat(app, system, user, max_chars)
+            return await _claude_chat(app, safe_system, user, max_chars)
         except Exception as exc:
             errors.append(f"Claude: {str(exc)[:60]}")
+
     try:
         models = list(app.ACTIVE_MODELS)[:2] or ["gemini-2.5-flash"]
         for model in models:
             try:
-                resp = await asyncio.wait_for(app.ai_client.aio.models.generate_content(
-                    model=model, contents=f"{system}\n\n{user}"), timeout=45)
+                resp = await asyncio.wait_for(
+                    app.ai_client.aio.models.generate_content(
+                        model=model,
+                        contents=f"{safe_system}\n\n{user}",
+                    ),
+                    timeout=45,
+                )
                 if (resp.text or "").strip():
                     return resp.text.strip()[:max_chars]
             except Exception as exc:

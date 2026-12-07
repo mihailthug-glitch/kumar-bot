@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from kumar_core import KumarCore, ModelUnavailable, ToolRegistry
+from kumar_core.engine import _DEFAULT_GROQ_MODELS, _INVALID_GROQ_MODELS
 
 
 class KumarCoreFallbackTests(unittest.IsolatedAsyncioTestCase):
@@ -83,6 +84,18 @@ class KumarCoreFallbackTests(unittest.IsolatedAsyncioTestCase):
         with patch("kumar_core.engine._groq_fallback_completion", no_groq):
             with self.assertRaises(ModelUnavailable):
                 await core.think("Привет", system_prompt="Ты Кумар")
+
+
+class GroqFallbackModelConfigurationTests(unittest.TestCase):
+    def test_current_production_gpt_oss_models_are_not_marked_invalid(self):
+        self.assertIn("openai/gpt-oss-120b", _DEFAULT_GROQ_MODELS)
+        self.assertIn("openai/gpt-oss-20b", _DEFAULT_GROQ_MODELS)
+        self.assertNotIn("openai/gpt-oss-120b", _INVALID_GROQ_MODELS)
+        self.assertNotIn("openai/gpt-oss-20b", _INVALID_GROQ_MODELS)
+
+    def test_retired_llama_models_are_not_default_fallbacks(self):
+        self.assertNotIn("llama-3.1-8b-instant", _DEFAULT_GROQ_MODELS)
+        self.assertNotIn("llama-3.3-70b-versatile", _DEFAULT_GROQ_MODELS)
 
 
 if __name__ == "__main__":
