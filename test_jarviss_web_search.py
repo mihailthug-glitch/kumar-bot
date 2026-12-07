@@ -1,6 +1,8 @@
+import asyncio
 import unittest
+from unittest.mock import patch
 
-from kumar_core.web_search import _DuckDuckGoParser, should_search_web
+from kumar_core.web_search import _DuckDuckGoParser, search_web, should_search_web
 
 
 class JarvissWebSearchTests(unittest.TestCase):
@@ -12,16 +14,47 @@ class JarvissWebSearchTests(unittest.TestCase):
         self.assertTrue(should_search_web("Есть ли уже iPhone 18?"))
         self.assertTrue(should_search_web("Сколько сейчас стоит PlayStation 5?"))
 
+    def test_searches_device_questions_when_asr_drops_short_words(self):
+        self.assertTrue(should_search_web("Есть айфон 18?"))
+        self.assertTrue(should_search_web("Айфон 18 уже вышел"))
+        self.assertTrue(should_search_web("Is iPhone 18 available?"))
+
     def test_skips_stable_general_questions(self):
         self.assertFalse(should_search_web("Объясни, что такое оперативная память"))
         self.assertFalse(should_search_web("Открой YouTube"))
+        self.assertFalse(should_search_web("Открой iPhone"))
+
+    def test_failed_search_has_explicit_unavailable_status(self):
+        with patch("kumar_core.web_search._search_sync", side_effect=TimeoutError()):
+            outcome = asyncio.run(search_web("Есть ли iPhone 18?"))
+        self.assertEqual(outcome.status, "unavailable")
+        self.assertEqual(outcome.result_count, 0)
+        self.assertIn("НЕДОСТУПЕН", outcome.context)
+
+    def test_empty_search_has_explicit_no_results_status(self):
+        with patch("kumar_core.web_search._search_sync", return_value=[]):
+            outcome = asyncio.run(search_web("Есть ли iPhone 18?"))
+        self.assertEqual(outcome.status, "no_results")
+        self.assertEqual(outcome.result_count, 0)
+
+    def test_successful_search_returns_count_and_prompt_context(self):
+        results = [{
+            "title": "Apple debuts iPhone 18 Pro",
+            "url": "https://www.apple.com/newsroom/example",
+            "snippet": "iPhone 18 Pro is available.",
+        }]
+        with patch("kumar_core.web_search._search_sync", return_value=results):
+            outcome = asyncio.run(search_web("Есть ли iPhone 18?"))
+        self.assertEqual(outcome.status, "ok")
+        self.assertEqual(outcome.result_count, 1)
+        self.assertIn("Apple debuts iPhone 18 Pro", outcome.context)
 
     def test_parses_result_title_snippet_and_redirect_url(self):
         parser = _DuckDuckGoParser()
         parser.feed(
             '<a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fphone">'
             'Новый телефон <b>объявлен</b></a>'
-            '<a class="result__snippet">Подтверждённая информация о модели.</a>'
+            '<div class="result__snippet"><span>Подтверждённая информация</span> о модели.</div>'
         )
         self.assertEqual(len(parser.results), 1)
         self.assertEqual(parser.results[0]["title"], "Новый телефон объявлен")
