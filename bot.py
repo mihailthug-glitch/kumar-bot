@@ -34,7 +34,7 @@ from kumar_core import DecisionParseError, KumarCore, ModelUnavailable, build_an
 from kumar_core.memory import sanitize_memory_suggestions
 from kumar_core.vision import decode_screen_image
 from kumar_core.web_search import search_web
-from kumar_core.chat_quality import (ChatGenerationProfile, RUSSIAN_ONLY_INSTRUCTION, classify_chat_request, rank_gemini_models)
+from kumar_core.chat_quality import (ChatGenerationProfile, append_russian_only_instruction, classify_chat_request, rank_gemini_models)
 from kumar_core.memory_retrieval import exclude_active_messages, rank_memory_entries
 
 from kumar_sushnyak import (
@@ -275,8 +275,6 @@ KUMAR_ASSISTANT_SYSTEM_PROMPT = """
 
 Пиши чистым текстом. Используй списки только когда они действительно улучшают сложный ответ.
 """
-KUMAR_ASSISTANT_SYSTEM_PROMPT += "\\n\\n" + RUSSIAN_ONLY_INSTRUCTION
-
 EXCUSE_SYSTEM_PROMPT = """
 Ты — Кумар Напасович, гений жизненных отмазок и мастер красиво выкрутиться из любой передряги.
 Тебе дают ситуацию, в которую попал твой братан. Твоя задача — придумать максимально правдоподобную, живую и убедительную отмазку в его пользу, в которую реально поверят.
@@ -2345,6 +2343,8 @@ async def generate_kumar_reply(
         "изображение, кратко объясни, что эти задачи не входят в текстовый режим Кумара, "
         "и помоги доступным текстовым способом."
     )
+    # Enforce Russian-only output for private chats, group chats, Kumar OS and custom assistant routes.
+    sys_prompt = append_russian_only_instruction(sys_prompt)
 
     profile = classify_chat_request(request_text or prompt, fast_mode=fast_mode)
     if user_profile is not None:
