@@ -373,6 +373,16 @@ def public_user(
         **counters,
     }
 
+    try:
+        from kumar_market import Market
+        style = Market(B).public_style(econ)
+        if style:
+            card["market"] = style
+            if style.get("avatar") and not card.get("avatar_photo"):
+                card["avatar"] = style["avatar"]["value"]
+    except Exception:  # косметика магазина не должна ломать карточку профиля
+        pass
+
     show_stats = priv.get("show_stats", True) or is_self or is_admin_viewer or include_private
     if show_stats:
         card["authority"] = int(econ.get("authority", 0) or 0)

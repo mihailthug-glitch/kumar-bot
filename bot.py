@@ -52,6 +52,7 @@ import kumar_account_ai
 import jarviss_auth
 import jarviss_accounts
 import jarviss_messenger_api
+import jarviss_market_api
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -429,6 +430,8 @@ def is_owner(user_id: int) -> bool:
 
 
 jarviss_auth.register(dp, bot, is_owner)
+import kumar_market_link
+kumar_market_link.register_bot(dp, sys.modules[__name__])
 
 
 def grant_admin(user_id: int):
@@ -10608,6 +10611,7 @@ async def start_web_server():
     app = web.Application()
     kumar_webapp.register(app, sys.modules[__name__])
     jarviss_messenger_api.register(app, sys.modules[__name__])
+    jarviss_market_api.register(app, sys.modules[__name__])
     jarviss_accounts.register_routes(app)
     app.router.add_post("/jarvis", jarvis_handler)
     app.router.add_post("/jarvis_stream", jarvis_stream_handler)
