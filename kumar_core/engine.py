@@ -20,26 +20,22 @@ class ModelUnavailable(RuntimeError):
 
 # Names that are not valid on api.groq.com (often set by mistake in GROQ_TEXT_MODEL).
 _INVALID_GROQ_MODELS = {
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "gpt-oss-120b",
-    "gpt-oss-20b",
     "gpt-4o",
     "gpt-4o-mini",
     "gpt-4",
     "gpt-3.5-turbo",
 }
 
+# Current production IDs from Groq's supported-models catalogue. Older Llama
+# 3.1/3.3 free-tier models were retired in August 2026.
 _DEFAULT_GROQ_MODELS = (
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
-    "gemma2-9b-it",
-    "mixtral-8x7b-32768",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
 )
 
 
 async def _groq_fallback_completion(prompt: str, system_prompt: str) -> str | None:
-    """Free Groq fallback used only after the primary Gemini adapter fails."""
+    """Configured Groq fallback used only after the primary Gemini adapter fails."""
     keys: list[str] = []
     for env_name in ("GROQ_API_KEY", "GROQ_API_KEYS"):
         for key in os.environ.get(env_name, "").replace(",", " ").replace(";", " ").split():
