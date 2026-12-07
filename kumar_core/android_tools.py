@@ -236,6 +236,57 @@ def build_android_tool_registry() -> ToolRegistry:
         lambda query: {"type": "search", "query": _text(query, "query", 200)},
     )
 
+    settings_targets = {
+        "internet", "wifi", "bluetooth", "nfc", "volume", "display",
+        "location", "battery", "privacy", "security", "sound", "apps",
+    }
+
+    def settings_panel(target):
+        value = _text(target, "target", 32).lower()
+        if value not in settings_targets:
+            raise ValueError("settings_target_is_invalid")
+        return {"type": "settings_panel", "target": value}
+
+    registry.register(
+        ToolSpec(
+            "settings_panel",
+            "Open Android settings panel: internet, wifi, bluetooth, nfc, volume, display, location, battery, privacy, security, sound or apps. User changes the setting manually.",
+            ("target",), ("target",),
+        ),
+        settings_panel,
+    )
+
+    registry.register(
+        ToolSpec(
+            "app_info",
+            "Open Android system settings for an installed app (permissions, storage, notifications). Does not change settings by itself.",
+            ("name",), ("name",),
+        ),
+        lambda name: {"type": "app_info", "name": _text(name, "name", 80)},
+    )
+
+    registry.register(
+        ToolSpec(
+            "maps_search",
+            "Search a place or address in the installed maps app. Opens results; user chooses destination or navigation.",
+            ("query",), ("query",),
+        ),
+        lambda query: {"type": "maps_search", "query": _text(query, "query", 200)},
+    )
+
+    registry.register(
+        ToolSpec(
+            "share_text",
+            "Open Android Sharesheet with prepared text. User chooses the app and recipient and confirms sending manually.",
+            ("text",), ("text", "subject"), RiskLevel.MEDIUM,
+        ),
+        lambda text, subject="": {
+            "type": "share_text",
+            "text": _text(text, "text", 2000),
+            **({"subject": _text(subject, "subject", 120)} if subject else {}),
+        },
+    )
+
     # On-screen actions work only with screen context enabled on the phone. The phone blocks banking apps,
     # password fields and pressing Enter in messengers; sending/paying/deleting targets are refused here too.
     risky_click = re.compile(
