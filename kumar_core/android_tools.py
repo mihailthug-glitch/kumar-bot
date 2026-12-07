@@ -1,9 +1,9 @@
 """Safe bridge from Gemini tool calls to Jarviss Android action payloads."""
 
 import re
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
-from .contracts import ToolSpec
+from .contracts import RiskLevel, ToolSpec
 from .registry import ToolRegistry
 
 MESSENGER_APPS = {"WhatsApp", "Telegram", "Viber"}
@@ -201,9 +201,85 @@ def build_android_tool_registry() -> ToolRegistry:
         open_url,
     )
 
+    def youtube_search(query):
+        value = _text(query, "query", 200)
+        return {"type": "open_url", "url": "https://www.youtube.com/results?search_query=" + quote(value, safe="")}
+
+    registry.register(
+        ToolSpec(
+            "youtube_search",
+            "Open YouTube search results for a song, artist or video (use for 'play/включи music/video X on YouTube'; the user taps the result)",
+            ("query",),
+            ("query",),
+        ),
+        youtube_search,
+    )
+
+    def play_music(query, app=""):
+        action = {"type": "play_music", "query": _text(query, "query", 200)}
+        if isinstance(app, str) and app.strip():
+            action["app"] = _text(app, "app", 40)
+        return action
+
+    registry.register(
+        ToolSpec(
+            "play_music",
+            "Play a song or artist in a music app on the phone. app is optional: spotify, youtube music, soundcloud, yandex music or youtube. Prefer this over open_url for 'включи музыку/трек X [в приложении]'",
+            ("query",),
+            ("query", "app"),
+        ),
+        play_music,
+    )
+
     registry.register(
         ToolSpec("search", "Search the web in Google", ("query",), ("query",)),
         lambda query: {"type": "search", "query": _text(query, "query", 200)},
+    )
+
+    # On-screen actions work only with screen context enabled on the phone. The phone blocks banking apps,
+    # password fields and pressing Enter in messengers; sending/paying/deleting targets are refused here too.
+    risky_click = re.compile(
+        r"отправ|send|оплат|pay|перевод|перевест|transfer|удал|delete|купить|buy|заказать|подтверд|confirm|парол|password",
+        re.IGNORECASE,
+    )
+
+    def click(text):
+        value = _text(text, "text", 100)
+        if risky_click.search(value):
+            raise ValueError("risky_click_target_is_not_allowed")
+        return {"type": "click", "text": value}
+
+    registry.register(
+        ToolSpec(
+            "click",
+            "Tap a visible on-screen element by its exact visible text (needs screen context). Never for sending, paying, deleting or confirming",
+            ("text",),
+            ("text",),
+            RiskLevel.MEDIUM,
+        ),
+        click,
+    )
+
+    registry.register(
+        ToolSpec(
+            "type",
+            "Type text into the focused or first editable field (search boxes etc). Never passwords, card data or secrets",
+            ("text",),
+            ("text",),
+            RiskLevel.MEDIUM,
+        ),
+        lambda text: {"type": "type", "text": _text(text, "text", 500)},
+    )
+
+    registry.register(
+        ToolSpec(
+            "enter",
+            "Press Enter/Search in the focused field (blocked in messengers: messages are never sent automatically)",
+            (),
+            (),
+            RiskLevel.MEDIUM,
+        ),
+        lambda: {"type": "enter"},
     )
 
     def scroll(dir):
