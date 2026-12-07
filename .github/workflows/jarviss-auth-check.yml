@@ -20,6 +20,8 @@ on:
       - "test_jarviss_web_search.py"
       - "test_kumar_chat_quality.py"
       - "test_kumar_memory_retrieval.py"
+      - "test_kumar_ru_benchmark.py"
+      - "benchmarks/kumar_ru_quality.json"
       - ".github/workflows/jarviss-auth-check.yml"
   push:
     branches: [jarviss-invite-auth, kumar-phase3-call-signaling, kumar-core-v1/core-foundation]
