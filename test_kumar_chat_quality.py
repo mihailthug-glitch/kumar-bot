@@ -1,9 +1,14 @@
 import unittest
 
-from kumar_core.chat_quality import classify_chat_request, rank_gemini_models
+from kumar_core.chat_quality import RUSSIAN_ONLY_INSTRUCTION, classify_chat_request, rank_gemini_models
 
 
 class ChatQualityProfileTests(unittest.TestCase):
+    def test_assistant_language_policy_is_russian_only(self):
+        self.assertIn("только на русском языке", RUSSIAN_ONLY_INSTRUCTION)
+        self.assertIn("Не переключайся на английский или польский", RUSSIAN_ONLY_INSTRUCTION)
+        self.assertIn("Если пользователь просит перевод", RUSSIAN_ONLY_INSTRUCTION)
+
     def test_short_social_messages_use_fast_profile(self):
         profile = classify_chat_request("Привет, Кумар")
         self.assertEqual(profile.mode, "quick")
