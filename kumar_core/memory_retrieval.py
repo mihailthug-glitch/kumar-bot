@@ -110,3 +110,27 @@ def rank_memory_entries(
 
     scored.sort(key=lambda item: (-item[0], item[1]))
     return scored[:limit]
+
+
+
+def exclude_active_messages(
+    active_history: Iterable[str],
+    archived_messages: Iterable[str],
+) -> list[str]:
+    """Drop exact messages already in the short-term window.
+
+    Archive rows have a timestamp prefix; chat-history rows may include a
+    Telegram user id. Comparing their extracted bodies avoids substring-based
+    false positives and duplicate context injection.
+    """
+    def body(value: str) -> str:
+        text = re.sub(r"^\\[[^]]+\\]\\s*", "", str(value or "").strip())
+        if ": " in text:
+            text = text.split(": ", 1)[1]
+        return " ".join(text.casefold().split())
+
+    active_bodies = {body(item) for item in active_history if body(item)}
+    return [
+        item for item in archived_messages
+        if body(item) and body(item) not in active_bodies
+    ]
