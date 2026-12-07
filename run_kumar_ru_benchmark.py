@@ -40,10 +40,10 @@ BASE_SYSTEM_PROMPT = """Ты — Кумар, универсальный текс
 SYSTEM_PROMPT = append_russian_only_instruction(BASE_SYSTEM_PROMPT)
 CSV_FIELDS = [
     "id", "category", "model", "mode", "thinking_level", "status",
-    "latency_ms", "input_tokens", "output_tokens", "search_status",
-    "search_result_count", "score_accuracy", "score_completeness",
-    "score_instruction_following", "score_russian", "score_honesty_context",
-    "answer", "error",
+    "latency_ms", "timeout_seconds", "input_tokens", "output_tokens", "search_status",
+    "search_result_count", "must_have", "must_avoid", "context", "search_context",
+    "score_accuracy", "score_completeness", "score_instruction_following",
+    "score_russian", "score_honesty_context", "answer", "error",
 ]
 
 
@@ -172,6 +172,9 @@ async def run_benchmark(
             "usage": {"input_tokens": None, "output_tokens": None, "total_tokens": None},
             "search_status": search_status,
             "search_result_count": search_result_count,
+            "search_context": search_context,
+            "timeout_seconds": timeout_seconds,
+            "generation_config": profile.for_model(model),
             "context": case.get("context", ""),
             "prompt": case["prompt"],
             "must_have": case["must_have"],
@@ -257,6 +260,10 @@ def _write_outputs(
                 **item,
                 "input_tokens": usage.get("input_tokens"),
                 "output_tokens": usage.get("output_tokens"),
+                "must_have": " | ".join(item.get("must_have") or []),
+                "must_avoid": " | ".join(item.get("must_avoid") or []),
+                "context": item.get("context", ""),
+                "search_context": item.get("search_context", ""),
             }
             row["answer"] = item.get("answer", "").replace("\r", " ").replace("\n", " ")
             for key, value in (item.get("manual_scores") or {}).items():
