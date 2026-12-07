@@ -2,13 +2,15 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from kumar_core.web_search import _DuckDuckGoParser, _search_sync, search_web, should_search_web
+from kumar_core.web_search import _DuckDuckGoParser, _GoogleSearchParser, _search_sync, search_web, should_search_web
 
 
 class JarvissWebSearchTests(unittest.TestCase):
     def test_searches_explicit_internet_requests(self):
         self.assertTrue(should_search_web("Поищи в интернете, есть ли iPhone 18"))
         self.assertTrue(should_search_web("Загугли дату выхода нового телефона"))
+        self.assertTrue(should_search_web("Найди мне расписание автобусов в интернете"))
+        self.assertTrue(should_search_web("Проверь в сети последние изменения"))
 
     def test_searches_time_sensitive_questions(self):
         self.assertTrue(should_search_web("Есть ли уже iPhone 18?"))
@@ -72,8 +74,30 @@ class JarvissWebSearchTests(unittest.TestCase):
         with patch("kumar_core.web_search._search_duckduckgo_sync", return_value=[]), patch("kumar_core.web_search._search_bing_sync", return_value=results):
             self.assertEqual(_search_sync("test query"), results)
 
-    def test_reports_empty_only_after_both_providers_are_empty(self):
-        with patch("kumar_core.web_search._search_duckduckgo_sync", return_value=[]), patch("kumar_core.web_search._search_bing_sync", return_value=[]):
+
+    def test_parses_google_organic_results_without_css_class_dependencies(self):
+        parser = _GoogleSearchParser()
+        parser.feed(
+            '<a href="https://example.com/latest"><h3>Свежая новость <b>сегодня</b></h3></a>'
+            '<a href="/url?q=https%3A%2F%2Fexample.org%2Fguide&sa=U"><h3>Инструкция</h3></a>'
+            '<a href="https://www.google.com/search?q=more"><h3>Google navigation</h3></a>'
+        )
+        self.assertEqual(len(parser.results), 2)
+        self.assertEqual(parser.results[0]["url"], "https://example.com/latest")
+        self.assertEqual(parser.results[0]["title"], "Свежая новость сегодня")
+        self.assertEqual(parser.results[1]["url"], "https://example.org/guide")
+
+    def test_uses_google_when_both_other_providers_return_empty(self):
+        results = [{"title": "Google result", "url": "https://example.com/google", "snippet": ""}]
+        with patch("kumar_core.web_search._search_duckduckgo_sync", return_value=[]), \
+             patch("kumar_core.web_search._search_bing_sync", return_value=[]), \
+             patch("kumar_core.web_search._search_google_sync", return_value=results):
+            self.assertEqual(_search_sync("test query"), results)
+
+    def test_reports_empty_only_after_all_providers_are_empty(self):
+        with patch("kumar_core.web_search._search_duckduckgo_sync", return_value=[]), \
+             patch("kumar_core.web_search._search_bing_sync", return_value=[]), \
+             patch("kumar_core.web_search._search_google_sync", return_value=[]):
             self.assertEqual(_search_sync("test query"), [])
 
 if __name__ == "__main__":

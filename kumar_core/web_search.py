@@ -17,8 +17,9 @@ from urllib.request import Request, urlopen
 
 
 _SEARCH_INTENT = re.compile(
-    r"(?i)(поищи|найди\s+(?:в\s+)?интернет|загугл|проверь\s+в\s+интернет|"
-    r"последн\w*|актуальн\w*|сегодня|сейчас|на\s+данный\s+момент|"
+    r"(?i)(поищи|поиск\s+в\s+интернет|найди(?:\s+мне)?\s+.{0,100}(?:в\s+интернет|в\s+сет[иь]|онлайн)|"
+    r"загугл|проверь\s+.{0,80}(?:в\s+интернет|в\s+сет[иь]|онлайн)|"
+    r"последн\w*|актуальн\w*|сегодня|сейчас|на\s+данный\s+момент|что\s+нового|"
     r"вышел\w*|вышла\w*|вышло\w*|релиз\w*|дата\s+выхода|"
     r"сколько\s+стоит|цена\w*|есть\s+ли|доступен\w*|доступна\w*|"
     r"доступно\w*|новост\w*|курс\s+валют|weather|search\s+online)"
@@ -113,6 +114,58 @@ class _DuckDuckGoParser(HTMLParser):
         return value
 
 
+
+class _GoogleSearchParser(HTMLParser):
+    """Extract organic Google result headings without depending on volatile CSS classes."""
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.results: list[dict[str, str]] = []
+        self._anchor_href = ""
+        self._in_heading = False
+        self._parts: list[str] = []
+
+    @staticmethod
+    def _clean_url(value: str) -> str:
+        if not value:
+            return ""
+        if value.startswith("//"):
+            value = "https:" + value
+        parsed = urlparse(value)
+        if parsed.path == "/url" and ("google." in parsed.netloc or not parsed.netloc):
+            params = parse_qs(parsed.query)
+            value = (params.get("q") or params.get("url") or [""])[0]
+            parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return ""
+        if parsed.netloc.endswith("google.com") or parsed.netloc.endswith("google.ru"):
+            return ""
+        return value
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        attributes = dict(attrs)
+        if tag == "a":
+            href = attributes.get("href", "")
+            if href:
+                self._anchor_href = href
+        elif tag == "h3":
+            self._in_heading = True
+            self._parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_heading:
+            self._parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "h3" and self._in_heading:
+            title = _DuckDuckGoParser._clean_text(" ".join(self._parts))
+            url = self._clean_url(self._anchor_href)
+            if title and url:
+                self.results.append({"title": title, "url": url, "snippet": ""})
+            self._in_heading = False
+            self._parts = []
+        elif tag == "a":
+            self._anchor_href = ""
+
 def _unique_results(items: list[dict[str, str]], limit: int = 5) -> list[dict[str, str]]:
     unique: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -138,7 +191,7 @@ def _search_duckduckgo_sync(query: str) -> list[dict[str, str]]:
             "Accept-Language": "ru,en;q=0.8",
         },
     )
-    with urlopen(request, timeout=4.5) as response:
+    with urlopen(request, timeout=3.8) as response:
         payload = response.read(1_500_000).decode("utf-8", errors="replace")
     parser = _DuckDuckGoParser()
     parser.feed(payload)
@@ -155,7 +208,7 @@ def _search_bing_sync(query: str) -> list[dict[str, str]]:
             "Accept-Language": "ru,en;q=0.8",
         },
     )
-    with urlopen(request, timeout=4.5) as response:
+    with urlopen(request, timeout=3.8) as response:
         payload = response.read(1_500_000).decode("utf-8", errors="replace")
     root = ElementTree.fromstring(payload)
     items: list[dict[str, str]] = []
@@ -167,6 +220,23 @@ def _search_bing_sync(query: str) -> list[dict[str, str]]:
         })
     return _unique_results(items)
 
+def _search_google_sync(query: str) -> list[dict[str, str]]:
+    """Third independent provider; heading-based parsing tolerates Google's CSS changes."""
+    request = Request(
+        "https://www.google.com/search?hl=ru&num=10&q=" + quote_plus(query[:240]),
+        headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "ru,en;q=0.8",
+        },
+    )
+    with urlopen(request, timeout=4.0) as response:
+        payload = response.read(1_500_000).decode("utf-8", errors="replace")
+    parser = _GoogleSearchParser()
+    parser.feed(payload)
+    return _unique_results(parser.results)
+
 
 def _search_sync(query: str) -> list[dict[str, str]]:
     """Try independent providers in order; an empty first provider is also a fallback."""
@@ -174,6 +244,7 @@ def _search_sync(query: str) -> list[dict[str, str]]:
     providers = (
         ("DuckDuckGo", _search_duckduckgo_sync),
         ("Bing RSS", _search_bing_sync),
+        ("Google Search", _search_google_sync),
     )
     for name, provider in providers:
         try:
@@ -203,7 +274,7 @@ async def search_web(query: str) -> SearchOutcome:
     try:
         results = await asyncio.wait_for(
             asyncio.to_thread(_search_sync, query),
-            timeout=10.5,
+            timeout=12.5,
         )
     except Exception as exc:
         print(f"[Jarviss web search] exhausted: {type(exc).__name__}: {str(exc)[:120]}")
