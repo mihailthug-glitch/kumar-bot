@@ -18,7 +18,7 @@ from kumar_os_roles import can_social
 from kumar_social_util import clean_text, rate_limit, safe_int, validate_attachment
 
 MAX_MESSAGE_LEN = 4000
-MAX_E2E_LEN = 260_000          # opaque ciphertext blob of an end-to-end encrypted message
+MAX_E2E_LEN = 900_000          # opaque ciphertext blob of an end-to-end encrypted message
 ALLOWED_TTL = (0, 30, 300, 3600, 86400, 604800)  # disappearing-message timers, seconds
 MAX_POLL_OPTIONS = 8
 MAX_GROUP_MEMBERS = 50
