@@ -34,7 +34,7 @@ from kumar_core import DecisionParseError, KumarCore, ModelUnavailable, build_an
 from kumar_core.memory import sanitize_memory_suggestions
 from kumar_core.vision import decode_screen_image
 from kumar_core.web_search import search_web
-from kumar_core.chat_quality import ChatGenerationProfile, classify_chat_request, rank_gemini_models
+from kumar_core.chat_quality import (ChatGenerationProfile, RUSSIAN_ONLY_INSTRUCTION, classify_chat_request, rank_gemini_models)
 from kumar_core.memory_retrieval import exclude_active_messages, rank_memory_entries
 
 from kumar_sushnyak import (
@@ -275,6 +275,7 @@ KUMAR_ASSISTANT_SYSTEM_PROMPT = """
 
 Пиши чистым текстом. Используй списки только когда они действительно улучшают сложный ответ.
 """
+KUMAR_ASSISTANT_SYSTEM_PROMPT += "\\n\\n" + RUSSIAN_ONLY_INSTRUCTION
 
 EXCUSE_SYSTEM_PROMPT = """
 Ты — Кумар Напасович, гений жизненных отмазок и мастер красиво выкрутиться из любой передряги.
