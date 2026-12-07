@@ -375,7 +375,20 @@ def public_user(
 
     try:
         from kumar_market import Market
-        style = Market(B).public_style(econ)
+        # Jarviss login/password accounts use negative IDs, while their Kumar
+        # Wallet and Market inventory are owned by the linked Telegram ID.
+        # Resolve that identity before building the public cosmetic style so
+        # the same equipped items appear in own profiles, peer profiles,
+        # chat lists, search results and group author rows.
+        market_econ = econ
+        try:
+            from kumar_market_link import Linker
+            linked_uid = Linker(B).linked_uid(uid_i)
+            if linked_uid is not None:
+                market_econ = B.get_user_economy(int(linked_uid))
+        except Exception:
+            pass
+        style = Market(B).public_style(market_econ)
         if style:
             card["market"] = style
             if style.get("avatar") and not card.get("avatar_photo"):
