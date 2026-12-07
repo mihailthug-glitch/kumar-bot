@@ -121,6 +121,19 @@ class AndroidToolBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.result, {"type": "share_text", "text": "Hello", "subject": "Greeting"})
         self.assertEqual((await registry.execute(ToolCall("share_text", {"text": "  "}))).status, "error")
 
+    async def test_long_press_and_swipe_are_validated_screen_actions(self):
+        registry = build_android_tool_registry()
+        hold = await registry.execute(ToolCall("long_press", {"text": "More options"}))
+        self.assertTrue(hold.ok)
+        self.assertEqual(hold.result, {"type": "long_press", "text": "More options"})
+        blocked = await registry.execute(ToolCall("long_press", {"text": "Delete chat"}))
+        self.assertEqual(blocked.status, "error")
+        swipe = await registry.execute(ToolCall("swipe", {"dir": "left"}))
+        self.assertTrue(swipe.ok)
+        self.assertEqual(swipe.result, {"type": "swipe", "dir": "left"})
+        invalid = await registry.execute(ToolCall("swipe", {"dir": "diagonal"}))
+        self.assertEqual(invalid.status, "error")
+
     async def test_youtube_search_opens_encoded_results_page(self):
         registry = build_android_tool_registry()
         result = await registry.execute(ToolCall("youtube_search", {"query": "кизару & live"}))
