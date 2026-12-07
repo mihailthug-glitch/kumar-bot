@@ -23,14 +23,14 @@
 - Adds conditional DuckDuckGo/Bing RSS search context to regular Telegram chat for explicit web searches and likely current facts. Search failure is passed as a caveat instead of blocking the entire assistant response.
 - Adds game statistics to the prompt only when the user asks for them, and keeps a smaller recent conversation window.
 - Routes Kumar OS personal AI through the shared Gemini-first adaptive assistant before its compatibility provider fallbacks.
-- Adds unit tests for task classification, model ranking, thinking configuration, budget selection, and Groq fallback model IDs.\n- Refreshes Kumar Core's Groq fallback list to current supported GPT-OSS production IDs and removes the retired Llama IDs. These Groq fallbacks are billed models, not guaranteed free-tier capacity.
+- Replaces raw archive overlap with a dependency-free BM25-style local ranker, including Russian/English normalization, inverse-document-frequency weighting, query coverage and phrase boosts. Retrieval remains scoped to the current chat; recent active messages are excluded from the old-message pool.\\n- Adds deterministic tests for task classification, model ranking, thinking configuration, archive retrieval, and fallback model IDs.\n- Refreshes Kumar Core's Groq fallback list to current supported GPT-OSS production IDs and removes the retired Llama IDs. These Groq fallbacks are billed models, not guaranteed free-tier capacity.
 
 ## Important limits
 
 - This improves the request pipeline; it does not guarantee parity with every Gemini app experience. Google currently marks Gemini 4 Hydrogen as available on the free API tier, while Gemini 4 Neon and Carbon are not available on the Free tier. Paid frontier-model access requires an explicitly configured model and a billable API tier.
 - CI tests can validate code paths and deterministic routing, but cannot prove production API quotas, the host's network access, or the real quality of live model responses.
 - Jarviss streaming still has a separate legacy streaming implementation. Its output should be migrated and tested separately rather than risking voice streaming in the same patch.
-- Semantic memory, long-term retrieval quality, source quality/ranking, and a measured prompt/model evaluation benchmark remain follow-up work.
+- True embedding-based semantic memory is not implemented. The new ranker is a stronger lexical retrieval baseline; measured retrieval quality, source ranking, and a live prompt/model evaluation benchmark remain follow-up work.
 
 ## Verification plan
 
