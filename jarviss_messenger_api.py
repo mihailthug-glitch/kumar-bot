@@ -137,6 +137,17 @@ def register(app: web.Application, B) -> None:
                         return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
                     entry = B.get_user_economy(target).get("e2ee_pub") or {}
                     result = {"ok": True, "key": str(entry.get("key") or ""), "ts": float(entry.get("ts") or 0)}
+                elif section in ("relation", "requests", "friends", "followers", "following", "common"):
+                    from kumar_graph import SocialGraph
+                    target = body.get("target", uid)
+                    try:
+                        target = int(target)
+                    except (TypeError, ValueError):
+                        return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
+                    graph_body = dict(body)
+                    graph_body["target"] = target
+                    result = SocialGraph(B).view(int(uid), graph_body)
+                    result["ok"] = True
                 elif section == "profile":
                     try:
                         target_uid = int(body.get("user_id") or uid)
@@ -163,6 +174,21 @@ def register(app: web.Application, B) -> None:
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action in ("follow", "unfollow", "friend_request", "friend_accept", "friend_reject",
+                          "friend_remove", "block", "unblock"):
+                from kumar_graph import SocialGraph
+                from kumar_os_roles import can_social
+                permission = {
+                    "follow": "follow", "unfollow": "unfollow",
+                    "friend_request": "friend_request", "friend_accept": "friend_request",
+                    "friend_reject": "friend_request", "friend_remove": "friend_request",
+                    "block": "message", "unblock": "message",
+                }.get(action, action)
+                if not can_social(int(uid), permission, econ=B.get_user_economy(int(uid)), app=B):
+                    return reply({"ok": False, "msg": "Недостаточно прав."}, 403)
+                result = SocialGraph(B).act(int(uid), body)
+                await api._save()
+                return reply({**result, "ok": True})
             if action == "profile_update":
                 from kumar_identity import update_profile_fields
                 ok, msg, card = update_profile_fields(
