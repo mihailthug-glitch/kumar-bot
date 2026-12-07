@@ -29,7 +29,7 @@ class JarvissWebSearchTests(unittest.TestCase):
             outcome = asyncio.run(search_web("Есть ли iPhone 18?"))
         self.assertEqual(outcome.status, "unavailable")
         self.assertEqual(outcome.result_count, 0)
-        self.assertIn("НЕ ДОСТУПЕН", outcome.context)
+        self.assertIn("НЕДОСТУПЕН", outcome.context)
 
     def test_empty_search_has_explicit_no_results_status(self):
         with patch("kumar_core.web_search._search_sync", return_value=[]):
