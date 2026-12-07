@@ -10022,12 +10022,9 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
 async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, contents_override: Any = None) -> str | None:
     """Stream the JSON say field; action JSON is withheld until the full response is parsed."""
     global LAST_WORKING_MODEL
-    zero_budget_mode = True  # Jarviss voice is always Gemini-first and zero-budget.
-    if zero_budget_mode:
-        model_name = LAST_WORKING_MODEL if LAST_WORKING_MODEL in ACTIVE_MODELS else (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
-        if not model_name:
-            MODEL_STATUS["jarvis_stream"] = "Gemini model is not configured"
-            return None
+    zero_budget_mode = True  # Jarviss voice is Gemini-first; only free Groq is used as fallback.
+    model_name = LAST_WORKING_MODEL if LAST_WORKING_MODEL in ACTIVE_MODELS else (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
+    if model_name:
         metric_key, started = _ai_metric_start("Gemini-stream", model_name)
         raw_parts = []
         emitted = ""
@@ -10062,8 +10059,7 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, c
                 MODEL_STATUS["jarvis_stream"] = f"OK (Gemini, {model_name})"
                 return raw
             _ai_metric_finish(metric_key, started, False, "Пустой ответ")
-            MODEL_STATUS["jarvis_stream"] = "Пустой ответ Gemini"
-            return None
+            MODEL_STATUS["jarvis_stream"] = "Пустой ответ Gemini; пробую бесплатный Groq"
         except asyncio.CancelledError:
             _ai_metric_finish(metric_key, started, False, "Отменено")
             raise
@@ -10071,15 +10067,22 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, c
             _ai_metric_finish(metric_key, started, False, str(exc)[:100])
             MODEL_STATUS["jarvis_stream"] = str(exc)[:160]
             print(f"[Jarvis Gemini stream] {type(exc).__name__}: {str(exc)[:180]}")
+        # Не переключаем модель после уже произнесённого текста: иначе пользователь услышит дубль.
+        if emitted:
             return None
+    else:
+        MODEL_STATUS["jarvis_stream"] = "Gemini model is not configured; trying free Groq"
 
-    plan = [
-        ("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None),
-        ("Cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_API_KEYS, CEREBRAS_TEXT_MODEL, "max_completion_tokens", None),
-        ("OpenAI", "https://api.openai.com/v1/chat/completions", OPENAI_API_KEYS, OPENAI_TEXT_MODEL, "max_completion_tokens", None),
-        ("Mistral", "https://api.mistral.ai/v1/chat/completions", MISTRAL_API_KEYS, MISTRAL_TEXT_MODEL, "max_tokens", None),
-        ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_API_KEYS, OPENROUTER_TEXT_MODEL, "max_tokens", {"X-Title": "Kumar Jarviss"}),
-    ]
+    plan = (
+        [("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None)]
+        if zero_budget_mode else [
+            ("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None),
+            ("Cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_API_KEYS, CEREBRAS_TEXT_MODEL, "max_completion_tokens", None),
+            ("OpenAI", "https://api.openai.com/v1/chat/completions", OPENAI_API_KEYS, OPENAI_TEXT_MODEL, "max_completion_tokens", None),
+            ("Mistral", "https://api.mistral.ai/v1/chat/completions", MISTRAL_API_KEYS, MISTRAL_TEXT_MODEL, "max_tokens", None),
+            ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_API_KEYS, OPENROUTER_TEXT_MODEL, "max_tokens", {"X-Title": "Kumar Jarviss"}),
+        ]
+    )
     for provider, url, keys, model, token_param, extra_headers in plan:
         if not keys:
             continue
