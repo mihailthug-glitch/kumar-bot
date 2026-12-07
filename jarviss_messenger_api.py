@@ -172,6 +172,8 @@ def register(app: web.Application, B) -> None:
                     username=body.get("username") if isinstance(body.get("username"), str) else None,
                     avatar=body.get("avatar") if isinstance(body.get("avatar"), dict) else None,
                     remove_avatar=bool(body.get("remove_avatar")),
+                    cover=body.get("cover") if isinstance(body.get("cover"), dict) else None,
+                    remove_cover=bool(body.get("remove_cover")),
                 )
                 if not ok:
                     return reply({"ok": False, "msg": msg}, 400)
