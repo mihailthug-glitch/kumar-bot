@@ -9065,6 +9065,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
 
     # Search only fires for explicit internet requests and likely time-sensitive facts.
     # An unavailable search is context for an honest caveat, not a reason to block chat.
+    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
     search_result = await search_web(text)
     if search_result.context:
         prompt += "\n\n" + search_result.context
