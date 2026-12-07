@@ -9,6 +9,8 @@ class ChatQualityProfileTests(unittest.TestCase):
         enriched = append_russian_only_instruction(base)
         self.assertIn(RUSSIAN_ONLY_INSTRUCTION, enriched)
         self.assertEqual(append_russian_only_instruction(enriched), enriched)
+        self.assertIn("\n\n", enriched)
+        self.assertNotIn("\\n\\n", enriched)
 
     def test_language_rule_also_applies_to_custom_system_prompts(self):
         custom = append_russian_only_instruction("Пользовательский системный запрос")
@@ -17,6 +19,8 @@ class ChatQualityProfileTests(unittest.TestCase):
 
     def test_assistant_language_policy_is_russian_only(self):
         self.assertIn("только на русском языке", RUSSIAN_ONLY_INSTRUCTION)
+        self.assertIn("\n- Всегда отвечай", RUSSIAN_ONLY_INSTRUCTION)
+        self.assertNotIn("\\n-", RUSSIAN_ONLY_INSTRUCTION)
         self.assertIn("Не переключайся на английский или польский", RUSSIAN_ONLY_INSTRUCTION)
         self.assertIn("Если пользователь просит перевод", RUSSIAN_ONLY_INSTRUCTION)
 
