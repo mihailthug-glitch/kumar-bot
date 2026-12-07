@@ -2287,7 +2287,10 @@ async def _gemini_text_completion(
         async_client = getattr(ai_client, "aio", None)
         interactions = getattr(async_client, "interactions", None)
         create_interaction = getattr(interactions, "create", None)
-        if callable(create_interaction):
+        supports_interactions = model_name.lower().startswith(
+            ("gemini-4-", "gemini-3.8-", "gemini-3.6-")
+        )
+        if callable(create_interaction) and supports_interactions:
             interaction = await create_interaction(
                 model=model_name,
                 input=prompt,
@@ -2300,8 +2303,9 @@ async def _gemini_text_completion(
                 return answer.strip()
             raise RuntimeError("empty_gemini_interaction_output")
 
-    # Compatibility path for SDK versions without Interactions, and for
-    # validated screen-image input used by Jarviss. This path remains text-output only.
+    # Compatibility path for older Gemini model families, SDK versions without
+    # Interactions, and validated screen-image input used by Jarviss.
+    # This path remains text-output only.
     config = genai_types.GenerateContentConfig(
         system_instruction=system_prompt,
         temperature=profile.temperature,
@@ -2351,10 +2355,13 @@ async def generate_kumar_reply(
         "и помоги доступным текстовым способом."
     )
 
-    if user_profile is not None:
-        sys_prompt += "\n" + STYLES.get(user_profile["os_settings"].get("ai_style"), "")
-
     profile = classify_chat_request(request_text or prompt, fast_mode=fast_mode)
+    if user_profile is not None:
+        selected_style = user_profile["os_settings"].get("ai_style")
+        # A compact style is a preference for casual replies, not a hard cap on
+        # an explicitly requested analysis, tutorial, comparison or audit.
+        if not (selected_style == "short" and profile.mode in ("reasoning", "deep")):
+            sys_prompt += "\n" + STYLES.get(selected_style, "")
     is_jarvis_assistant = bool(system_override and "голосовой ассистент-Джарвис" in system_override)
     if is_jarvis_assistant:
         # Keep structured Android decisions deterministic while allowing extra
