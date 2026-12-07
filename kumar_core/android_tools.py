@@ -231,7 +231,7 @@ def build_android_tool_registry() -> ToolRegistry:
     registry.register(
         ToolSpec(
             "play_music",
-            "Play a song or artist in a music app on the phone. app is optional: spotify, youtube music, soundcloud, yandex music or youtube. Prefer this over open_url for 'включи музыку/трек X [в приложении]'",
+            "Open search results for a song or artist in a selected music app. app is optional: spotify, youtube music, soundcloud, yandex music or youtube. Use for 'включи музыку/трек X [в приложении]'; the user chooses the track and starts playback"",
             ("query",),
             ("query", "app"),
         ),
