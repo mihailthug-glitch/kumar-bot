@@ -1758,7 +1758,7 @@ def search_archive_memories(chat_id: int, query_text: str) -> str:
     for _score, msg in top_msgs:
         lines.append(f"• [Старое сообщение]: {msg}")
 
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def format_memory_for_prompt(chat_id: int, current_user_id: int | None = None) -> str:
