@@ -19,7 +19,7 @@
 - Selects a request profile: low reasoning for greetings and short group banter, medium for ordinary questions, high for analysis, and extra-high for explicit full audits/deep analysis. Output budgets and timeouts now scale with task complexity.
 - Tries the preferred/best available Gemini model and one supported fallback model before third-party fallbacks.
 - Does not automatically select paid-only Gemini 4 Carbon/Neon models. Default selection remains cost-conscious; setting `GEMINI_TEXT_MODEL` explicitly opts into a chosen model/tier (for example `gemini-4-neon`).
-- Gives private Telegram chats an assistant-first prompt: accuracy, context, useful answers, no artificial word cap, no forced slang, no image generation, and no code generation. Group chats retain the Kumar character.
+- Gives private Telegram chats an assistant-first prompt: accuracy, context, useful answers, no artificial word cap, no forced slang, no image generation, and no code generation. Kumar OS text-command routes for drawing and the `.пик` shortcut are explicitly refused before reaching the image generator; standalone Media Studio stays separate. Group chats retain the Kumar character.
 - Adds conditional DuckDuckGo/Bing RSS search context to regular Telegram chat for explicit web searches and likely current facts. Search failure is passed as a caveat instead of blocking the entire assistant response.
 - Adds game statistics to the prompt only when the user asks for them, and keeps a smaller recent conversation window.
 - Routes Kumar OS personal AI through the shared Gemini-first adaptive assistant before its compatibility provider fallbacks.
