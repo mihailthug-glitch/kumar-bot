@@ -23,6 +23,8 @@ FILE_MIMES = {
     "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
+VIDEO_MIMES = {"video/mp4", "video/webm", "video/3gpp"}
+
 
 # лимиты в БАЙТАХ декодированного файла
 MAX_IMAGE_BYTES = 150_000
@@ -30,6 +32,8 @@ MAX_AVATAR_BYTES = 300_000
 MAX_COVER_BYTES = 600_000
 MAX_VOICE_BYTES = 400_000
 MAX_FILE_BYTES = 400_000
+# Video payload is base64-encoded twice in E2E DMs; keep it under the 1 MB REST body limit.
+MAX_VIDEO_BYTES = 450_000
 
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f‎‏‪-‮⁦-⁩]")
 
@@ -53,6 +57,12 @@ def _magic_ok(mime: str, raw: bytes) -> bool:
         return raw[:6] in (b"GIF87a", b"GIF89a")
     if mime == "image/webp":
         return raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+    if mime == "video/mp4":
+        return len(raw) >= 12 and raw[4:8] == b"ftyp"
+    if mime == "video/webm":
+        return raw.startswith(b"\x1a\x45\xdf\xa3")
+    if mime == "video/3gpp":
+        return len(raw) >= 12 and raw[4:8] == b"ftyp"
     if mime == "application/pdf":
         return raw.startswith(b"%PDF")
     if mime == "application/zip":
@@ -113,6 +123,8 @@ def validate_attachment(msg_type: str, raw: Any) -> dict:
     if msg_type == "voice":
         return validate_media(raw, kinds=VOICE_MIMES, max_bytes=MAX_VOICE_BYTES)
     if msg_type == "file":
+        if isinstance(raw, dict) and str(raw.get("mime") or "").strip().lower() in VIDEO_MIMES:
+            return validate_media(raw, kinds=VIDEO_MIMES, max_bytes=MAX_VIDEO_BYTES)
         return validate_media(raw, kinds=FILE_MIMES, max_bytes=MAX_FILE_BYTES)
     raise RuleError("Неизвестный тип вложения.")
 
