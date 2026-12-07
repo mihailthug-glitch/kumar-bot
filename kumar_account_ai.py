@@ -450,14 +450,11 @@ class AccountAIManager:
             await event.delete()
             return
         if re.search(r"\b(нарисуй|сгенерируй картин|создай изображение)", low):
-            prompt = re.sub(r"^(нарисуй|сгенерируй картинку|создай изображение)\s*", "", q, flags=re.I) or q
-            image_bytes, filename, error = await self.app.generate_kumar_image(prompt[:700])
-            if not image_bytes:
-                await event.edit("⚠️ Не получилось создать изображение: " + str(error or "ошибка")[:200], parse_mode=None)
-                return
-            import io
-            buf = io.BytesIO(image_bytes); buf.name = filename or "kumar.png"
-            await event.edit(file=buf, text="🎨 Готово от Кумара", parse_mode=None)
+            await event.edit(
+                "В текстовом режиме Кумар не создаёт изображения. Могу помочь описать идею, "
+                "стиль или композицию словами.",
+                parse_mode=None,
+            )
             return
         prompt = (q + ("\n\nСообщение, на которое отвечает пользователь:\n" + replied_text if replied_text else "")).strip()
         out = await ask_llm(self.app,
@@ -1054,22 +1051,7 @@ class AccountAIManager:
             return True
 
         if cmd == "пик":
-            if not args:
-                await edit("Напиши, что нарисовать: <code>.пик киберпанк-кебабная ночью под дождём</code>")
-                return True
-            await edit("🎨 Кумар рисует…")
-            try:
-                image_bytes, filename, error = await self.app.generate_kumar_image(args[:700])
-                if not image_bytes:
-                    await edit("⚠️ Не удалось сгенерировать картинку: " + html.escape(str(error or "неизвестная ошибка")[:250]))
-                    return True
-                import io
-                buf = io.BytesIO(image_bytes)
-                buf.name = filename or "kumar.png"
-                await event.edit(file=buf, text="🎨 Готово от Кумара", parse_mode=None)
-            except Exception as exc:
-                print(f"[Account AI image user={own_id}] {type(exc).__name__}")
-                await edit("⚠️ Не удалось отправить картинку. Попробуй другой запрос.")
+            await edit("В текстовом режиме Кумар не создаёт изображения. Могу описать задумку словами.")
             return True
 
         if await self._custom_command(event, own_id, cmd, args):
