@@ -155,11 +155,6 @@ async def run_benchmark(
         search_status = "skipped"
         search_result_count = 0
         search_context = ""
-        if should_search_web(str(case["prompt"])):
-            search = await search_web(str(case["prompt"]))
-            search_status = search.status
-            search_result_count = search.result_count
-            search_context = search.context
 
         record: dict[str, Any] = {
             "id": case["id"],
@@ -188,6 +183,15 @@ async def run_benchmark(
             record["error"] = stop_reason
             results.append(record)
             continue
+
+        if should_search_web(str(case["prompt"])):
+            search = await search_web(str(case["prompt"]))
+            search_status = search.status
+            search_result_count = search.result_count
+            search_context = search.context
+            record["search_status"] = search_status
+            record["search_result_count"] = search_result_count
+            record["search_context"] = search_context
 
         print(f"[{index}/{len(cases)}] {case['id']} | {case['category']} | {profile.mode}", flush=True)
         started = time.perf_counter()
