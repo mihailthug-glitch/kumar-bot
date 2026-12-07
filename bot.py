@@ -35,6 +35,7 @@ from kumar_core.memory import sanitize_memory_suggestions
 from kumar_core.vision import decode_screen_image
 from kumar_core.web_search import search_web
 from kumar_core.chat_quality import ChatGenerationProfile, classify_chat_request, rank_gemini_models
+from kumar_core.memory_retrieval import rank_memory_entries
 
 from kumar_sushnyak import (
     SUSHNYAK_WALK_SECONDS, SUSHNYAK_ATTACK_SECONDS, SUSHNYAK_DEFEND_CHANCE,
@@ -1727,43 +1728,37 @@ async def save_memory_to_storage(force: bool = False, reason: str | None = None)
 
 def search_archive_memories(chat_id: int, query_text: str) -> str:
     mem = get_chat_mem(chat_id)
-    query_stems = extract_stems(query_text)
-    if not query_stems:
-        return ""
+    archive = mem.get("archive", [])
+    msg_log = mem.get("msg_log", [])
+    if not isinstance(archive, list):
+        archive = []
+    if not isinstance(msg_log, list):
+        msg_log = []
 
-    scored_archive = []
-    for entry in mem["archive"]:
-        entry_stems = extract_stems(entry)
-        overlap = len(query_stems & entry_stems)
-        if overlap > 0:
-            scored_archive.append((overlap, entry))
-
-    scored_archive.sort(key=lambda x: x[0], reverse=True)
-    top_archive = [item[1] for item in scored_archive[:8]]
+    # Keep retrieval strictly inside this chat's memory namespace.
+    top_archive = rank_memory_entries(query_text, archive, limit=8)
 
     active_set = set(chat_history[chat_id])
-    scored_msgs = []
-    for raw_msg in mem["msg_log"]:
-        if any(act in raw_msg for act in active_set):
-            continue
-        msg_stems = extract_stems(raw_msg)
-        overlap = len(query_stems & msg_stems)
-        if overlap > 0:
-            scored_msgs.append((overlap, raw_msg))
-
-    scored_msgs.sort(key=lambda x: x[0], reverse=True)
-    top_msgs = [item[1] for item in scored_msgs[:6]]
+    excluded_msgs = [
+        raw_msg for raw_msg in msg_log
+        if any(act and act in raw_msg for act in active_set)
+    ]
+    top_msgs = rank_memory_entries(
+        query_text, msg_log, limit=6, excluded=excluded_msgs
+    )
 
     if not top_archive and not top_msgs:
         return ""
 
-    lines = ["НАЙДЕНО В АРХИВЕ БАЗЫ ДАННЫХ ПО ТЕМЕ РАЗГОВОРА (используй, если спрашивают о прошлом):"]
-    for fact in top_archive:
+    lines = [
+        "НАЙДЕНО В АРХИВЕ ЭТОГО ЧАТА (используй только если это относится к вопросу о прошлом):"
+    ]
+    for _score, fact in top_archive:
         lines.append(f"• [Факт из архива]: {fact}")
-    for msg in top_msgs:
+    for _score, msg in top_msgs:
         lines.append(f"• [Старое сообщение]: {msg}")
 
-    return "\n".join(lines)
+    return "\\n".join(lines)
 
 
 def format_memory_for_prompt(chat_id: int, current_user_id: int | None = None) -> str:
