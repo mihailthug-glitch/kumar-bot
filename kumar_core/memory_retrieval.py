@@ -124,7 +124,7 @@ def exclude_active_messages(
     false positives and duplicate context injection.
     """
     def body(value: str) -> str:
-        text = re.sub(r"^\\[[^]]+\\]\\s*", "", str(value or "").strip())
+        text = re.sub(r"^\[[^]]+\]\s*", "", str(value or "").strip())
         if ": " in text:
             text = text.split(": ", 1)[1]
         return " ".join(text.casefold().split())
