@@ -33,7 +33,7 @@ class ApiTests(unittest.TestCase):
                     r = await c.post("/jarviss/wallet", json={"action": "balance"})
                     self.assertEqual(r.status, 401)
                     r = await c.post("/jarviss/wallet", json={"action": "balance"}, headers={"Authorization": "Bearer acct"})
-                    self.assertEqual((r.status, (await r.json())["code"]), (403, "telegram_required"))
+                    self.assertEqual((r.status, (await r.json())["code"]), (403, "link_required"))
                     r = await c.post("/jarviss/wallet", json={"action": "balance"}, headers=h)
                     self.assertEqual((await r.json())["balance"], 5000)
                     body = {"action": "buy", "item_id": "co_rose", "op_id": "op-http-00001", "price": 1}

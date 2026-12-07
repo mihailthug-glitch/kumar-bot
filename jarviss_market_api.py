@@ -7,7 +7,9 @@ import time
 from aiohttp import web
 
 import jarviss_auth
+import jarviss_accounts
 from kumar_market import Market, MarketError
+from kumar_market_link import Linker, LinkError
 from kumar_webapp import RateLimiter
 
 READ_ACTIONS = {"catalog", "item", "inventory"}
@@ -16,8 +18,16 @@ WRITE_ACTIONS = {"buy", "equip", "admin_upsert"}
 
 def register(app: web.Application, B) -> None:
     market = Market(B)
+    linker = Linker(B)
     limiter = RateLimiter(limit=40, window=10.0)
     buy_limiter = RateLimiter(limit=6, window=10.0)
+    link_limiter = RateLimiter(limit=5, window=60.0)
+
+    def _effective(uid: int) -> int:
+        tg = linker.linked_uid(uid)
+        if tg is None:
+            raise MarketError("Подключи Telegram-аккаунт Kumar, чтобы пользоваться кошельком и магазином.", "link_required", 403)
+        return tg
 
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status, dumps=lambda v: json.dumps(v, ensure_ascii=False))
@@ -53,6 +63,7 @@ def register(app: web.Application, B) -> None:
             return err
         try:
             action = str(body.get("action") or "balance")
+            uid = _effective(uid)
             if action == "balance":
                 return reply(market.wallet(uid))
             if action == "history":
@@ -73,6 +84,20 @@ def register(app: web.Application, B) -> None:
             return err
         action = str(body.get("action") or "catalog")
         try:
+            if action == "link_start":
+                if uid > 0:
+                    return reply({"ok": True, "linked": True})
+                name = await jarviss_accounts.account_username(-uid) or ""
+                if linker.linked_uid(uid):
+                    return reply({"ok": True, "linked": True})
+                if not link_limiter.allow(uid):
+                    raise MarketError("Слишком часто. Подожди минуту.", "rate_limited", 429)
+                res = linker.start(uid, name)
+                await _persist("market_link_start")
+                return reply({"ok": True, "linked": False, **res})
+            if action == "link_status":
+                return reply({"ok": True, "linked": linker.linked_uid(uid) is not None})
+            uid = _effective(uid)
             if action == "catalog":
                 return reply(market.catalog(uid, str(body.get("category") or "")))
             if action == "item":

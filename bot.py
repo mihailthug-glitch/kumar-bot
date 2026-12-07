@@ -430,6 +430,8 @@ def is_owner(user_id: int) -> bool:
 
 
 jarviss_auth.register(dp, bot, is_owner)
+import kumar_market_link
+kumar_market_link.register_bot(dp, sys.modules[__name__])
 
 
 def grant_admin(user_id: int):
