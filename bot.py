@@ -1534,6 +1534,19 @@ async def discover_working_models():
     # The configured model is an explicit opt-in (for example, a paid Neon tier).
     # Without it, prefer the capable free Hydrogen model and don't auto-select
     # paid-only Carbon/Neon models just because the API lists them.
+    # Keep a small, documented text-only safety net. If model discovery
+    # itself fails transiently, Kumar can still try known current stable IDs.
+    text_backups = [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-2.5-flash",
+    ]
+    if GEMINI_TEXT_MODEL:
+        text_backups.insert(0, GEMINI_TEXT_MODEL)
+    for backup_model in text_backups:
+        if backup_model not in found:
+            found.append(backup_model)
+
     ACTIVE_MODELS = rank_gemini_models(
         found,
         preferred_model=GEMINI_TEXT_MODEL,
