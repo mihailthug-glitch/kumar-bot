@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from kumar_core.web_search import _DuckDuckGoParser, search_web, should_search_web
+from kumar_core.web_search import _DuckDuckGoParser, _search_sync, search_web, should_search_web
 
 
 class JarvissWebSearchTests(unittest.TestCase):
@@ -61,6 +61,20 @@ class JarvissWebSearchTests(unittest.TestCase):
         self.assertEqual(parser.results[0]["url"], "https://example.com/phone")
         self.assertIn("Подтверждённая информация", parser.results[0]["snippet"])
 
+
+    def test_falls_back_to_bing_when_duckduckgo_fails(self):
+        results = [{"title": "Bing result", "url": "https://example.com/bing", "snippet": "Fallback result"}]
+        with patch("kumar_core.web_search._search_duckduckgo_sync", side_effect=TimeoutError()), patch("kumar_core.web_search._search_bing_sync", return_value=results):
+            self.assertEqual(_search_sync("test query"), results)
+
+    def test_falls_back_to_bing_when_duckduckgo_returns_empty(self):
+        results = [{"title": "Bing result", "url": "https://example.com/bing", "snippet": "Fallback result"}]
+        with patch("kumar_core.web_search._search_duckduckgo_sync", return_value=[]), patch("kumar_core.web_search._search_bing_sync", return_value=results):
+            self.assertEqual(_search_sync("test query"), results)
+
+    def test_reports_empty_only_after_both_providers_are_empty(self):
+        with patch("kumar_core.web_search._search_duckduckgo_sync", return_value=[]), patch("kumar_core.web_search._search_bing_sync", return_value=[]):
+            self.assertEqual(_search_sync("test query"), [])
 
 if __name__ == "__main__":
     unittest.main()

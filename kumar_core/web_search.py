@@ -11,6 +11,7 @@ import html
 import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from xml.etree import ElementTree
 from urllib.parse import parse_qs, quote_plus, urlparse
 from urllib.request import Request, urlopen
 
@@ -112,30 +113,80 @@ class _DuckDuckGoParser(HTMLParser):
         return value
 
 
-def _search_sync(query: str) -> list[dict[str, str]]:
+def _unique_results(items: list[dict[str, str]], limit: int = 5) -> list[dict[str, str]]:
+    unique: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in items:
+        url = str(item.get("url") or "").strip()
+        title = _DuckDuckGoParser._clean_text(str(item.get("title") or ""))
+        snippet = _DuckDuckGoParser._clean_text(str(item.get("snippet") or ""))
+        if not url.startswith(("https://", "http://")) or not title or url in seen:
+            continue
+        seen.add(url)
+        unique.append({"title": title, "url": url, "snippet": snippet})
+        if len(unique) >= limit:
+            break
+    return unique
+
+
+def _search_duckduckgo_sync(query: str) -> list[dict[str, str]]:
     request = Request(
         "https://html.duckduckgo.com/html/?q=" + quote_plus(query[:240]),
         headers={
-            "User-Agent": "Mozilla/5.0 (compatible; KumarJarviss/1.1; +https://github.com/mihailthug-glitch/Jarviss)",
+            "User-Agent": "Mozilla/5.0 (compatible; KumarJarviss/1.2)",
             "Accept": "text/html",
             "Accept-Language": "ru,en;q=0.8",
         },
     )
-    with urlopen(request, timeout=6) as response:
+    with urlopen(request, timeout=4.5) as response:
         payload = response.read(1_500_000).decode("utf-8", errors="replace")
     parser = _DuckDuckGoParser()
     parser.feed(payload)
-    unique: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for item in parser.results:
-        url = item["url"]
-        if url in seen or not item["title"]:
-            continue
-        seen.add(url)
-        unique.append(item)
-        if len(unique) >= 5:
-            break
-    return unique
+    return _unique_results(parser.results)
+
+
+def _search_bing_sync(query: str) -> list[dict[str, str]]:
+    """Independent Bing RSS endpoint, used when DuckDuckGo is blocked or empty."""
+    request = Request(
+        "https://www.bing.com/search?format=rss&q=" + quote_plus(query[:240]),
+        headers={
+            "User-Agent": "Mozilla/5.0 (compatible; KumarJarviss/1.2)",
+            "Accept": "application/rss+xml, application/xml, text/xml",
+            "Accept-Language": "ru,en;q=0.8",
+        },
+    )
+    with urlopen(request, timeout=4.5) as response:
+        payload = response.read(1_500_000).decode("utf-8", errors="replace")
+    root = ElementTree.fromstring(payload)
+    items: list[dict[str, str]] = []
+    for node in root.findall(".//item"):
+        items.append({
+            "title": node.findtext("title", default=""),
+            "url": node.findtext("link", default=""),
+            "snippet": node.findtext("description", default=""),
+        })
+    return _unique_results(items)
+
+
+def _search_sync(query: str) -> list[dict[str, str]]:
+    """Try independent providers in order; an empty first provider is also a fallback."""
+    failures: list[str] = []
+    providers = (
+        ("DuckDuckGo", _search_duckduckgo_sync),
+        ("Bing RSS", _search_bing_sync),
+    )
+    for name, provider in providers:
+        try:
+            results = provider(query)
+            if results:
+                print(f"[Jarviss web search] provider={name} results={len(results)}")
+                return results
+            failures.append(f"{name}:empty")
+        except Exception as exc:
+            failures.append(f"{name}:{type(exc).__name__}")
+            print(f"[Jarviss web search] provider={name} failed: {type(exc).__name__}: {str(exc)[:100]}")
+    print("[Jarviss web search] all providers exhausted: " + ", ".join(failures))
+    return []
 
 
 @dataclass(frozen=True)
@@ -152,10 +203,10 @@ async def search_web(query: str) -> SearchOutcome:
     try:
         results = await asyncio.wait_for(
             asyncio.to_thread(_search_sync, query),
-            timeout=7.0,
+            timeout=10.5,
         )
     except Exception as exc:
-        print(f"[Jarviss web search] unavailable: {type(exc).__name__}: {str(exc)[:120]}")
+        print(f"[Jarviss web search] exhausted: {type(exc).__name__}: {str(exc)[:120]}")
         return SearchOutcome(
             status="unavailable",
             context=(
