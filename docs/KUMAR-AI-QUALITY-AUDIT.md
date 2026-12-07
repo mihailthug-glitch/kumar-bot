@@ -11,7 +11,8 @@
 4. **Context contained irrelevant game data.** Personal game statistics were included in every request, whether or not the user asked about Napas, authority, kebabs, or other in-game values.
 5. **The main Telegram conversation did not receive web-search context.** The web search adapter was connected to Jarviss, not the regular chat handler.
 6. **Kumar OS personal AI had a separate provider order.** Its helper tried Groq before Gemini, so it bypassed the main assistant's best available Gemini-first route.
-7. **Memory retrieval is still lexical.** Archive lookup uses truncated word stems and overlap rather than semantic retrieval. This remains a separate quality limitation and should be addressed with a private per-user retrieval layer and evaluation set.\n8. **The Kumar Core Groq fallback had obsolete model IDs.** It rejected GPT-OSS 120B/20B even though Groq currently documents both as production models, while its fallback defaults included older Llama 3.1/3.3 model IDs that Groq says were deprecated for developer/free usage in August 2026.
+7. **Memory retrieval was too primitive.** Archive lookup used truncated word stems and raw overlap, missing inflections and ranking common words too highly.
+8. **The Kumar Core Groq fallback had obsolete model IDs.** It rejected GPT-OSS 120B/20B even though Groq currently documents both as production models, while its fallback defaults included older Llama 3.1/3.3 model IDs that Groq says were deprecated for developer/free usage in August 2026.
 
 ## Changes in this patch
 
@@ -23,7 +24,9 @@
 - Adds conditional DuckDuckGo/Bing RSS search context to regular Telegram chat for explicit web searches and likely current facts. Search failure is passed as a caveat instead of blocking the entire assistant response.
 - Adds game statistics to the prompt only when the user asks for them, and keeps a smaller recent conversation window.
 - Routes Kumar OS personal AI through the shared Gemini-first adaptive assistant before its compatibility provider fallbacks.
-- Replaces raw archive overlap with a dependency-free BM25-style local ranker, including Russian/English normalization, inverse-document-frequency weighting, query coverage and phrase boosts. Retrieval remains scoped to the current chat; recent active messages are excluded from the old-message pool.\\n- Adds deterministic tests for task classification, model ranking, thinking configuration, archive retrieval, and fallback model IDs.\n- Refreshes Kumar Core's Groq fallback list to current supported GPT-OSS production IDs and removes the retired Llama IDs. These Groq fallbacks are billed models, not guaranteed free-tier capacity.
+- Replaces raw archive overlap with a dependency-free BM25-style local ranker, including Russian/English normalization, inverse-document-frequency weighting, query coverage and phrase boosts. Retrieval remains scoped to the current chat; recent active messages are excluded from the old-message pool.\
+- Adds deterministic tests for task classification, model ranking, thinking configuration, archive retrieval, and fallback model IDs.
+- Refreshes Kumar Core's Groq fallback list to current supported GPT-OSS production IDs and removes the retired Llama IDs. These Groq fallbacks are billed models, not guaranteed free-tier capacity.
 
 ## Important limits
 
