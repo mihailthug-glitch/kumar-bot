@@ -50,4 +50,4 @@ jobs:
       - name: Compile music room sources
         run: python -m py_compile kumar_music_rooms.py test_kumar_music_rooms.py
       - name: Test login/password accounts, music rooms, and Kumar Core
-        run: python -m unittest test_jarviss_accounts test_kumar_music_rooms test_kumar_core test_kumar_core_fallback test_jarviss_web_search test_kumar_chat_quality test_kumar_memory_retrieval -v
+        run: python -m unittest test_jarviss_accounts test_kumar_music_rooms test_kumar_core test_kumar_core_fallback test_jarviss_web_search test_kumar_chat_quality test_kumar_memory_retrieval test_kumar_ru_benchmark -v
