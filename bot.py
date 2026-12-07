@@ -10357,7 +10357,7 @@ async def jarvis_handler(request):
     screen = str(data.get("screen", ""))[:3000]
     history = str(data.get("history", ""))[:1500]
     try:
-        step = max(0, min(5, int(data.get("step", 0) or 0)))
+        step = max(0, min(9, int(data.get("step", 0) or 0)))
     except (TypeError, ValueError):
         step = 0
     memory_ctx = str(data.get("memory", ""))[:2500]
@@ -10406,7 +10406,7 @@ async def jarvis_stream_handler(request):
     screen = str(data.get("screen", ""))[:3000]
     history = str(data.get("history", ""))[:1500]
     try:
-        step = max(0, min(5, int(data.get("step", 0) or 0)))
+        step = max(0, min(9, int(data.get("step", 0) or 0)))
     except (TypeError, ValueError):
         step = 0
     memory_ctx = str(data.get("memory", ""))[:2500]
