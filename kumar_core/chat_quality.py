@@ -130,3 +130,12 @@ def rank_gemini_models(
         ranked.remove(previous)
         ranked.insert(0, previous)
     return ranked[: max(1, int(limit))]
+
+
+
+def append_russian_only_instruction(system_prompt: str) -> str:
+    """Apply the Russian-only response rule to every assistant route."""
+    base = str(system_prompt or "").strip()
+    if RUSSIAN_ONLY_INSTRUCTION in base:
+        return base
+    return f"{base}\n\n{RUSSIAN_ONLY_INSTRUCTION}" if base else RUSSIAN_ONLY_INSTRUCTION
