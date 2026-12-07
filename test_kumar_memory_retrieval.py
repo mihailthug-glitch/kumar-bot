@@ -1,6 +1,6 @@
 import unittest
 
-from kumar_core.memory_retrieval import rank_memory_entries, tokenize
+from kumar_core.memory_retrieval import exclude_active_messages, rank_memory_entries, tokenize
 
 
 class MemoryRetrievalTests(unittest.TestCase):
@@ -37,6 +37,18 @@ class MemoryRetrievalTests(unittest.TestCase):
     def test_limit_and_deterministic_ties(self):
         entries = ["про работу", "про работу", "про работу"]
         self.assertEqual(len(rank_memory_entries("работа", entries, limit=2)), 2)
+
+    def test_active_messages_are_excluded_by_exact_body(self):
+        active = ["Misha [id:123]: Я работаю на складе", "Кумар Напасович: Принял"]
+        archived = [
+            "[07.12 10:00] Misha: Я работаю на складе",
+            "[07.12 10:01] Misha: Я работаю на складе уже год",
+            "[07.12 10:02] Кумар Напасович: Принял",
+        ]
+        self.assertEqual(
+            exclude_active_messages(active, archived),
+            ["[07.12 10:01] Misha: Я работаю на складе уже год"],
+        )
 
     def test_short_social_text_has_no_noise_tokens(self):
         self.assertEqual(tokenize("это как и что"), [])
