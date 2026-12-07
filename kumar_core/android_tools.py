@@ -18,6 +18,13 @@ def _text(value: str, field: str, limit: int) -> str:
     return value
 
 
+def _safe_press_target(text: str, risky_click: re.Pattern) -> dict[str, str]:
+    value = _text(text, "text", 100)
+    if risky_click.search(value):
+        raise ValueError("risky_long_press_target_is_not_allowed")
+    return {"type": "long_press", "text": value}
+
+
 def _target(contact: str = "", phone: str = "", username: str = "") -> dict[str, str]:
     values = {}
     if contact:
@@ -224,7 +231,7 @@ def build_android_tool_registry() -> ToolRegistry:
     registry.register(
         ToolSpec(
             "play_music",
-            "Play a song or artist in a music app on the phone. app is optional: spotify, youtube music, soundcloud, yandex music or youtube. Prefer this over open_url for 'включи музыку/трек X [в приложении]'",
+            "Open search results for a song or artist in a selected music app. app is optional: spotify, youtube music, soundcloud, yandex music or youtube. Use for 'включи музыку/трек X [в приложении]'; the user chooses the track and starts playback",
             ("query",),
             ("query", "app"),
         ),
@@ -234,6 +241,57 @@ def build_android_tool_registry() -> ToolRegistry:
     registry.register(
         ToolSpec("search", "Search the web in Google", ("query",), ("query",)),
         lambda query: {"type": "search", "query": _text(query, "query", 200)},
+    )
+
+    settings_targets = {
+        "internet", "wifi", "bluetooth", "nfc", "volume", "display",
+        "location", "battery", "privacy", "security", "sound", "apps",
+    }
+
+    def settings_panel(target):
+        value = _text(target, "target", 32).lower()
+        if value not in settings_targets:
+            raise ValueError("settings_target_is_invalid")
+        return {"type": "settings_panel", "target": value}
+
+    registry.register(
+        ToolSpec(
+            "settings_panel",
+            "Open Android settings panel: internet, wifi, bluetooth, nfc, volume, display, location, battery, privacy, security, sound or apps. User changes the setting manually.",
+            ("target",), ("target",),
+        ),
+        settings_panel,
+    )
+
+    registry.register(
+        ToolSpec(
+            "app_info",
+            "Open Android system settings for an installed app (permissions, storage, notifications). Does not change settings by itself.",
+            ("name",), ("name",),
+        ),
+        lambda name: {"type": "app_info", "name": _text(name, "name", 80)},
+    )
+
+    registry.register(
+        ToolSpec(
+            "maps_search",
+            "Search a place or address in the installed maps app. Opens results; user chooses destination or navigation.",
+            ("query",), ("query",),
+        ),
+        lambda query: {"type": "maps_search", "query": _text(query, "query", 200)},
+    )
+
+    registry.register(
+        ToolSpec(
+            "share_text",
+            "Open Android Sharesheet with prepared text. User chooses the app and recipient and confirms sending manually.",
+            ("text",), ("text", "subject"), RiskLevel.MEDIUM,
+        ),
+        lambda text, subject="": {
+            "type": "share_text",
+            "text": _text(text, "text", 2000),
+            **({"subject": _text(subject, "subject", 120)} if subject else {}),
+        },
     )
 
     # On-screen actions work only with screen context enabled on the phone. The phone blocks banking apps,
@@ -258,6 +316,26 @@ def build_android_tool_registry() -> ToolRegistry:
             RiskLevel.MEDIUM,
         ),
         click,
+    )
+
+    registry.register(
+        ToolSpec(
+            "long_press",
+            "Long-press a visible on-screen element by exact visible text to open a context menu. Never for destructive or confirmation controls.",
+            ("text",), ("text",), RiskLevel.MEDIUM,
+        ),
+        lambda text: _safe_press_target(text, risky_click),
+    )
+
+    def swipe(dir):
+        direction = _text(dir, "dir", 8).lower()
+        if direction not in {"up", "down", "left", "right"}:
+            raise ValueError("swipe_direction_is_invalid")
+        return {"type": "swipe", "dir": direction}
+
+    registry.register(
+        ToolSpec("swipe", "Swipe the current screen up, down, left or right", ("dir",), ("dir",)),
+        swipe,
     )
 
     registry.register(

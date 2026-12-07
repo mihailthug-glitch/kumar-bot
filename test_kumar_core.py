@@ -99,6 +99,41 @@ class AndroidToolBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(app.result, {"type": "play_music", "query": "кизару дежавю", "app": "soundcloud"})
         self.assertFalse((await registry.execute(ToolCall("play_music", {"query": "  "}))).ok)
 
+    async def test_settings_panel_only_accepts_known_targets(self):
+        registry = build_android_tool_registry()
+        result = await registry.execute(ToolCall("settings_panel", {"target": "wifi"}))
+        self.assertTrue(result.ok)
+        self.assertEqual(result.result, {"type": "settings_panel", "target": "wifi"})
+        invalid = await registry.execute(ToolCall("settings_panel", {"target": "root_shell"}))
+        self.assertEqual(invalid.status, "error")
+
+    async def test_app_info_and_maps_search_build_android_actions(self):
+        registry = build_android_tool_registry()
+        app = await registry.execute(ToolCall("app_info", {"name": "Telegram"}))
+        self.assertEqual(app.result, {"type": "app_info", "name": "Telegram"})
+        maps = await registry.execute(ToolCall("maps_search", {"query": "Wroclaw airport"}))
+        self.assertEqual(maps.result, {"type": "maps_search", "query": "Wroclaw airport"})
+
+    async def test_share_text_opens_user_confirmed_sharesheet(self):
+        registry = build_android_tool_registry()
+        result = await registry.execute(ToolCall("share_text", {"text": "Hello", "subject": "Greeting"}))
+        self.assertTrue(result.ok)
+        self.assertEqual(result.result, {"type": "share_text", "text": "Hello", "subject": "Greeting"})
+        self.assertEqual((await registry.execute(ToolCall("share_text", {"text": "  "}))).status, "error")
+
+    async def test_long_press_and_swipe_are_validated_screen_actions(self):
+        registry = build_android_tool_registry()
+        hold = await registry.execute(ToolCall("long_press", {"text": "More options"}))
+        self.assertTrue(hold.ok)
+        self.assertEqual(hold.result, {"type": "long_press", "text": "More options"})
+        blocked = await registry.execute(ToolCall("long_press", {"text": "Delete chat"}))
+        self.assertEqual(blocked.status, "error")
+        swipe = await registry.execute(ToolCall("swipe", {"dir": "left"}))
+        self.assertTrue(swipe.ok)
+        self.assertEqual(swipe.result, {"type": "swipe", "dir": "left"})
+        invalid = await registry.execute(ToolCall("swipe", {"dir": "diagonal"}))
+        self.assertEqual(invalid.status, "error")
+
     async def test_youtube_search_opens_encoded_results_page(self):
         registry = build_android_tool_registry()
         result = await registry.execute(ToolCall("youtube_search", {"query": "кизару & live"}))
