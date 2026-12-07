@@ -212,14 +212,18 @@ async def run_benchmark(
         results.append(record)
 
     close_async = getattr(getattr(client, "aio", None), "aclose", None)
-    if callable(close_async):
-        closed = close_async()
-        if hasattr(closed, "__await__"):
-            await closed
-    else:
-        close_sync = getattr(client, "close", None)
-        if callable(close_sync):
-            close_sync()
+    try:
+        if callable(close_async):
+            closed = close_async()
+            if hasattr(closed, "__await__"):
+                await closed
+        else:
+            close_sync = getattr(client, "close", None)
+            if callable(close_sync):
+                close_sync()
+    except Exception:
+        # Do not discard completed benchmark results because the HTTP client failed to close.
+        pass
     return results
 
 
@@ -235,7 +239,7 @@ def _write_outputs(
         "schema_version": 1,
         "language": "Русский",
         "model": model,
-        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "case_count": len(results),
         "completed_count": sum(item["status"] == "ok" for item in results),
         "error_count": sum(item["status"] == "error" for item in results),
