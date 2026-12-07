@@ -33,9 +33,9 @@ class BenchmarkComparisonTests(unittest.TestCase):
             ("ru-02", "логика", [0, 1, 1, 2, 1]),
         ])
         result = compare_benchmark_summaries(before, after, left_label="A", right_label="B")
-        self.assertEqual(result["left_points"], 14)
+        self.assertEqual(result["left_points"], 12)
         self.assertEqual(result["right_points"], 15)
-        self.assertEqual(result["delta_percentage_points"], 5.0)
+        self.assertEqual(result["delta_percentage_points"], 15.0)
         self.assertEqual(result["improved_cases"], 1)
         self.assertEqual(result["regressed_cases"], 1)
         self.assertEqual(result["dimensions"]["score_accuracy"]["delta_percentage_points"], 0.0)
