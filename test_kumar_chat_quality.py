@@ -69,7 +69,7 @@ class GeminiModelRankingTests(unittest.TestCase):
 
     def test_stale_last_model_does_not_override_quality_order(self):
         ranked = rank_gemini_models(
-            ["gemini-4-hydrogen", "gemini-3.5-flash"],
+            ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash"],
             last_working_model="gemini-3.5-flash",
         )
         self.assertEqual(ranked[0], "gemini-4-hydrogen")
