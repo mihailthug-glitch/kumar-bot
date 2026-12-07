@@ -43,3 +43,27 @@ class RussianQualityBenchmarkDatasetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from kumar_core.benchmark_scoring import SCORE_FIELDS, score_benchmark_rows
+
+
+class RussianBenchmarkScoringTests(unittest.TestCase):
+    def test_scores_are_aggregated_across_categories(self):
+        rows = [
+            {"id": "ru-01", "category": "объяснение", **{field: "2" for field in SCORE_FIELDS}},
+            {"id": "ru-02", "category": "расчёты", **{field: "1" for field in SCORE_FIELDS}},
+        ]
+        summary = score_benchmark_rows(rows)
+        self.assertEqual(summary["points"], 15)
+        self.assertEqual(summary["maximum"], 20)
+        self.assertEqual(summary["percentage"], 75.0)
+        self.assertEqual(summary["categories"]["объяснение"]["percentage"], 100.0)
+
+    def test_incomplete_or_out_of_range_scores_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "не заполнена оценка"):
+            score_benchmark_rows([{"id": "ru-03", "category": "логика"}])
+        invalid = {"id": "ru-04", "category": "логика", **{field: "2" for field in SCORE_FIELDS}}
+        invalid["score_russian"] = "3"
+        with self.assertRaisesRegex(ValueError, "должна быть 0, 1 или 2"):
+            score_benchmark_rows([invalid])
