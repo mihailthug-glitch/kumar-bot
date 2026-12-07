@@ -17,9 +17,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from google import genai
-from google.genai import types as genai_types
-
 from kumar_core.chat_quality import (
     append_russian_only_instruction,
     classify_chat_request,
@@ -104,6 +101,8 @@ async def _call_model(
             raise RuntimeError("Gemini вернула пустой текстовый ответ")
         return answer.strip(), _usage_summary(response)
 
+    from google.genai import types as genai_types
+
     config = genai_types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT,
         temperature=generation_profile.temperature,
@@ -141,12 +140,17 @@ async def run_benchmark(
     model: str,
     cases: list[dict[str, Any]],
     timeout_override: float | None = None,
+    client_factory: Any = None,
 ) -> list[dict[str, Any]]:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("Не задан GEMINI_API_KEY. Ключ не сохраняется в файле результатов.")
 
-    client = genai.Client(api_key=api_key)
+    if client_factory is None:
+        from google import genai
+
+        client_factory = genai.Client
+    client = client_factory(api_key=api_key)
     results: list[dict[str, Any]] = []
     stop_reason = ""
     for index, case in enumerate(cases, 1):
@@ -325,6 +329,27 @@ async def _main_async(args: argparse.Namespace) -> int:
     return 0 if all(item["status"] == "ok" for item in results) else 1
 
 
+
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Нужно целое положительное число") from exc
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("Значение должно быть больше нуля")
+    return parsed
+
+
+def _positive_float(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Нужно положительное число") from exc
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("Значение должно быть больше нуля")
+    return parsed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Живой русскоязычный тест качества Кумара")
     parser.add_argument(
@@ -332,9 +357,9 @@ def main() -> int:
         default=os.environ.get("KUMAR_BENCHMARK_MODEL") or os.environ.get("GEMINI_TEXT_MODEL") or "gemini-4-hydrogen",
         help="Gemini-модель для единого сравнимого прогона",
     )
-    parser.add_argument("--limit", type=int, default=0, help="Проверить только первые N сценариев")
+    parser.add_argument("--limit", type=_positive_int, default=0, help="Проверить только первые N сценариев")
     parser.add_argument("--case", action="append", help="Проверить конкретный ID, например ru-21; можно указывать несколько раз")
-    parser.add_argument("--timeout", type=float, help="Единый тайм-аут одного запроса в секундах")
+    parser.add_argument("--timeout", type=_positive_float, help="Единый тайм-аут одного запроса в секундах")
     parser.add_argument("--output", help="Путь к JSON-отчёту; CSV создаётся рядом")
     args = parser.parse_args()
     try:
