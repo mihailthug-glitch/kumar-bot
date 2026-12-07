@@ -10274,7 +10274,7 @@ async def jarvis_handler(request):
     )
     web_context = await maybe_search_web(text)
     if web_context:
-        prompt += "\\n\\n" + web_context
+        prompt += "\n\n" + web_context
     gemini_contents = _jarvis_gemini_contents(prompt, data.get("screen_image"))
     # Kumar Core now owns the full Gemini -> decision -> policy -> tool pipeline.
     result = await _jarvis_run_prompt(prompt, model_input=gemini_contents)
@@ -10314,7 +10314,7 @@ async def jarvis_stream_handler(request):
 
     web_context = await maybe_search_web(text)
     if web_context:
-        prompt += "\\n\\n" + web_context
+        prompt += "\n\n" + web_context
 
     response = web.StreamResponse(
         status=200,
