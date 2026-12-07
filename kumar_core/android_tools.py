@@ -18,6 +18,13 @@ def _text(value: str, field: str, limit: int) -> str:
     return value
 
 
+def _safe_press_target(text: str, risky_click: re.Pattern) -> dict[str, str]:
+    value = _text(text, "text", 100)
+    if risky_click.search(value):
+        raise ValueError("risky_long_press_target_is_not_allowed")
+    return {"type": "long_press", "text": value}
+
+
 def _target(contact: str = "", phone: str = "", username: str = "") -> dict[str, str]:
     values = {}
     if contact:
@@ -309,6 +316,26 @@ def build_android_tool_registry() -> ToolRegistry:
             RiskLevel.MEDIUM,
         ),
         click,
+    )
+
+    registry.register(
+        ToolSpec(
+            "long_press",
+            "Long-press a visible on-screen element by exact visible text to open a context menu. Never for destructive or confirmation controls.",
+            ("text",), ("text",), RiskLevel.MEDIUM,
+        ),
+        lambda text: _safe_press_target(text, risky_click),
+    )
+
+    def swipe(dir):
+        direction = _text(dir, "dir", 8).lower()
+        if direction not in {"up", "down", "left", "right"}:
+            raise ValueError("swipe_direction_is_invalid")
+        return {"type": "swipe", "dir": direction}
+
+    registry.register(
+        ToolSpec("swipe", "Swipe the current screen up, down, left or right", ("dir",), ("dir",)),
+        swipe,
     )
 
     registry.register(
