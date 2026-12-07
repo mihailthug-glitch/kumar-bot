@@ -1,9 +1,20 @@
 import unittest
 
-from kumar_core.chat_quality import RUSSIAN_ONLY_INSTRUCTION, classify_chat_request, rank_gemini_models
+from kumar_core.chat_quality import RUSSIAN_ONLY_INSTRUCTION, append_russian_only_instruction, classify_chat_request, rank_gemini_models
 
 
 class ChatQualityProfileTests(unittest.TestCase):
+    def test_language_rule_is_appended_to_every_prompt_and_not_duplicated(self):
+        base = "Базовая инструкция Кумара"
+        enriched = append_russian_only_instruction(base)
+        self.assertIn(RUSSIAN_ONLY_INSTRUCTION, enriched)
+        self.assertEqual(append_russian_only_instruction(enriched), enriched)
+
+    def test_language_rule_also_applies_to_custom_system_prompts(self):
+        custom = append_russian_only_instruction("Пользовательский системный запрос")
+        self.assertTrue(custom.startswith("Пользовательский системный запрос"))
+        self.assertIn("только на русском языке", custom)
+
     def test_assistant_language_policy_is_russian_only(self):
         self.assertIn("только на русском языке", RUSSIAN_ONLY_INSTRUCTION)
         self.assertIn("Не переключайся на английский или польский", RUSSIAN_ONLY_INSTRUCTION)
