@@ -53,6 +53,8 @@ class RussianBenchmarkScoringTests(unittest.TestCase):
         self.assertEqual(summary["maximum"], 20)
         self.assertEqual(summary["percentage"], 75.0)
         self.assertEqual(summary["categories"]["объяснение"]["percentage"], 100.0)
+        self.assertEqual(summary["dimensions"]["score_accuracy"]["percentage"], 75.0)
+        self.assertEqual(summary["cases"][0]["scores"]["score_russian"], 2)
 
     def test_incomplete_or_out_of_range_scores_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "не заполнена оценка"):
@@ -61,6 +63,26 @@ class RussianBenchmarkScoringTests(unittest.TestCase):
         invalid["score_russian"] = "3"
         with self.assertRaisesRegex(ValueError, "должна быть 0, 1 или 2"):
             score_benchmark_rows([invalid])
+
+
+    def test_empty_and_duplicate_reports_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Нет сценариев"):
+            score_benchmark_rows([])
+        full = {"id": "ru-05", "category": "логика", **{field: "2" for field in SCORE_FIELDS}}
+        with self.assertRaisesRegex(ValueError, "повторяется ID"):
+            score_benchmark_rows([full, full])
+
+    def test_fractional_scores_are_rejected_instead_of_truncated(self):
+        invalid = {"id": "ru-06", "category": "логика", **{field: "2" for field in SCORE_FIELDS}}
+        invalid["score_accuracy"] = "1.5"
+        with self.assertRaisesRegex(ValueError, "должна быть 0, 1 или 2"):
+            score_benchmark_rows([invalid])
+
+    def test_reviewer_notes_are_preserved(self):
+        row = {"id": "ru-07", "category": "стиль", "review_notes": "Неестественная формулировка"}
+        row.update({field: "1" for field in SCORE_FIELDS})
+        result = score_benchmark_rows([row])
+        self.assertEqual(result["cases"][0]["review_notes"], "Неестественная формулировка")
 
 if __name__ == "__main__":
     unittest.main()
