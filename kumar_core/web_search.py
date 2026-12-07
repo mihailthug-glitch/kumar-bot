@@ -208,7 +208,7 @@ def _search_bing_sync(query: str) -> list[dict[str, str]]:
             "Accept-Language": "ru,en;q=0.8",
         },
     )
-    with urlopen(request, timeout=4.5) as response:
+    with urlopen(request, timeout=3.8) as response:
         payload = response.read(1_500_000).decode("utf-8", errors="replace")
     root = ElementTree.fromstring(payload)
     items: list[dict[str, str]] = []
