@@ -3,6 +3,8 @@ import re
 import unittest
 from pathlib import Path
 
+from kumar_core.benchmark_scoring import SCORE_FIELDS, score_benchmark_rows
+
 
 BENCHMARK_PATH = Path(__file__).parent / "benchmarks" / "kumar_ru_quality.json"
 with BENCHMARK_PATH.open(encoding="utf-8") as handle:
@@ -40,14 +42,6 @@ class RussianQualityBenchmarkDatasetTests(unittest.TestCase):
         self.assertNotIn("напиши код", combined)
         self.assertNotIn("сгенерируй код", combined)
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-from kumar_core.benchmark_scoring import SCORE_FIELDS, score_benchmark_rows
-
-
 class RussianBenchmarkScoringTests(unittest.TestCase):
     def test_scores_are_aggregated_across_categories(self):
         rows = [
@@ -67,3 +61,6 @@ class RussianBenchmarkScoringTests(unittest.TestCase):
         invalid["score_russian"] = "3"
         with self.assertRaisesRegex(ValueError, "должна быть 0, 1 или 2"):
             score_benchmark_rows([invalid])
+
+if __name__ == "__main__":
+    unittest.main()
