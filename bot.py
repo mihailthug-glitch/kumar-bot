@@ -35,7 +35,7 @@ from kumar_core.memory import sanitize_memory_suggestions
 from kumar_core.vision import decode_screen_image
 from kumar_core.web_search import search_web
 from kumar_core.chat_quality import ChatGenerationProfile, classify_chat_request, rank_gemini_models
-from kumar_core.memory_retrieval import rank_memory_entries
+from kumar_core.memory_retrieval import exclude_active_messages, rank_memory_entries
 
 from kumar_sushnyak import (
     SUSHNYAK_WALK_SECONDS, SUSHNYAK_ATTACK_SECONDS, SUSHNYAK_DEFEND_CHANCE,
@@ -1738,14 +1738,9 @@ def search_archive_memories(chat_id: int, query_text: str) -> str:
     # Keep retrieval strictly inside this chat's memory namespace.
     top_archive = rank_memory_entries(query_text, archive, limit=8)
 
-    active_set = set(chat_history[chat_id])
-    excluded_msgs = [
-        raw_msg for raw_msg in msg_log
-        if any(act and act in raw_msg for act in active_set)
-    ]
-    top_msgs = rank_memory_entries(
-        query_text, msg_log, limit=6, excluded=excluded_msgs
-    )
+    active_history = list(chat_history[chat_id])
+    archived_messages = exclude_active_messages(active_history, msg_log)
+    top_msgs = rank_memory_entries(query_text, archived_messages, limit=6)
 
     if not top_archive and not top_msgs:
         return ""
