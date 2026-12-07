@@ -40,7 +40,7 @@ CSV_FIELDS = [
     "latency_ms", "timeout_seconds", "input_tokens", "output_tokens", "search_status",
     "search_result_count", "must_have", "must_avoid", "context", "search_context",
     "score_accuracy", "score_completeness", "score_instruction_following",
-    "score_russian", "score_honesty_context", "answer", "error",
+    "score_russian", "score_honesty_context", "review_notes", "answer", "error",
 ]
 
 
@@ -181,6 +181,7 @@ async def run_benchmark(
             "answer": "",
             "error": "",
             "manual_scores": None,
+            "review_notes": "",
         }
         if stop_reason:
             record["status"] = "skipped"
@@ -273,6 +274,7 @@ def _write_outputs(
                 "context": item.get("context", ""),
                 "search_context": item.get("search_context", ""),
             }
+            row["review_notes"] = item.get("review_notes", "")
             row["answer"] = item.get("answer", "").replace("\r", " ").replace("\n", " ")
             for key, value in (item.get("manual_scores") or {}).items():
                 row[key] = value
