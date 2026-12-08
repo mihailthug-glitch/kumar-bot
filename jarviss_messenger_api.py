@@ -730,14 +730,18 @@ def register(app: web.Application, B) -> None:
                             continue
                         event = {"t": "call_signal", "call_id": call_id, "from": int(uid),
                                  "kind": kind, "data": payload}
-                        target_uid = payload.get("to")
-                        if target_uid is not None:
+                        if "to" in payload:
                             try:
-                                target_uid = int(target_uid)
+                                target_uid = int(payload.get("to"))
                             except (TypeError, ValueError):
-                                target_uid = None
-                            recipients = ({target_uid} if target_uid in call.get("joined", set())
-                                          and target_uid != int(uid) else set())
+                                await ws.send_json({"t": "call_error", "call_id": call_id,
+                                                    "msg": "Некорректный адресат сигнала."})
+                                continue
+                            if target_uid == int(uid) or target_uid not in call.get("joined", set()):
+                                await ws.send_json({"t": "call_error", "call_id": call_id,
+                                                    "msg": "Адресат не участвует в звонке."})
+                                continue
+                            recipients = {target_uid}
                         else:
                             recipients = set(call.get("joined", set())) - {int(uid)}
                         for recipient in recipients:
