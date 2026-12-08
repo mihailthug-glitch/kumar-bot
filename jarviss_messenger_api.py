@@ -381,11 +381,12 @@ def register(app: web.Application, B) -> None:
             result = KumarMessenger(B).act(uid, body)
             await api._save()
 
-            if action in ("open_dm", "create_group"):
+            if action in ("open_dm", "create_group", "add_members"):
                 conv = result.get("conversation") if isinstance(result, dict) else None
-                if conv and conv.get("id"):
-                    await hub.publish(B, str(conv["id"]), {
-                        "t": "conversation", "conv_id": str(conv["id"])
+                changed_cid = str((conv or {}).get("id") or body.get("conv_id") or "")
+                if changed_cid:
+                    await hub.publish(B, changed_cid, {
+                        "t": "conversation", "conv_id": changed_cid
                     })
             if getattr(B, "_tg_outbox", None):
                 try:
