@@ -171,7 +171,7 @@ def _pack_message(B, msg: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
         "edited_ts": msg.get("edited_ts") or 0,
         "deleted": deleted,
         "pinned": bool(msg.get("pinned")),
-        "status": ctx.status(msg) if author_id == int(viewer) else None,
+        "status": ("sent" if (author_id == int(viewer) and (root(B).get("conversations") or {}).get(str(msg.get("conv_id") or ""), {}).get("type") == "global") else ctx.status(msg)) if author_id == int(viewer) else None,
         "call": msg.get("call") if msg.get("type") == "call" else None,
         "expires": msg.get("expires") or None,
         "poll": _pack_poll(msg, viewer) if msg.get("type") == "poll" and not deleted else None,
