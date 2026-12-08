@@ -496,8 +496,10 @@ def register(app: web.Application, B) -> None:
                               if (str(k).lstrip("-").isdigit() and not (v or {}).get("left"))}
                 if int(uid) not in member_ids:
                     return reply({"ok": False, "msg": "Ты не участник этого чата."}, 403)
-                if len(member_ids) != 2:
-                    return reply({"ok": False, "msg": "Пока доступны звонки один на один. Групповые звонки появятся после подключения mesh-соединений."}, 400)
+                if len(member_ids) < 2:
+                    return reply({"ok": False, "msg": "В чате должно быть минимум два участника для звонка."}, 400)
+                if len(member_ids) > 8:
+                    return reply({"ok": False, "msg": "Групповой звонок поддерживает максимум 8 участников."}, 400)
                 participants = set(member_ids)
                 now = time.time()
                 for old_id, old_call in list(hub.calls.items()):
@@ -719,9 +721,17 @@ def register(app: web.Application, B) -> None:
                             continue
                         event = {"t": "call_signal", "call_id": call_id, "from": int(uid),
                                  "kind": kind, "data": payload}
-                        for recipient in tuple(call.get("joined", set())):
-                            if recipient == int(uid):
-                                continue
+                        target_uid = payload.get("to")
+                        if target_uid is not None:
+                            try:
+                                target_uid = int(target_uid)
+                            except (TypeError, ValueError):
+                                target_uid = None
+                            recipients = ({target_uid} if target_uid in call.get("joined", set())
+                                          and target_uid != int(uid) else set())
+                        else:
+                            recipients = set(call.get("joined", set())) - {int(uid)}
+                        for recipient in recipients:
                             for peer_ws in tuple(hub.clients.get(recipient, ())):
                                 try:
                                     await peer_ws.send_json(event)
