@@ -215,6 +215,29 @@ class MarketTests(unittest.TestCase):
         row = [i for i in self.M.catalog(1)["items"] if i["id"] == "co_rose"][0]
         self.assertEqual((row["status"], row["owned"]), ("owned", True))
 
+    def test_jarviss_profile_reads_market_style_from_linked_telegram_wallet(self):
+        from kumar_identity import public_user
+        from kumar_market_link import Linker
+
+        app_uid, telegram_uid = -71, 71
+        app_econ = self.B.get_user_economy(app_uid)
+        telegram_econ = self.B.get_user_economy(telegram_uid)
+        telegram_econ["balance"] = 100_000
+        Linker(self.B)._st()["links"][str(app_uid)] = telegram_uid
+
+        self.M.purchase(telegram_uid, "ef_flame", "op-linked-flame-01")
+        self.M.purchase(telegram_uid, "fr_neon", "op-linked-frame-01")
+        self.M.purchase(telegram_uid, "co_gold", "op-linked-color-01")
+        self.M.equip(telegram_uid, "ef_flame", True)
+        self.M.equip(telegram_uid, "fr_neon", True)
+        self.M.equip(telegram_uid, "co_gold", True)
+
+        profile = public_user(self.B, app_uid, viewer_id=app_uid, econ=app_econ)
+        style = profile.get("market") or {}
+        self.assertEqual(style.get("effect", {}).get("value"), "flame")
+        self.assertEqual(style.get("frame", {}).get("value"), "neon")
+        self.assertEqual(style.get("color", {}).get("value"), "#f5c451")
+
 
 if __name__ == "__main__":
     unittest.main()

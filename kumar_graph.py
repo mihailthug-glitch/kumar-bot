@@ -53,6 +53,10 @@ def is_friend(B, a, b) -> bool:
 
 def is_following(B, viewer, target) -> bool:
     try:
+        if int(viewer) < 0 or int(target) < 0:
+            s = social_root(B)
+            fol = s.get("standalone_following") or {}
+            return _uid(target) in (fol.get(_uid(viewer)) or [])
         fol = (B.get_global_data().get("kumreddit") or {}).get("following") or {}
         lst = fol.get(_player_key(viewer), [])
         return _player_key(target) in lst if isinstance(lst, list) else False
@@ -95,6 +99,34 @@ def follow(B, viewer: int, target: int, enabled: bool = True, *, force: bool = F
     if not force and is_blocked(B, viewer, target):
         raise RuleError("Действие недоступно: пользователь в блоке.")
     was_following = is_following(B, viewer, target)
+    if int(viewer) < 0 or int(target) < 0:
+        from kumar_social_util import rate_limit
+        if enabled and not force and not was_following:
+            rate_limit(B, viewer, "follow", 30, 60)
+            try:
+                priv = (B.get_user_economy(int(target)).get("privacy") or {})
+                if priv.get("profile_public") is False and not is_friend(B, viewer, target):
+                    raise RuleError("Профиль приватный — отправь заявку в друзья.")
+            except RuleError:
+                raise
+            except Exception:
+                pass
+        fol = social_root(B).setdefault("standalone_following", {})
+        own = fol.setdefault(_uid(viewer), [])
+        if enabled and _uid(target) not in own:
+            own.append(_uid(target))
+        elif not enabled and _uid(target) in own:
+            own.remove(_uid(target))
+        try:
+            econ = B.get_user_economy(int(viewer))
+            econ["following_count"] = len(own)
+            target_econ = B.get_user_economy(int(target))
+            target_econ["followers_count"] = sum(
+                1 for values in fol.values() if _uid(target) in values
+            )
+        except Exception:
+            pass
+        return {"target": int(target), "following": is_following(B, viewer, target), "ok": True}
     if enabled and not force and not was_following:
         from kumar_social_util import rate_limit
         rate_limit(B, viewer, "follow", 30, 60)
@@ -432,15 +464,20 @@ def relation_summary(B, viewer: int, target: int) -> dict:
     """Отношение viewer → target для UI профиля."""
     if int(viewer) == int(target):
         return {"self": True}
+    s = social_root(B)
+    index = s.get("request_index") or {}
+    pending_out_id = str(index.get(f"{_uid(viewer)}:{_uid(target)}") or "")
+    pending_in_id = str(index.get(f"{_uid(target)}:{_uid(viewer)}") or "")
     return {
         "self": False,
         "following": is_following(B, viewer, target),
         "followed_by": is_following(B, target, viewer),
         "friends": is_friend(B, viewer, target),
         "blocked": is_blocked(B, viewer, target),
-        "blocked_by_me": _uid(target) in (social_root(B).get("blocks") or {}).get(_uid(viewer), []),
-        "pending_out": f"{_uid(viewer)}:{_uid(target)}" in (social_root(B).get("request_index") or {}),
-        "pending_in": f"{_uid(target)}:{_uid(viewer)}" in (social_root(B).get("request_index") or {}),
+        "blocked_by_me": _uid(target) in (s.get("blocks") or {}).get(_uid(viewer), []),
+        "pending_out": bool(pending_out_id),
+        "pending_in": bool(pending_in_id),
+        "request_id": pending_in_id,
     }
 
 
@@ -454,7 +491,12 @@ class SocialGraph:
         body = body or {}
         section = str(body.get("section") or "overview")
         from kumar_social_util import safe_int
-        target = safe_int(body.get("target"), uid, 1, 10**15)
+        try:
+            target = int(body.get("target", uid))
+        except (TypeError, ValueError):
+            raise RuleError("Пользователь не найден.")
+        if target == 0 or abs(target) > 10**15:
+            raise RuleError("Пользователь не найден.")
         limit = safe_int(body.get("limit"), 50, 1, 100)
         if section in ("friends", "followers", "following", "overview", "common") and not can_view_profile(self.B, uid, target):
             raise RuleError("Профиль приватный.")
