@@ -17,6 +17,9 @@ from kumar_graph import is_blocked
 from kumar_os_roles import can_social
 from kumar_social_util import clean_text, rate_limit, safe_int, validate_attachment
 
+GLOBAL_CHAT_ID = "kumar-global-chat"
+GLOBAL_CHAT_TITLE = "Kumar CHAT"
+
 MAX_MESSAGE_LEN = 4000
 MAX_E2E_LEN = 900_000          # opaque ciphertext blob of an end-to-end encrypted message
 ALLOWED_TTL = (0, 30, 300, 3600, 86400, 604800)  # disappearing-message timers, seconds
@@ -157,7 +160,7 @@ def _pack_message(B, msg: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
     return {
         "id": msg.get("id"),
         "conv_id": msg.get("conv_id"),
-        "author": ctx.user(author_id) if author_id else None,
+        "author": (msg.get("system_author") if author_id == 0 else ctx.user(author_id)),
         "type": msg.get("type") or "text",
         "text": "" if deleted else (msg.get("text") or ""),
         "media": None if deleted else msg.get("media"),
@@ -367,6 +370,53 @@ def create_group(B, viewer: int, title: str, member_ids: list | None = None, ava
         }
         _add_to_index(m, u, cid)
     return _pack_conv(B, m, cid, viewer)
+
+
+def ensure_global_chat(B, user_ids: list[int] | None = None) -> dict:
+    """Create the single shared Kumar CHAT room and attach all known app accounts."""
+    m = root(B)
+    cid = GLOBAL_CHAT_ID
+    now = _now()
+    conversations = m.setdefault("conversations", {})
+    if cid not in conversations:
+        conversations[cid] = {
+            "id": cid, "type": "global", "title": GLOBAL_CHAT_TITLE,
+            "avatar": None, "created_ts": now, "updated_ts": now,
+            "created_by": 0, "system": True,
+        }
+    m.setdefault("messages", {}).setdefault(cid, [])
+    members = m.setdefault("members", {}).setdefault(cid, {})
+    # The current authenticated identity is always attached, even if account enumeration is unavailable.
+    ids = {int(x) for x in (user_ids or []) if int(x) != 0}
+    for uid in ids:
+        key = _uid(uid)
+        info = members.get(key)
+        if not info or info.get("left"):
+            members[key] = {
+                "role": "member", "joined_ts": now, "last_read_ts": now,
+                "last_read_id": "", "muted": False, "archived": False, "left": False,
+            }
+        _add_to_index(m, uid, cid)
+    return _pack_conv(B, m, cid, next(iter(ids)) if ids else 0)
+
+
+def send_system_message(B, text: str) -> dict:
+    """Append a server-authored KUMAR announcement; clients cannot choose this author."""
+    m = root(B)
+    cid = GLOBAL_CHAT_ID
+    conv = _get_conv(m, cid)
+    clean = clean_text(text, 1000)
+    if not clean:
+        raise RuleError("Сообщение не может быть пустым.")
+    now = _now()
+    msg = {
+        "id": uuid.uuid4().hex, "conv_id": cid, "author": 0,
+        "system_author": {"id": 0, "name": "KUMAR", "nickname": "KUMAR", "system": True},
+        "type": "text", "text": clean, "created": now, "reactions": {},
+    }
+    m.setdefault("messages", {}).setdefault(cid, []).append(msg)
+    conv["updated_ts"] = now
+    return {"message": msg, "ok": True}
 
 
 def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dict:
