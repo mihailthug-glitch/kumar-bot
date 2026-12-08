@@ -550,7 +550,7 @@ def register(app: web.Application, B) -> None:
                         try: await peer_ws.send_json(event)
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "conv_id": conv_id,
-                    "participants": sorted(participants), "joined": [int(uid)], "video": call["video"],
+                    "participants": sorted(participants), "joined": [int(uid)], "self_uid": int(uid), "video": call["video"],
                     "ice_servers": _ice_servers(int(uid))}})
             if action in ("join", "decline", "leave", "end", "state"):
                 call = hub.calls.get(call_id)
@@ -609,7 +609,7 @@ def register(app: web.Application, B) -> None:
                         try: await peer_ws.send_json(notice)
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "joined": sorted(call["joined"]),
-                    "participants": sorted(call["participants"]), "ended": call["ended"],
+                    "participants": sorted(call["participants"]), "self_uid": int(uid), "ended": call["ended"],
                     "ice_servers": _ice_servers(int(uid))}})
             if action == "invite":
                 return reply({"ok": False, "msg": "Добавление участников в активный звонок появится вместе с групповым WebRTC mesh."}, 409)
