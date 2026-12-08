@@ -183,6 +183,12 @@ def register(app: web.Application, B) -> None:
                         return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
                     entry = B.get_user_economy(target).get("e2ee_pub") or {}
                     result = {"ok": True, "key": str(entry.get("key") or ""), "ts": float(entry.get("ts") or 0)}
+                elif section == "e2ee_backup":
+                    # The backup is already encrypted on the client with a user-held
+                    # recovery phrase. The server stores only opaque ciphertext.
+                    entry = B.get_user_economy(int(uid)).get("e2ee_backup") or {}
+                    result = {"ok": True, "backup": str(entry.get("blob") or ""),
+                              "updated_ts": float(entry.get("ts") or 0)}
                 elif section in ("relation", "requests", "friends", "followers", "following", "common"):
                     from kumar_graph import SocialGraph
                     target = body.get("target", uid)
@@ -325,6 +331,15 @@ def register(app: web.Application, B) -> None:
                 await api._save()
                 return reply({"ok": True, "enabled": bool(econ.get("social_intro_music_enabled", True)),
                               "has_music": bool(econ.get("social_intro_music"))})
+            if action == "e2ee_backup_set":
+                blob = str(body.get("backup") or "").strip()
+                if not blob.startswith("e2b1:") or len(blob) > 8192 or not blob.isascii():
+                    return reply({"ok": False, "msg": "Некорректная резервная копия ключа."}, 400)
+                B.get_user_economy(int(uid))["e2ee_backup"] = {
+                    "blob": blob, "ts": time.time(),
+                }
+                await api._save()
+                return reply({"ok": True})
             if action == "e2ee_set_key":
                 key = str(body.get("key") or "").strip()
                 try:
