@@ -115,7 +115,7 @@ def register(app: web.Application, B) -> None:
                         except (TypeError, ValueError):
                             match_id = None
                         break
-            if match_id is not None and match_id != int(owner_uid) and match_id not in seen:
+            if match_id is not None and match_id not in seen:
                 resolved.append(match_id)
                 seen.add(match_id)
         return resolved
@@ -362,7 +362,14 @@ def register(app: web.Application, B) -> None:
                 # Resolve @usernames server-side so Android and API callers share one
                 # canonical identity mapping. Numeric IDs remain backward compatible.
                 body = dict(body)
+                requested_names = {
+                    str(x or "").strip().lstrip("@").lower()
+                    for x in (body.get("member_usernames") or [])
+                    if str(x or "").strip()
+                }
                 usernames = await resolve_group_usernames(uid, body.get("member_usernames") or [])
+                if len(usernames) != len(requested_names):
+                    return reply({"ok": False, "msg": "Не удалось найти один или несколько @username. Проверь написание и попробуй снова."}, 404)
                 body["members"] = list(body.get("members") or []) + usernames
                 for raw_member in body.get("members") or []:
                     try:
