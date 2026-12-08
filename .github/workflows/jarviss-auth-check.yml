@@ -58,6 +58,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: Install API test dependency
+        run: python -m pip install aiohttp
       - name: Compile Python sources
         run: python -m py_compile bot.py kumar_account_tools.py kumar_account_ai.py jarviss_auth.py jarviss_accounts.py jarviss_messenger_api.py kumar_messenger.py kumar_social.py kumar_social_util.py test_kumar_social_util.py test_jarviss_social_graph_api.py kumar_core/*.py score_kumar_ru_benchmark.py compare_kumar_ru_benchmarks.py test_kumar_core.py test_kumar_core_fallback.py test_jarviss_web_search.py test_kumar_chat_quality.py test_kumar_memory_retrieval.py test_kumar_ru_benchmark.py test_kumar_live_benchmark.py run_kumar_ru_benchmark.py
       - name: Compile music room sources
