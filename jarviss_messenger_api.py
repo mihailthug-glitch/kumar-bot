@@ -87,6 +87,39 @@ def register(app: web.Application, B) -> None:
             print(f"[Jarviss Messenger] auth error: {type(exc).__name__}")
             return None
 
+    async def resolve_group_usernames(owner_uid: int, names) -> list[int]:
+        """Resolve exact @usernames to stable Messenger IDs (negative IDs for login accounts)."""
+        resolved = []
+        seen = set()
+        for raw in names or []:
+            username = str(raw or "").strip().lstrip("@").lower()
+            if not username or len(username) > 32:
+                continue
+            match_id = None
+            # Login/password accounts live in PostgreSQL and use negative Messenger IDs.
+            accounts = await jarviss_accounts.search_accounts(username, 30)
+            for account in accounts:
+                if str(account.get("username") or "").lower() == username:
+                    match_id = -int(account["account_id"])
+                    break
+            # Telegram/Kumar profiles are resolved through the same public discovery index
+            # used by the app's people search, never by trusting a client-supplied ID.
+            if match_id is None:
+                found = KumarDiscover(B).view(owner_uid, {
+                    "section": "search", "q": username, "limit": 30,
+                })
+                for card in found.get("users") or []:
+                    if str(card.get("username") or "").lower() == username:
+                        try:
+                            match_id = int(card.get("id"))
+                        except (TypeError, ValueError):
+                            match_id = None
+                        break
+            if match_id is not None and match_id != int(owner_uid) and match_id not in seen:
+                resolved.append(match_id)
+                seen.add(match_id)
+        return resolved
+
     async def messenger_handler(request):
         uid = await authenticate(request)
         if uid is None:
@@ -110,12 +143,14 @@ def register(app: web.Application, B) -> None:
             if body.get("view") is True or body.get("_view") is True:
                 section = str(body.get("section") or "list").strip().lower()
                 if section == "list":
-                    known_ids = await jarviss_accounts.list_account_ids()
-                    # Login/password accounts use negative Messenger IDs; the current
-                    # Telegram or app identity is attached as well.
-                    awaitable_ids = [-int(x) for x in known_ids]
-                    awaitable_ids.append(int(uid))
-                    kumar_messenger.ensure_global_chat(B, awaitable_ids)
+                    # Avoid a full PostgreSQL account scan on every chat-list refresh.
+                    # Existing users are attached lazily the first time they open Messenger.
+                    global_members = (kumar_messenger.root(B).get("members") or {}).get(
+                        kumar_messenger.GLOBAL_CHAT_ID
+                    ) or {}
+                    if str(int(uid)) not in global_members or global_members[str(int(uid))].get("left"):
+                        kumar_messenger.ensure_global_chat(B, [int(uid)])
+                        await api._save()
                 if section == "users":
                     query = str(body.get("q") or "").strip().lstrip("@")[:32].lower()
                     limit = max(1, min(30, int(body.get("limit") or 20)))
@@ -308,8 +343,12 @@ def register(app: web.Application, B) -> None:
                     return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
                 if target_uid < 0 and not await jarviss_accounts.account_exists(-target_uid):
                     return reply({"ok": False, "msg": "Аккаунт Kumar не найден."}, 404)
-            elif action == "create_group":
-                # Negative ids belong exclusively to registered login/password accounts.
+            elif action in ("create_group", "add_members"):
+                # Resolve @usernames server-side so Android and API callers share one
+                # canonical identity mapping. Numeric IDs remain backward compatible.
+                body = dict(body)
+                usernames = await resolve_group_usernames(uid, body.get("member_usernames") or [])
+                body["members"] = list(body.get("members") or []) + usernames
                 for raw_member in body.get("members") or []:
                     try:
                         member_uid = int(raw_member)
