@@ -202,6 +202,13 @@ def register(app: web.Application, B) -> None:
                         admin_sessions.pop(old_token, None)
                 admin_sessions[token] = (int(uid), now + 12 * 60 * 60)
                 return reply({"ok": True, "admin_token": token, "expires_in": 43200})
+            if action == "admin_check":
+                token = str(body.get("admin_token") or "")
+                session = admin_sessions.get(token)
+                if not session or session[0] != int(uid) or session[1] <= time.monotonic():
+                    admin_sessions.pop(token, None)
+                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                return reply({"ok": True, "admin": True})
             if action == "admin_send_global":
                 token = str(body.get("admin_token") or "")
                 session = admin_sessions.get(token)
