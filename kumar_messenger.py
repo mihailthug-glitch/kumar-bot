@@ -114,10 +114,12 @@ def _rate_check(B, uid: int) -> None:
 class _Ctx:
     """Кэш на один API-вызов: карточки пользователей (защита от N+1) и позиции участников."""
 
-    def __init__(self, B, viewer: int, m: dict, cid: str):
+    def __init__(self, B, viewer: int, m: dict, cid: str, user_cache: dict[int, dict] | None = None):
         self.B, self.viewer = B, int(viewer)
         self.members = (m.get("members") or {}).get(cid) or {}
-        self._users: dict[int, dict] = {}
+        # A list response shares this cache across conversations, avoiding repeated
+        # public-profile/economy lookups for the same people in many chats.
+        self._users = user_cache if user_cache is not None else {}
 
     def user(self, uid: int) -> dict:
         uid = int(uid)
@@ -206,9 +208,9 @@ def _unread_count(info: dict, msgs: list, viewer: int) -> int:
                if float(x.get("created") or 0) > since and not x.get("deleted") and int(x.get("author") or 0) != v)
 
 
-def _pack_conv(B, m: dict, cid: str, viewer: int) -> dict:
+def _pack_conv(B, m: dict, cid: str, viewer: int, user_cache: dict[int, dict] | None = None) -> dict:
     conv = _get_conv(m, cid)
-    ctx = _Ctx(B, viewer, m, cid)
+    ctx = _Ctx(B, viewer, m, cid, user_cache)
     members = ctx.members
     my = members.get(_uid(viewer)) or {}
     msgs = m.get("messages", {}).get(cid) or []
@@ -423,6 +425,7 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dic
     m = root(B)
     ids = _user_convs(m, viewer)
     out = []
+    user_cache: dict[int, dict] = {}
     for cid in ids:
         try:
             conv = _get_conv(m, cid)
@@ -432,7 +435,7 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dic
         info["last_delivered_ts"] = _now()
         if info.get("archived") and not include_archived:
             continue
-        out.append(_pack_conv(B, m, cid, viewer))
+        out.append(_pack_conv(B, m, cid, viewer, user_cache))
     out.sort(key=lambda c: -float(c.get("updated_ts") or 0))
     total_unread = sum(int(c.get("unread") or 0) for c in out)
     return {"conversations": out, "unread_total": total_unread, "ok": True}
