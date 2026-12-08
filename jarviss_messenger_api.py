@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import time
 from collections import defaultdict
@@ -70,6 +71,9 @@ def register(app: web.Application, B) -> None:
     limiter = RateLimiter(limit=60, window=10.0)
     # ICE candidates can arrive in short bursts; keep a separate WebSocket guard.
     signal_limiter = RateLimiter(limit=120, window=10.0)
+    admin_login_limiter = RateLimiter(limit=5, window=300.0)
+    admin_sessions: dict[str, tuple[int, float]] = {}
+    global_announce_limiter = RateLimiter(limit=5, window=60.0)
 
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status,
@@ -105,6 +109,13 @@ def register(app: web.Application, B) -> None:
                 pass
             if body.get("view") is True or body.get("_view") is True:
                 section = str(body.get("section") or "list").strip().lower()
+                if section == "list":
+                    known_ids = await jarviss_accounts.list_account_ids()
+                    # Login/password accounts use negative Messenger IDs; the current
+                    # Telegram or app identity is attached as well.
+                    awaitable_ids = [-int(x) for x in known_ids]
+                    awaitable_ids.append(int(uid))
+                    kumar_messenger.ensure_global_chat(B, awaitable_ids)
                 if section == "users":
                     query = str(body.get("q") or "").strip().lstrip("@")[:32].lower()
                     limit = max(1, min(30, int(body.get("limit") or 20)))
@@ -174,6 +185,50 @@ def register(app: web.Application, B) -> None:
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action == "admin_login":
+                password = str(body.get("password") or "")
+                expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "")
+                if not expected:
+                    return reply({"ok": False, "msg": "Админ-доступ не настроен на сервере."}, 503)
+                if not admin_login_limiter.allow(int(uid)):
+                    return reply({"ok": False, "msg": "Слишком много попыток. Попробуй через 5 минут."}, 429)
+                if not hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8")):
+                    return reply({"ok": False, "msg": "Неверный админ-пароль."}, 403)
+                # Opaque server-side session, bound to the authenticated Kumar account.
+                token = secrets.token_urlsafe(32)
+                now = time.monotonic()
+                for old_token, (_, expires) in list(admin_sessions.items()):
+                    if expires <= now:
+                        admin_sessions.pop(old_token, None)
+                admin_sessions[token] = (int(uid), now + 12 * 60 * 60)
+                return reply({"ok": True, "admin_token": token, "expires_in": 43200})
+            if action == "admin_check":
+                token = str(body.get("admin_token") or "")
+                session = admin_sessions.get(token)
+                if not session or session[0] != int(uid) or session[1] <= time.monotonic():
+                    admin_sessions.pop(token, None)
+                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                return reply({"ok": True, "admin": True})
+            if action == "admin_send_global":
+                token = str(body.get("admin_token") or "")
+                session = admin_sessions.get(token)
+                now = time.monotonic()
+                if not session or session[0] != int(uid) or session[1] <= now:
+                    admin_sessions.pop(token, None)
+                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                if not global_announce_limiter.allow(int(uid)):
+                    return reply({"ok": False, "msg": "Слишком часто. Подожди минуту."}, 429)
+                known_ids = await jarviss_accounts.list_account_ids()
+                all_ids = [-int(x) for x in known_ids]
+                all_ids.append(int(uid))
+                kumar_messenger.ensure_global_chat(B, all_ids)
+                result = kumar_messenger.send_system_message(B, body.get("text") or "")
+                await api._save()
+                await hub.publish(B, kumar_messenger.GLOBAL_CHAT_ID, {
+                    "t": "message", "conv_id": kumar_messenger.GLOBAL_CHAT_ID,
+                    "message": kumar_messenger._pack_message(B, result["message"], int(uid)),
+                })
+                return reply({"ok": True, "message": "Объявление отправлено."})
             if action in ("follow", "unfollow", "friend_request", "friend_accept", "friend_reject",
                           "friend_remove", "block", "unblock"):
                 from kumar_graph import SocialGraph
