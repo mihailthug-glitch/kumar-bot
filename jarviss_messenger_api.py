@@ -592,8 +592,10 @@ def register(app: web.Application, B) -> None:
                     call["joined"].discard(int(uid))
                     if action in ("leave", "decline"):
                         call["participants"].discard(int(uid))
-                    # A one-to-one call cannot remain active with only one joined peer.
-                    if action == "end" or len(call["joined"]) < 2:
+                    # In a group mesh, a participant leaving must not terminate
+                    # the call for everyone else. End only when the caller explicitly
+                    # ends it or no participants remain connected.
+                    if action == "end" or not call["joined"]:
                         call["ended"] = True
                         call["participants"].clear()
                         await log_call(call, action, int(uid))
