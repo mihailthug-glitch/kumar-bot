@@ -225,6 +225,15 @@ async def search_accounts(query: str, limit: int = 20) -> list[dict]:
     return [{"account_id": int(row["id"]), "username": str(row["username"])} for row in rows]
 
 
+async def list_account_ids() -> list[int]:
+    """Return every registered login/password account id for the shared Kumar CHAT room."""
+    if _POOL is None:
+        return []
+    async with _POOL.acquire() as conn:
+        rows = await conn.fetch("SELECT id FROM jarviss_accounts ORDER BY id")
+    return [int(row["id"]) for row in rows]
+
+
 async def account_username(account_id: int) -> str | None:
     """Return a registered app username for its positive database account id."""
     if _POOL is None:
