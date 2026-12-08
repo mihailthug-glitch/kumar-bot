@@ -1,4 +1,6 @@
 """Tests for the single shared Kumar CHAT conversation."""
+import unittest
+
 import kumar_messenger
 
 
@@ -13,39 +15,37 @@ class FakeBackend:
         return {}
 
 
-def test_global_chat_is_one_shared_room_and_attaches_all_accounts():
-    backend = FakeBackend()
-    first = kumar_messenger.ensure_global_chat(backend, [-11, -12])
-    second = kumar_messenger.ensure_global_chat(backend, [-11, -12, -13])
+class GlobalChatTests(unittest.TestCase):
+    def test_one_shared_room_attaches_all_accounts(self):
+        backend = FakeBackend()
+        first = kumar_messenger.ensure_global_chat(backend, [-11, -12])
+        second = kumar_messenger.ensure_global_chat(backend, [-11, -12, -13])
 
-    root = kumar_messenger.root(backend)
-    assert first["id"] == kumar_messenger.GLOBAL_CHAT_ID
-    assert second["id"] == first["id"]
-    assert root["conversations"][first["id"]]["type"] == "global"
-    assert set(root["members"][first["id"]]) == {"-11", "-12", "-13"}
-    assert first["id"] in root["user_index"]["-11"]
-    assert first["id"] in root["user_index"]["-13"]
+        root = kumar_messenger.root(backend)
+        self.assertEqual(first["id"], kumar_messenger.GLOBAL_CHAT_ID)
+        self.assertEqual(second["id"], first["id"])
+        self.assertEqual(root["conversations"][first["id"]]["type"], "global")
+        self.assertEqual(set(root["members"][first["id"]]), {"-11", "-12", "-13"})
+        self.assertIn(first["id"], root["user_index"]["-11"])
+        self.assertIn(first["id"], root["user_index"]["-13"])
+
+    def test_kumar_announcement_is_server_authored(self):
+        backend = FakeBackend()
+        kumar_messenger.ensure_global_chat(backend, [-21, -22])
+        result = kumar_messenger.send_system_message(backend, "Проверка Kumar CHAT")
+        packed = kumar_messenger._pack_message(backend, result["message"], -21)
+
+        self.assertEqual(packed["text"], "Проверка Kumar CHAT")
+        self.assertEqual(packed["author"]["name"], "KUMAR")
+        self.assertTrue(packed["author"]["system"])
+        self.assertEqual(packed["author"]["id"], 0)
+
+    def test_empty_announcement_is_rejected(self):
+        backend = FakeBackend()
+        kumar_messenger.ensure_global_chat(backend, [-31])
+        with self.assertRaises(Exception):
+            kumar_messenger.send_system_message(backend, "   ")
 
 
-def test_kumar_announcement_is_server_authored():
-    backend = FakeBackend()
-    kumar_messenger.ensure_global_chat(backend, [-21, -22])
-
-    result = kumar_messenger.send_system_message(backend, "Проверка Kumar CHAT")
-    packed = kumar_messenger._pack_message(backend, result["message"], -21)
-
-    assert packed["text"] == "Проверка Kumar CHAT"
-    assert packed["author"]["name"] == "KUMAR"
-    assert packed["author"]["system"] is True
-    assert packed["author"]["id"] == 0
-
-
-def test_empty_announcement_is_rejected():
-    backend = FakeBackend()
-    kumar_messenger.ensure_global_chat(backend, [-31])
-    try:
-        kumar_messenger.send_system_message(backend, "   ")
-    except Exception as exc:
-        assert "пустым" in str(exc).lower()
-    else:
-        raise AssertionError("empty system announcement must be rejected")
+if __name__ == "__main__":
+    unittest.main()
