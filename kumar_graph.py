@@ -464,15 +464,20 @@ def relation_summary(B, viewer: int, target: int) -> dict:
     """Отношение viewer → target для UI профиля."""
     if int(viewer) == int(target):
         return {"self": True}
+    s = social_root(B)
+    index = s.get("request_index") or {}
+    pending_out_id = str(index.get(f"{_uid(viewer)}:{_uid(target)}") or "")
+    pending_in_id = str(index.get(f"{_uid(target)}:{_uid(viewer)}") or "")
     return {
         "self": False,
         "following": is_following(B, viewer, target),
         "followed_by": is_following(B, target, viewer),
         "friends": is_friend(B, viewer, target),
         "blocked": is_blocked(B, viewer, target),
-        "blocked_by_me": _uid(target) in (social_root(B).get("blocks") or {}).get(_uid(viewer), []),
-        "pending_out": f"{_uid(viewer)}:{_uid(target)}" in (social_root(B).get("request_index") or {}),
-        "pending_in": f"{_uid(target)}:{_uid(viewer)}" in (social_root(B).get("request_index") or {}),
+        "blocked_by_me": _uid(target) in (s.get("blocks") or {}).get(_uid(viewer), []),
+        "pending_out": bool(pending_out_id),
+        "pending_in": bool(pending_in_id),
+        "request_id": pending_in_id,
     }
 
 
