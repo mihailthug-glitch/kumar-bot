@@ -524,7 +524,7 @@ def register(app: web.Application, B) -> None:
                 call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
                         "caller_name": str(caller_name)[:80],
                         "participants": participants, "invitees": sorted(participants - {int(uid)}),
-                        "joined": {int(uid)},
+                        "group": len(participants) > 2, "joined": {int(uid)},
                         "created": now, "invite_expires_at": invite_expires_at,
                         "ended": False, "video": bool(body.get("video"))}
                 hub.calls[call_id] = call
@@ -595,7 +595,9 @@ def register(app: web.Application, B) -> None:
                     # In a group mesh, a participant leaving must not terminate
                     # the call for everyone else. End only when the caller explicitly
                     # ends it or no participants remain connected.
-                    if action == "end" or not call["joined"]:
+                    if action == "end" or not call["joined"] or (
+                        not call.get("group") and len(call["joined"]) < 2
+                    ):
                         call["ended"] = True
                         call["participants"].clear()
                         await log_call(call, action, int(uid))
