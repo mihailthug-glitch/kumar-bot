@@ -71,6 +71,113 @@ def register(app: web.Application, B) -> None:
     # ICE candidates can arrive in short bursts; keep a separate WebSocket guard.
     signal_limiter = RateLimiter(limit=120, window=10.0)
 
+    def social_graph():
+        root = B.get_global_data().setdefault("jarviss_social", {})
+        root.setdefault("friends", {})
+        root.setdefault("requests", [])
+        root.setdefault("blocks", {})
+        return root
+
+    def relationship_view(viewer_id: int, target_id: int) -> dict:
+        from kumar_social import Kumreddit, player_key
+        graph = social_graph()
+        friends = graph["friends"]
+        requests = graph["requests"]
+        blocks = graph["blocks"]
+        viewer_key, target_key = str(int(viewer_id)), str(int(target_id))
+        viewer_friends = set(str(x) for x in friends.get(viewer_key, []))
+        target_friends = set(str(x) for x in friends.get(target_key, []))
+        outgoing = next((r for r in requests if int(r.get("from") or 0) == int(viewer_id)
+                        and int(r.get("to") or 0) == int(target_id)), None)
+        incoming = next((r for r in requests if int(r.get("from") or 0) == int(target_id)
+                        and int(r.get("to") or 0) == int(viewer_id)), None)
+        blocked_by_me = str(int(target_id)) in set(str(x) for x in blocks.get(viewer_key, []))
+        blocked = str(int(viewer_id)) in set(str(x) for x in blocks.get(target_key, []))
+        follows = set(str(x) for x in (Kumreddit(B).data.get("following") or {}).get(player_key(viewer_id), []))
+        return {
+            "friends": viewer_key in target_friends and target_key in viewer_friends,
+            "pending_out": bool(outgoing),
+            "pending_in": bool(incoming),
+            "request_id": str((incoming or {}).get("id") or ""),
+            "following": player_key(target_id) in follows,
+            "blocked_by_me": blocked_by_me,
+            "blocked": blocked,
+        }
+
+    def social_action(viewer_id: int, body: dict) -> dict:
+        from kumar_social import Kumreddit, player_key
+        graph = social_graph()
+        friends, requests, blocks = graph["friends"], graph["requests"], graph["blocks"]
+        action = str(body.get("action") or "").strip().lower()
+        try:
+            target_id = int(body.get("target"))
+        except (TypeError, ValueError):
+            raise RuleError("Пользователь не найден.")
+        if target_id == int(viewer_id):
+            raise RuleError("Нельзя выполнить это действие со своим профилем.")
+        target_econ = B.get_user_economy(target_id)
+        if not target_econ and target_id >= 0:
+            raise RuleError("Пользователь не найден.")
+        viewer_key, target_key = str(int(viewer_id)), str(target_id)
+        viewer_friends = set(str(x) for x in friends.get(viewer_key, []))
+        target_friends = set(str(x) for x in friends.get(target_key, []))
+        viewer_blocks = set(str(x) for x in blocks.get(viewer_key, []))
+        target_blocks = set(str(x) for x in blocks.get(target_key, []))
+        if action in ("friend_request", "friend_accept", "friend_remove", "follow", "unfollow", "block", "unblock"):
+            if action == "friend_request":
+                privacy = target_econ.get("privacy") or {}
+                if not privacy.get("allow_friend_requests", True):
+                    raise RuleError("Этот пользователь запретил заявки в друзья.")
+                if target_key in viewer_blocks or viewer_key in target_blocks:
+                    raise RuleError("Взаимодействие ограничено блокировкой.")
+                if target_key in viewer_friends and viewer_key in target_friends:
+                    return {"ok": True, "msg": "Вы уже друзья."}
+                if any(int(r.get("from") or 0) == int(viewer_id) and int(r.get("to") or 0) == target_id for r in requests):
+                    return {"ok": True, "msg": "Заявка уже отправлена."}
+                request_id = secrets.token_hex(12)
+                requests.append({"id": request_id, "from": int(viewer_id), "to": target_id, "created": time.time()})
+                return {"ok": True, "request_id": request_id}
+            if action == "friend_accept":
+                request_id = str(body.get("request_id") or "")
+                request = next((r for r in requests if str(r.get("id") or "") == request_id
+                                and int(r.get("to") or 0) == int(viewer_id)
+                                and int(r.get("from") or 0) == target_id), None)
+                if request is None:
+                    # Accepting from the profile may omit the ID; match the incoming request safely.
+                    request = next((r for r in requests if int(r.get("to") or 0) == int(viewer_id)
+                                    and int(r.get("from") or 0) == target_id), None)
+                if request is None:
+                    raise RuleError("Заявка уже обработана.")
+                if target_key in viewer_blocks or viewer_key in target_blocks:
+                    raise RuleError("Сначала снимите блокировку.")
+                viewer_friends.add(target_key); target_friends.add(viewer_key)
+                friends[viewer_key] = sorted(viewer_friends)
+                friends[target_key] = sorted(target_friends)
+                graph["requests"] = [r for r in requests if r is not request]
+                return {"ok": True}
+            if action == "friend_remove":
+                viewer_friends.discard(target_key); target_friends.discard(viewer_key)
+                friends[viewer_key] = sorted(viewer_friends); friends[target_key] = sorted(target_friends)
+                return {"ok": True}
+            if action in ("follow", "unfollow"):
+                Kumreddit(B).act(viewer_id, "follow", {
+                    "target": player_key(target_id), "enabled": action == "follow",
+                })
+                return {"ok": True}
+            if action == "block":
+                viewer_blocks.add(target_key)
+                blocks[viewer_key] = sorted(viewer_blocks)
+                viewer_friends.discard(target_key); target_friends.discard(viewer_key)
+                friends[viewer_key] = sorted(viewer_friends); friends[target_key] = sorted(target_friends)
+                graph["requests"] = [r for r in requests if not (
+                    {int(r.get("from") or 0), int(r.get("to") or 0)} == {int(viewer_id), target_id})]
+                return {"ok": True}
+            if action == "unblock":
+                viewer_blocks.discard(target_key)
+                blocks[viewer_key] = sorted(viewer_blocks)
+                return {"ok": True}
+        raise RuleError("Неизвестное действие профиля.")
+
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status,
                                  dumps=lambda value: json.dumps(value, ensure_ascii=False))
@@ -130,6 +237,12 @@ def register(app: web.Application, B) -> None:
                         ]
                         result["users"] = result["users"][:limit]
                     result["ok"] = True
+                elif section == "relation":
+                    try:
+                        target = int(body.get("target"))
+                    except (TypeError, ValueError):
+                        return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
+                    result = {"ok": True, "relation": relationship_view(int(uid), target)}
                 elif section == "e2ee_key":
                     try:
                         target = int(body.get("user_id"))
@@ -189,6 +302,10 @@ def register(app: web.Application, B) -> None:
                 result = SocialGraph(B).act(int(uid), body)
                 await api._save()
                 return reply({**result, "ok": True})
+            if action in ("friend_request", "friend_accept", "friend_remove", "follow", "unfollow", "block", "unblock"):
+                result = social_action(int(uid), body)
+                await api._save()
+                return reply(result)
             if action == "profile_update":
                 from kumar_identity import update_profile_fields
                 ok, msg, card = update_profile_fields(
