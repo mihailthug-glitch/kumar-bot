@@ -592,6 +592,10 @@ def register(app: web.Application, B) -> None:
                     call["joined"].discard(int(uid))
                     if action in ("leave", "decline"):
                         call["participants"].discard(int(uid))
+                    # If the original caller leaves a live group call, transfer
+                    # the end-call authority to a remaining joined participant.
+                    if action == "leave" and int(uid) == int(call["caller"]) and call.get("group") and call["joined"]:
+                        call["caller"] = min(call["joined"])
                     # In a group mesh, a participant leaving must not terminate
                     # the call for everyone else. End only when the caller explicitly
                     # ends it or no participants remain connected.
