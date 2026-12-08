@@ -572,10 +572,19 @@ def register(app: web.Application, B) -> None:
                     return reply({"ok": False, "msg": "Время ожидания звонка истекло. Попроси собеседника позвонить ещё раз."}, 410)
                 notify_peers = set(call["joined"]) - {int(uid)}
                 if action == "join":
+                    existing_peers = set(call["joined"]) - {int(uid)}
                     call["joined"].add(int(uid))
                     if len(call["joined"]) >= 2 and not call.get("connected_at"):
                         call["connected_at"] = time.time()
                     notice = {"t": "call_joined", "call_id": call_id, "uid": int(uid)}
+                    # Every endpoint needs the full peer roster to establish one
+                    # authenticated, targeted WebRTC connection per participant.
+                    for peer_uid in existing_peers:
+                        for peer_ws in tuple(hub.clients.get(int(uid), ())):
+                            try:
+                                await peer_ws.send_json({"t": "call_joined", "call_id": call_id, "uid": int(peer_uid)})
+                            except Exception:
+                                hub.clients[int(uid)].discard(peer_ws)
                 elif action in ("leave", "decline", "end"):
                     if action == "end" and int(uid) != int(call["caller"]):
                         return reply({"ok": False, "msg": "Завершить звонок для всех может инициатор."}, 403)
