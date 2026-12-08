@@ -93,7 +93,10 @@ def register(app: web.Application, B) -> None:
                         and int(r.get("to") or 0) == int(viewer_id)), None)
         blocked_by_me = str(int(target_id)) in set(str(x) for x in blocks.get(viewer_key, []))
         blocked = str(int(viewer_id)) in set(str(x) for x in blocks.get(target_key, []))
-        follows = set(str(x) for x in (Kumreddit(B).data.get("following") or {}).get(player_key(viewer_id), []))
+        if int(target_id) < 0:
+            follows = set(str(x) for x in (graph.get("following") or {}).get(viewer_key, []))
+        else:
+            follows = set(str(x) for x in (Kumreddit(B).data.get("following") or {}).get(player_key(viewer_id), []))
         return {
             "friends": viewer_key in target_friends and target_key in viewer_friends,
             "pending_out": bool(outgoing),
@@ -104,7 +107,7 @@ def register(app: web.Application, B) -> None:
             "blocked": blocked,
         }
 
-    def social_action(viewer_id: int, body: dict) -> dict:
+    async def social_action(viewer_id: int, body: dict) -> dict:
         from kumar_social import Kumreddit, player_key
         graph = social_graph()
         friends, requests, blocks = graph["friends"], graph["requests"], graph["blocks"]
@@ -115,6 +118,10 @@ def register(app: web.Application, B) -> None:
             raise RuleError("Пользователь не найден.")
         if target_id == int(viewer_id):
             raise RuleError("Нельзя выполнить это действие со своим профилем.")
+        if target_id < 0 and not await jarviss_accounts.account_exists(-target_id):
+            raise RuleError("Аккаунт Kumar не найден.")
+        if target_id > 0 and str(target_id) not in B.get_global_data().get("economy", {}):
+            raise RuleError("Пользователь не найден.")
         target_econ = B.get_user_economy(target_id)
         if not target_econ and target_id >= 0:
             raise RuleError("Пользователь не найден.")
@@ -160,9 +167,16 @@ def register(app: web.Application, B) -> None:
                 friends[viewer_key] = sorted(viewer_friends); friends[target_key] = sorted(target_friends)
                 return {"ok": True}
             if action in ("follow", "unfollow"):
-                Kumreddit(B).act(viewer_id, "follow", {
-                    "target": player_key(target_id), "enabled": action == "follow",
-                })
+                if target_id < 0:
+                    follows = graph.setdefault("following", {}).setdefault(viewer_key, [])
+                    if action == "follow" and target_key not in follows:
+                        follows.append(target_key)
+                    elif action == "unfollow" and target_key in follows:
+                        follows.remove(target_key)
+                else:
+                    Kumreddit(B).act(viewer_id, "follow", {
+                        "target": player_key(target_id), "enabled": action == "follow",
+                    })
                 return {"ok": True}
             if action == "block":
                 viewer_blocks.add(target_key)
@@ -303,7 +317,7 @@ def register(app: web.Application, B) -> None:
                 await api._save()
                 return reply({**result, "ok": True})
             if action in ("friend_request", "friend_accept", "friend_remove", "follow", "unfollow", "block", "unblock"):
-                result = social_action(int(uid), body)
+                result = await social_action(int(uid), body)
                 await api._save()
                 return reply(result)
             if action == "profile_update":
