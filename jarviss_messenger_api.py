@@ -496,8 +496,10 @@ def register(app: web.Application, B) -> None:
                               if (str(k).lstrip("-").isdigit() and not (v or {}).get("left"))}
                 if int(uid) not in member_ids:
                     return reply({"ok": False, "msg": "Ты не участник этого чата."}, 403)
-                if len(member_ids) != 2:
-                    return reply({"ok": False, "msg": "Пока доступны звонки один на один. Групповые звонки появятся после подключения mesh-соединений."}, 400)
+                if len(member_ids) < 2:
+                    return reply({"ok": False, "msg": "В чате должно быть минимум два участника для звонка."}, 400)
+                if len(member_ids) > 8:
+                    return reply({"ok": False, "msg": "Групповой звонок поддерживает максимум 8 участников."}, 400)
                 participants = set(member_ids)
                 now = time.time()
                 for old_id, old_call in list(hub.calls.items()):
@@ -522,7 +524,7 @@ def register(app: web.Application, B) -> None:
                 call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
                         "caller_name": str(caller_name)[:80],
                         "participants": participants, "invitees": sorted(participants - {int(uid)}),
-                        "joined": {int(uid)},
+                        "group": len(participants) > 2, "joined": {int(uid)},
                         "created": now, "invite_expires_at": invite_expires_at,
                         "ended": False, "video": bool(body.get("video"))}
                 hub.calls[call_id] = call
@@ -548,7 +550,7 @@ def register(app: web.Application, B) -> None:
                         try: await peer_ws.send_json(event)
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "conv_id": conv_id,
-                    "participants": sorted(participants), "joined": [int(uid)], "video": call["video"],
+                    "participants": sorted(participants), "joined": [int(uid)], "self_uid": int(uid), "video": call["video"],
                     "ice_servers": _ice_servers(int(uid))}})
             if action in ("join", "decline", "leave", "end", "state"):
                 call = hub.calls.get(call_id)
@@ -570,10 +572,19 @@ def register(app: web.Application, B) -> None:
                     return reply({"ok": False, "msg": "Время ожидания звонка истекло. Попроси собеседника позвонить ещё раз."}, 410)
                 notify_peers = set(call["joined"]) - {int(uid)}
                 if action == "join":
+                    existing_peers = set(call["joined"]) - {int(uid)}
                     call["joined"].add(int(uid))
                     if len(call["joined"]) >= 2 and not call.get("connected_at"):
                         call["connected_at"] = time.time()
                     notice = {"t": "call_joined", "call_id": call_id, "uid": int(uid)}
+                    # Every endpoint needs the full peer roster to establish one
+                    # authenticated, targeted WebRTC connection per participant.
+                    for peer_uid in existing_peers:
+                        for peer_ws in tuple(hub.clients.get(int(uid), ())):
+                            try:
+                                await peer_ws.send_json({"t": "call_joined", "call_id": call_id, "uid": int(peer_uid)})
+                            except Exception:
+                                hub.clients[int(uid)].discard(peer_ws)
                 elif action in ("leave", "decline", "end"):
                     if action == "end" and int(uid) != int(call["caller"]):
                         return reply({"ok": False, "msg": "Завершить звонок для всех может инициатор."}, 403)
@@ -581,8 +592,16 @@ def register(app: web.Application, B) -> None:
                     call["joined"].discard(int(uid))
                     if action in ("leave", "decline"):
                         call["participants"].discard(int(uid))
-                    # A one-to-one call cannot remain active with only one joined peer.
-                    if action == "end" or len(call["joined"]) < 2:
+                    # If the original caller leaves a live group call, transfer
+                    # the end-call authority to a remaining joined participant.
+                    if action == "leave" and int(uid) == int(call["caller"]) and call.get("group") and call["joined"]:
+                        call["caller"] = min(call["joined"])
+                    # In a group mesh, a participant leaving must not terminate
+                    # the call for everyone else. End only when the caller explicitly
+                    # ends it or no participants remain connected.
+                    if action == "end" or not call["joined"] or (
+                        not call.get("group") and len(call["joined"]) < 2
+                    ):
                         call["ended"] = True
                         call["participants"].clear()
                         await log_call(call, action, int(uid))
@@ -596,7 +615,7 @@ def register(app: web.Application, B) -> None:
                         try: await peer_ws.send_json(notice)
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "joined": sorted(call["joined"]),
-                    "participants": sorted(call["participants"]), "ended": call["ended"],
+                    "participants": sorted(call["participants"]), "self_uid": int(uid), "ended": call["ended"],
                     "ice_servers": _ice_servers(int(uid))}})
             if action == "invite":
                 return reply({"ok": False, "msg": "Добавление участников в активный звонок появится вместе с групповым WebRTC mesh."}, 409)
@@ -719,9 +738,21 @@ def register(app: web.Application, B) -> None:
                             continue
                         event = {"t": "call_signal", "call_id": call_id, "from": int(uid),
                                  "kind": kind, "data": payload}
-                        for recipient in tuple(call.get("joined", set())):
-                            if recipient == int(uid):
+                        if "to" in payload:
+                            try:
+                                target_uid = int(payload.get("to"))
+                            except (TypeError, ValueError):
+                                await ws.send_json({"t": "call_error", "call_id": call_id,
+                                                    "msg": "Некорректный адресат сигнала."})
                                 continue
+                            if target_uid == int(uid) or target_uid not in call.get("joined", set()):
+                                await ws.send_json({"t": "call_error", "call_id": call_id,
+                                                    "msg": "Адресат не участвует в звонке."})
+                                continue
+                            recipients = {target_uid}
+                        else:
+                            recipients = set(call.get("joined", set())) - {int(uid)}
+                        for recipient in recipients:
                             for peer_ws in tuple(hub.clients.get(recipient, ())):
                                 try:
                                     await peer_ws.send_json(event)
