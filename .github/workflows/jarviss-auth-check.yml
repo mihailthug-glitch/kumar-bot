@@ -13,6 +13,7 @@ on:
       - "jarviss_messenger_api.py"
       - "kumar_messenger.py"
       - "kumar_social.py"
+      - "kumar_graph.py"
       - "kumar_social_util.py"
       - "test_kumar_social_util.py"
       - "test_jarviss_social_graph_api.py"
