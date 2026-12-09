@@ -381,6 +381,51 @@ def register(app: web.Application, B) -> None:
             result = KumarMessenger(B).act(uid, body)
             await api._save()
 
+            if action == "send" and isinstance(result, dict):
+                # Message notifications use the per-member preferences stored with the chat.
+                # E2EE payloads are never exposed in push previews.
+                try:
+                    conv_id = str(body.get("conv_id") or "")
+                    packed = result.get("message") or {}
+                    msg_type = str(packed.get("type") or "text")
+                    message_text = str(packed.get("text") or "")
+                    sender_name = display_name(B, int(uid))
+                    members = (messenger_root(B).get("members") or {}).get(conv_id) or {}
+                    for member_key, member_info in members.items():
+                        try:
+                            recipient = int(member_key)
+                        except (TypeError, ValueError):
+                            continue
+                        if recipient == int(uid) or (member_info or {}).get("left"):
+                            continue
+                        prefs = member_info or {}
+                        mode = str(prefs.get("notification_mode") or ("none" if prefs.get("muted") else "all"))
+                        if mode == "none" or prefs.get("muted"):
+                            continue
+                        if mode == "mentions" and (
+                            msg_type != "text" or not kumar_messenger._message_mentions_user(B, recipient, message_text)
+                        ):
+                            continue
+                        try:
+                            tokens = B.get_user_economy(recipient).get("fcm_tokens") or []
+                            if not tokens:
+                                continue
+                            from kumar_fcm import send_message_notification
+                            safe_preview = (
+                                message_text[:160] if prefs.get("notification_preview", True)
+                                and msg_type == "text" else "Новое сообщение"
+                            )
+                            asyncio.create_task(asyncio.to_thread(
+                                send_message_notification, list(tokens),
+                                conv_id=conv_id, sender_name=sender_name,
+                                preview=safe_preview,
+                                sound=bool(prefs.get("notification_sound", True)),
+                            ))
+                        except Exception as push_exc:
+                            print(f"[Kumar FCM] message queue error: {type(push_exc).__name__}")
+                except Exception as push_exc:
+                    print(f"[Kumar FCM] message notification error: {type(push_exc).__name__}")
+
             if action in ("open_dm", "create_group", "add_members"):
                 conv = result.get("conversation") if isinstance(result, dict) else None
                 changed_cid = str((conv or {}).get("id") or body.get("conv_id") or "")
@@ -583,10 +628,13 @@ def register(app: web.Application, B) -> None:
                     caller_name = caller_name or display_name(B, int(uid))
                 except Exception:
                     caller_name = "Пользователь Kumar"
+                conv = (messenger_root(B).get("conversations") or {}).get(conv_id) or {}
+                is_group_chat = conv.get("type") == "group"
                 call = {"id": call_id, "conv_id": conv_id, "caller": int(uid),
                         "caller_name": str(caller_name)[:80],
                         "participants": participants, "invitees": sorted(participants - {int(uid)}),
-                        "group": len(participants) > 2, "joined": {int(uid)},
+                        "invite_expiries": {str(peer): invite_expires_at for peer in participants - {int(uid)}},
+                        "group": bool(is_group_chat), "joined": {int(uid)},
                         "created": now, "invite_expires_at": invite_expires_at,
                         "ended": False, "video": bool(body.get("video"))}
                 hub.calls[call_id] = call
@@ -613,14 +661,15 @@ def register(app: web.Application, B) -> None:
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "conv_id": conv_id,
                     "participants": sorted(participants), "joined": [int(uid)], "self_uid": int(uid), "video": call["video"],
-                    "ice_servers": _ice_servers(int(uid))}})
+                    "group": call["group"], "ice_servers": _ice_servers(int(uid))}})
             if action in ("join", "decline", "leave", "end", "state"):
                 call = hub.calls.get(call_id)
                 if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
                     return reply({"ok": False, "msg": "Звонок недоступен."}, 404)
+                invite_expiry = float((call.get("invite_expiries") or {}).get(str(int(uid)),
+                                        call.get("invite_expires_at") or 0))
                 if (action == "join" and int(uid) not in call.get("joined", set())
-                        and len(call.get("joined", ())) <= 1
-                        and time.time() >= float(call.get("invite_expires_at") or 0)):
+                        and time.time() >= invite_expiry):
                     call["ended"] = True
                     call["participants"].clear()
                     await log_call(call, "expired")
@@ -678,9 +727,69 @@ def register(app: web.Application, B) -> None:
                         except Exception: pass
                 return reply({"ok": True, "call": {"id": call_id, "joined": sorted(call["joined"]),
                     "participants": sorted(call["participants"]), "self_uid": int(uid), "ended": call["ended"],
-                    "ice_servers": _ice_servers(int(uid))}})
+                    "group": bool(call.get("group")), "ice_servers": _ice_servers(int(uid))}})
             if action == "invite":
-                return reply({"ok": False, "msg": "Добавление участников в активный звонок появится вместе с групповым WebRTC mesh."}, 409)
+                call = hub.calls.get(call_id)
+                if not call or call.get("ended") or int(uid) not in call.get("joined", set()):
+                    return reply({"ok": False, "msg": "Активный звонок не найден или ты в нём не участвуешь."}, 404)
+                if not call.get("group"):
+                    return reply({"ok": False, "msg": "Приглашать участников можно в групповом звонке из группового чата."}, 409)
+                conv_id = str(call.get("conv_id") or "")
+                conv = (messenger_root(B).get("conversations") or {}).get(conv_id) or {}
+                if conv.get("type") != "group":
+                    return reply({"ok": False, "msg": "Приглашение доступно только в групповом чате."}, 409)
+                body_targets = body.get("members") or body.get("targets") or []
+                if not isinstance(body_targets, list) or not body_targets:
+                    return reply({"ok": False, "msg": "Выбери участников для приглашения."}, 400)
+                members = (messenger_root(B).get("members") or {}).get(conv_id) or {}
+                targets = []
+                for raw_target in body_targets[:8]:
+                    try:
+                        target = int(raw_target)
+                    except (TypeError, ValueError):
+                        continue
+                    if target == 0 or target == int(uid) or target in call.get("participants", set()):
+                        continue
+                    member_info = members.get(str(target))
+                    if not member_info or member_info.get("left"):
+                        return reply({"ok": False, "msg": "Приглашать можно только участников этого чата."}, 403)
+                    if target not in targets:
+                        targets.append(target)
+                if not targets:
+                    return reply({"ok": False, "msg": "Нет новых участников для приглашения."}, 400)
+                if len(call.get("participants", set())) + len(targets) > 8:
+                    return reply({"ok": False, "msg": "В групповом звонке максимум 8 участников."}, 400)
+                now = time.time()
+                inviter_name = display_name(B, int(uid))
+                expiry = now + 60.0
+                call.setdefault("invite_expiries", {})
+                call.setdefault("invitees", [])
+                for target in targets:
+                    call["participants"].add(target)
+                    call["invite_expiries"][str(target)] = expiry
+                    if target not in call["invitees"]:
+                        call["invitees"].append(target)
+                    event = {"t": "call_invite", "call_id": call_id, "conv_id": conv_id,
+                             "caller": int(uid), "caller_name": str(inviter_name)[:80],
+                             "video": bool(call.get("video")), "group": True, "expires_at": expiry}
+                    for peer_ws in tuple(hub.clients.get(target, ())):
+                        try:
+                            await peer_ws.send_json(event)
+                        except Exception:
+                            hub.clients[target].discard(peer_ws)
+                    try:
+                        tokens = B.get_user_economy(target).get("fcm_tokens") or []
+                        if tokens:
+                            from kumar_fcm import send_incoming_call
+                            asyncio.create_task(asyncio.to_thread(
+                                send_incoming_call, list(tokens), call_id=call_id,
+                                conv_id=conv_id, caller_name=str(inviter_name)[:80],
+                                video=bool(call.get("video"))))
+                    except Exception as push_exc:
+                        print(f"[Kumar FCM] invite queue error: {type(push_exc).__name__}")
+                return reply({"ok": True, "invited": targets, "expires_at": expiry,
+                              "call": {"id": call_id, "participants": sorted(call["participants"]),
+                                       "joined": sorted(call["joined"]), "group": True}})
             return reply({"ok": False, "msg": "Неизвестное действие звонка."}, 400)
         except (TypeError, ValueError):
             return reply({"ok": False, "msg": "Некорректные параметры звонка."}, 400)
@@ -749,7 +858,8 @@ def register(app: web.Application, B) -> None:
                 continue
             if int(uid) == int(call.get("caller") or 0) or int(uid) in call.get("joined", set()):
                 continue
-            expires_at = float(call.get("invite_expires_at") or 0)
+            expires_at = float((call.get("invite_expiries") or {}).get(
+                str(int(uid)), call.get("invite_expires_at") or 0))
             if expires_at <= now:
                 if len(call.get("joined", ())) <= 1:
                     call["ended"] = True
