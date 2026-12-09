@@ -465,6 +465,7 @@ def vote_poll(B, viewer: int, cid: str, mid: str, option: int) -> dict:
         votes.pop(_uid(viewer), None)  # tapping your choice again withdraws the vote
     else:
         votes[_uid(viewer)] = option
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "poll_vote"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -727,6 +728,8 @@ def edit_message(B, viewer: int, cid: str, mid: str, text: str) -> dict:
         raise RuleError("Редактировать можно только текстовые сообщения.")
     msg["text"] = text
     msg["edited_ts"] = _now()
+    _get_conv(m, cid)["updated_ts"] = msg["edited_ts"]
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_edit"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -745,6 +748,7 @@ def delete_message(B, viewer: int, cid: str, mid: str) -> dict:
     msg["deleted"] = True
     msg["text"] = ""
     msg["media"] = None
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_delete"})
     return {"deleted": mid, "ok": True}
 
 
@@ -765,6 +769,7 @@ def react_message(B, viewer: int, cid: str, mid: str, reaction: str | None, enab
         lst = reacts.setdefault(reaction, [])
         if vs not in lst:
             lst.append(vs)
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_reaction"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -782,6 +787,7 @@ def pin_message(B, viewer: int, cid: str, mid: str, enabled: bool = True) -> dic
         for x in msgs:
             x["pinned"] = False
     msg["pinned"] = bool(enabled)
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_pin"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -821,6 +827,7 @@ def archive_conv(B, viewer: int, cid: str, enabled: bool = True) -> dict:
     m = root(B)
     info = _require_member(m, cid, viewer)
     info["archived"] = bool(enabled)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
     return {"ok": True, "archived": bool(enabled)}
 
 
@@ -835,6 +842,7 @@ def leave_group(B, viewer: int, cid: str) -> dict:
     lst = m.setdefault("user_index", {}).setdefault(_uid(viewer), [])
     if cid in lst:
         lst.remove(cid)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
     return {"ok": True, "left": cid}
 
 
@@ -893,6 +901,7 @@ def update_group(B, viewer: int, cid: str, title: str | None = None, avatar: Any
         from kumar_social_util import validate_image
         conv["avatar"] = validate_image(avatar) if isinstance(avatar, dict) else None
     conv["updated_ts"] = _now()
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
     return _pack_conv(B, m, cid, viewer)
 
 
