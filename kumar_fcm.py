@@ -96,6 +96,33 @@ def send_missed_call(tokens: list[str], *, call_id: str, conv_id: str,
         return 0
 
 
+def send_message_notification(tokens: list[str], *, conv_id: str, sender_name: str,
+                              preview: str, sound: bool = True) -> int:
+    """Send a data-only chat notification; per-chat mute/preview/sound are decided by the caller."""
+    if not tokens:
+        return 0
+    app = _firebase_app()
+    if app is None:
+        return 0
+    try:
+        from firebase_admin import messaging
+        message = messaging.MulticastMessage(
+            tokens=list(dict.fromkeys(tokens))[:500],
+            data={
+                "type": "message",
+                "conv_id": str(conv_id)[:80],
+                "sender_name": str(sender_name)[:80],
+                "preview": str(preview or "Новое сообщение")[:180],
+                "sound": "true" if sound else "false",
+            },
+            android=messaging.AndroidConfig(priority="high", ttl=24 * 3600 * 1000),
+        )
+        return int(messaging.send_each_for_multicast(message, app=app).success_count)
+    except Exception as exc:
+        print(f"[Kumar FCM] message send failed: {type(exc).__name__}")
+        return 0
+
+
 def send_app_update(tokens: list[str], *, build: int, apk_url: str, page_url: str) -> int:
     """Announce a new app build; the app shows a notification with a download link."""
     if not tokens:

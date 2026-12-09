@@ -52,6 +52,37 @@ class MessengerRealtimeTests(unittest.TestCase):
         self.assertEqual(len(events), 3)
         self.assertTrue(all(event.get("t") == "conversation" for _cid, event in events))
 
+    def test_notification_settings_are_member_scoped_and_synced(self):
+        backend = FakeBackend()
+        events = []
+        previous_sink = kumar_messenger.EVENT_SINK
+        kumar_messenger.EVENT_SINK = lambda _backend, cid, event: events.append((cid, event))
+        self.addCleanup(setattr, kumar_messenger, "EVENT_SINK", previous_sink)
+
+        result = kumar_messenger.set_notification_settings(
+            backend, 1, "group-1", mode="mentions", sound=False, preview=False
+        )
+        info = kumar_messenger.root(backend)["members"]["group-1"]["1"]
+        self.assertEqual(result["notification_mode"], "mentions")
+        self.assertFalse(info["muted"])
+        self.assertFalse(info["notification_sound"])
+        self.assertFalse(info["notification_preview"])
+        self.assertEqual(events[-1][1]["t"], "conversation")
+
+        muted = kumar_messenger.set_notification_settings(
+            backend, 1, "group-1", mode="none", sound=False, preview=False
+        )
+        self.assertTrue(muted["muted"])
+        self.assertTrue(info["muted"])
+
+    def test_mentions_mode_matches_exact_username(self):
+        backend = FakeBackend()
+        with patch.object(kumar_messenger, "public_user",
+                          return_value={"username": "misha"}):
+            self.assertTrue(kumar_messenger._message_mentions_user(backend, 1, "Привет, @misha!"))
+            self.assertFalse(kumar_messenger._message_mentions_user(backend, 1, "Привет, @mishap!"))
+            self.assertFalse(kumar_messenger._message_mentions_user(backend, 1, "Привет без тега"))
+
     def test_message_mutations_publish_invalidation(self):
         backend = FakeBackend()
         events = []

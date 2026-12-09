@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 import uuid
+import re
 from typing import Any
 
 from kumar_gameplay import RuleError
@@ -251,6 +252,9 @@ def _pack_conv(B, m: dict, cid: str, viewer: int, user_cache: dict[int, dict] | 
         "unread": unread,
         "archived": bool(my.get("archived")),
         "muted": bool(my.get("muted")),
+        "notification_mode": str(my.get("notification_mode") or ("none" if my.get("muted") else "all")),
+        "notification_sound": bool(my.get("notification_sound", True)),
+        "notification_preview": bool(my.get("notification_preview", True)),
         "pinned": bool(my.get("pinned")),
         "favorite": bool(my.get("favorite")),
         "typing": typing_users,
@@ -698,13 +702,20 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
         name = display_name(B, viewer)
         preview = text[:80] if text else f"[{msg_type}]"
         for u_s, info in (m.get("members", {}).get(cid) or {}).items():
-            if info.get("left") or int(u_s) == int(viewer) or info.get("muted"):
+            if info.get("left") or int(u_s) == int(viewer):
                 continue
+            mode = str(info.get("notification_mode") or ("none" if info.get("muted") else "all"))
+            if mode == "none" or info.get("muted"):
+                continue
+            if mode == "mentions":
+                if msg_type != "text" or not _message_mentions_user(B, int(u_s), text):
+                    continue
+            safe_preview = preview if info.get("notification_preview", True) and msg_type == "text" else "Новое сообщение"
             push(
                 B, int(u_s),
                 kind="message",
                 title=name,
-                text=preview,
+                text=safe_preview,
                 ref=cid,
                 meta={"conv_id": cid, "msg_id": mid, "actor": int(viewer)},
             )
@@ -825,6 +836,51 @@ def set_typing(B, viewer: int, cid: str) -> dict:
         t.pop(k, None)
     _emit_event(B, cid, {"t": "typing", "conv_id": cid, "uid": int(viewer)})
     return {"ok": True}
+
+
+def _message_mentions_user(B, uid: int, message: str) -> bool:
+    """Match explicit @username mentions without treating substrings as mentions."""
+    try:
+        card = public_user(B, int(uid), viewer_id=int(uid))
+    except Exception:
+        card = {}
+    econ = {}
+    try:
+        econ = B.get_user_economy(int(uid))
+    except Exception:
+        pass
+    usernames = {
+        str(card.get("username") or "").strip().lstrip("@").lower(),
+        str(card.get("os_username") or "").strip().lstrip("@").lower(),
+        str(econ.get("os_username") or "").strip().lstrip("@").lower(),
+        str(econ.get("username") or "").strip().lstrip("@").lower(),
+    }
+    text = str(message or "").lower()
+    for username in usernames:
+        if username and re.search(r"(?<![a-z0-9_.-])@" + re.escape(username) + r"(?![a-z0-9_.-])", text):
+            return True
+    return False
+
+
+def set_notification_settings(
+    B, viewer: int, cid: str, mode: str = "all",
+    sound: bool = True, preview: bool = True,
+) -> dict:
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    mode = str(mode or "all").strip().lower()
+    if mode not in ("all", "mentions", "none"):
+        raise RuleError("Неизвестный режим уведомлений.")
+    info["notification_mode"] = mode
+    info["muted"] = mode == "none"  # legacy clients still respect the mute flag
+    info["notification_sound"] = bool(sound)
+    info["notification_preview"] = bool(preview)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
+    return {
+        "ok": True, "notification_mode": mode, "muted": mode == "none",
+        "notification_sound": bool(info["notification_sound"]),
+        "notification_preview": bool(info["notification_preview"]),
+    }
 
 
 def archive_conv(B, viewer: int, cid: str, enabled: bool = True) -> dict:
@@ -1001,6 +1057,13 @@ class KumarMessenger:
             return pin_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
         if action == "favorite_conv":
             return favorite_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
+        if action == "set_notifications":
+            return set_notification_settings(
+                self.B, uid, cid,
+                mode=body.get("mode", "all"),
+                sound=body.get("sound", True),
+                preview=body.get("preview", True),
+            )
         if action == "leave":
             return leave_group(self.B, uid, cid)
         if action == "add_members":
