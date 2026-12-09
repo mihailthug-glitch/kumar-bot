@@ -748,7 +748,7 @@ def register(app: web.Application, B) -> None:
                         target = int(raw_target)
                     except (TypeError, ValueError):
                         continue
-                    if target == 0 or target == int(uid) or target in call.get("participants", set()):
+                    if target == 0 or target == int(uid) or target in call.get("joined", set()):
                         continue
                     member_info = members.get(str(target))
                     if not member_info or member_info.get("left"):
@@ -757,7 +757,8 @@ def register(app: web.Application, B) -> None:
                         targets.append(target)
                 if not targets:
                     return reply({"ok": False, "msg": "Нет новых участников для приглашения."}, 400)
-                if len(call.get("participants", set())) + len(targets) > 8:
+                new_targets = [target for target in targets if target not in call.get("participants", set())]
+                if len(call.get("participants", set())) + len(new_targets) > 8:
                     return reply({"ok": False, "msg": "В групповом звонке максимум 8 участников."}, 400)
                 now = time.time()
                 inviter_name = display_name(B, int(uid))
