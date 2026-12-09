@@ -251,6 +251,8 @@ def _pack_conv(B, m: dict, cid: str, viewer: int, user_cache: dict[int, dict] | 
         "unread": unread,
         "archived": bool(my.get("archived")),
         "muted": bool(my.get("muted")),
+        "pinned": bool(my.get("pinned")),
+        "favorite": bool(my.get("favorite")),
         "typing": typing_users,
         "updated_ts": conv.get("updated_ts") or 0,
         "created_ts": conv.get("created_ts") or 0,
@@ -421,7 +423,7 @@ def send_system_message(B, text: str) -> dict:
     return {"message": msg, "ok": True}
 
 
-def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dict:
+def list_conversations(B, viewer: int, *, include_archived: bool = False, archived_only: bool = False) -> dict:
     m = root(B)
     ids = _user_convs(m, viewer)
     out = []
@@ -434,6 +436,8 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dic
             continue
         info["last_delivered_ts"] = _now()
         if info.get("archived") and not include_archived:
+            continue
+        if archived_only and not info.get("archived"):
             continue
         out.append(_pack_conv(B, m, cid, viewer, user_cache))
     out.sort(key=lambda c: -float(c.get("updated_ts") or 0))
@@ -465,6 +469,7 @@ def vote_poll(B, viewer: int, cid: str, mid: str, option: int) -> dict:
         votes.pop(_uid(viewer), None)  # tapping your choice again withdraws the vote
     else:
         votes[_uid(viewer)] = option
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "poll_vote"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -727,6 +732,8 @@ def edit_message(B, viewer: int, cid: str, mid: str, text: str) -> dict:
         raise RuleError("Редактировать можно только текстовые сообщения.")
     msg["text"] = text
     msg["edited_ts"] = _now()
+    _get_conv(m, cid)["updated_ts"] = msg["edited_ts"]
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_edit"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -745,6 +752,7 @@ def delete_message(B, viewer: int, cid: str, mid: str) -> dict:
     msg["deleted"] = True
     msg["text"] = ""
     msg["media"] = None
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_delete"})
     return {"deleted": mid, "ok": True}
 
 
@@ -765,6 +773,7 @@ def react_message(B, viewer: int, cid: str, mid: str, reaction: str | None, enab
         lst = reacts.setdefault(reaction, [])
         if vs not in lst:
             lst.append(vs)
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_reaction"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -782,6 +791,7 @@ def pin_message(B, viewer: int, cid: str, mid: str, enabled: bool = True) -> dic
         for x in msgs:
             x["pinned"] = False
     msg["pinned"] = bool(enabled)
+    _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_pin"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
 
 
@@ -821,7 +831,24 @@ def archive_conv(B, viewer: int, cid: str, enabled: bool = True) -> dict:
     m = root(B)
     info = _require_member(m, cid, viewer)
     info["archived"] = bool(enabled)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
     return {"ok": True, "archived": bool(enabled)}
+
+
+def pin_conversation(B, viewer: int, cid: str, enabled: bool = True) -> dict:
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    info["pinned"] = bool(enabled)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
+    return {"ok": True, "pinned": bool(enabled)}
+
+
+def favorite_conversation(B, viewer: int, cid: str, enabled: bool = True) -> dict:
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    info["favorite"] = bool(enabled)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
+    return {"ok": True, "favorite": bool(enabled)}
 
 
 def leave_group(B, viewer: int, cid: str) -> dict:
@@ -835,6 +862,7 @@ def leave_group(B, viewer: int, cid: str) -> dict:
     lst = m.setdefault("user_index", {}).setdefault(_uid(viewer), [])
     if cid in lst:
         lst.remove(cid)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
     return {"ok": True, "left": cid}
 
 
@@ -893,6 +921,7 @@ def update_group(B, viewer: int, cid: str, title: str | None = None, avatar: Any
         from kumar_social_util import validate_image
         conv["avatar"] = validate_image(avatar) if isinstance(avatar, dict) else None
     conv["updated_ts"] = _now()
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
     return _pack_conv(B, m, cid, viewer)
 
 
@@ -927,7 +956,11 @@ class KumarMessenger:
             out = [_pack_member(self.B, int(u), info, uid, ctx) for u, info in members.items() if not info.get("left")]
             return {"members": out, "ok": True}
 
-        return list_conversations(self.B, uid, include_archived=bool(body.get("archived")))
+        return list_conversations(
+            self.B, uid,
+            include_archived=bool(body.get("archived")),
+            archived_only=bool(body.get("archived_only")),
+        )
 
     def act(self, uid: int, body: dict) -> dict:
         action = str(body.get("action") or "").strip().lower()
@@ -964,6 +997,10 @@ class KumarMessenger:
             return set_typing(self.B, uid, cid)
         if action == "archive":
             return archive_conv(self.B, uid, cid, bool(body.get("enabled", True)))
+        if action == "pin_conv":
+            return pin_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
+        if action == "favorite_conv":
+            return favorite_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
         if action == "leave":
             return leave_group(self.B, uid, cid)
         if action == "add_members":
