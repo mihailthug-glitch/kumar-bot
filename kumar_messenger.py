@@ -710,7 +710,7 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
             if mode == "mentions":
                 if msg_type != "text" or not _message_mentions_user(B, int(u_s), text):
                     continue
-            safe_preview = preview if info.get("notification_preview", True) else "Новое сообщение"
+            safe_preview = preview if info.get("notification_preview", True) and msg_type == "text" else "Новое сообщение"
             push(
                 B, int(u_s),
                 kind="message",
