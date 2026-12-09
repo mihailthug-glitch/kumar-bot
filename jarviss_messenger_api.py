@@ -610,7 +610,13 @@ def register(app: web.Application, B) -> None:
                 participants = set(member_ids)
                 now = time.time()
                 for old_id, old_call in list(hub.calls.items()):
-                    invite_expired = now >= float(old_call.get("invite_expires_at") or 0)
+                    pending_expiries = [
+                        float((old_call.get("invite_expiries") or {}).get(str(peer),
+                              old_call.get("invite_expires_at") or 0))
+                        for peer in (old_call.get("participants") or set())
+                        if peer not in (old_call.get("joined") or set())
+                    ]
+                    invite_expired = now >= max(pending_expiries or [float(old_call.get("invite_expires_at") or 0)])
                     if old_call.get("ended") or (invite_expired and len(old_call.get("joined", ())) <= 1):
                         await log_call(old_call, "expired")
                         hub.calls.pop(old_id, None)
@@ -618,7 +624,12 @@ def register(app: web.Application, B) -> None:
                 active = next((c for c in hub.calls.values()
                                if not c.get("ended") and c.get("conv_id") == conv_id
                                and (len(c.get("joined", ())) > 1
-                                    or now < float(c.get("invite_expires_at") or 0))), None)
+                                    or now < max([
+                                        float((c.get("invite_expiries") or {}).get(str(peer),
+                                              c.get("invite_expires_at") or 0))
+                                        for peer in (c.get("participants") or set())
+                                        if peer not in (c.get("joined") or set())
+                                    ] or [float(c.get("invite_expires_at") or 0)]))), None)
                 if active:
                     return reply({"ok": False, "msg": "В этом чате уже идёт звонок.", "call_id": active["id"]}, 409)
                 call_id = secrets.token_urlsafe(18)
@@ -670,17 +681,25 @@ def register(app: web.Application, B) -> None:
                                         call.get("invite_expires_at") or 0))
                 if (action == "join" and int(uid) not in call.get("joined", set())
                         and time.time() >= invite_expiry):
-                    call["ended"] = True
-                    call["participants"].clear()
-                    await log_call(call, "expired")
+                    call.setdefault("participants", set()).discard(int(uid))
                     expired_notice = {"t": "call_ended", "call_id": call_id, "reason": "invite_expired"}
-                    for peer in tuple(call.get("joined", ())):
-                        for peer_ws in tuple(hub.clients.get(peer, ())):
+                    if len(call.get("joined", ())) <= 1:
+                        call["ended"] = True
+                        call["participants"].clear()
+                        await log_call(call, "expired")
+                        for peer in tuple(call.get("joined", ())):
+                            for peer_ws in tuple(hub.clients.get(peer, ())):
+                                try:
+                                    await peer_ws.send_json(expired_notice)
+                                except Exception:
+                                    hub.clients[peer].discard(peer_ws)
+                    else:
+                        for peer_ws in tuple(hub.clients.get(int(uid), ())):
                             try:
                                 await peer_ws.send_json(expired_notice)
                             except Exception:
-                                hub.clients[peer].discard(peer_ws)
-                    return reply({"ok": False, "msg": "Время ожидания звонка истекло. Попроси собеседника позвонить ещё раз."}, 410)
+                                hub.clients[int(uid)].discard(peer_ws)
+                    return reply({"ok": False, "msg": "Время приглашения истекло. Попроси участника отправить новое приглашение."}, 410)
                 notify_peers = set(call["joined"]) - {int(uid)}
                 if action == "join":
                     existing_peers = set(call["joined"]) - {int(uid)}
