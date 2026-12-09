@@ -34,6 +34,24 @@ class FakeBackend:
 
 
 class MessengerRealtimeTests(unittest.TestCase):
+    def test_conversation_preferences_are_member_scoped_and_realtime(self):
+        backend = FakeBackend()
+        events = []
+        previous_sink = kumar_messenger.EVENT_SINK
+        kumar_messenger.EVENT_SINK = lambda _backend, cid, event: events.append((cid, event))
+        self.addCleanup(setattr, kumar_messenger, "EVENT_SINK", previous_sink)
+
+        kumar_messenger.pin_conversation(backend, 1, "group-1", True)
+        kumar_messenger.favorite_conversation(backend, 1, "group-1", True)
+        kumar_messenger.archive_conv(backend, 1, "group-1", True)
+
+        info = kumar_messenger.root(backend)["members"]["group-1"]["1"]
+        self.assertTrue(info["pinned"])
+        self.assertTrue(info["favorite"])
+        self.assertTrue(info["archived"])
+        self.assertEqual(len(events), 3)
+        self.assertTrue(all(event.get("t") == "conversation" for _cid, event in events))
+
     def test_message_mutations_publish_invalidation(self):
         backend = FakeBackend()
         events = []
