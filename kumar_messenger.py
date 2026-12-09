@@ -251,6 +251,8 @@ def _pack_conv(B, m: dict, cid: str, viewer: int, user_cache: dict[int, dict] | 
         "unread": unread,
         "archived": bool(my.get("archived")),
         "muted": bool(my.get("muted")),
+        "pinned": bool(my.get("pinned")),
+        "favorite": bool(my.get("favorite")),
         "typing": typing_users,
         "updated_ts": conv.get("updated_ts") or 0,
         "created_ts": conv.get("created_ts") or 0,
@@ -421,7 +423,7 @@ def send_system_message(B, text: str) -> dict:
     return {"message": msg, "ok": True}
 
 
-def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dict:
+def list_conversations(B, viewer: int, *, include_archived: bool = False, archived_only: bool = False) -> dict:
     m = root(B)
     ids = _user_convs(m, viewer)
     out = []
@@ -434,6 +436,8 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False) -> dic
             continue
         info["last_delivered_ts"] = _now()
         if info.get("archived") and not include_archived:
+            continue
+        if archived_only and not info.get("archived"):
             continue
         out.append(_pack_conv(B, m, cid, viewer, user_cache))
     out.sort(key=lambda c: -float(c.get("updated_ts") or 0))
@@ -831,6 +835,22 @@ def archive_conv(B, viewer: int, cid: str, enabled: bool = True) -> dict:
     return {"ok": True, "archived": bool(enabled)}
 
 
+def pin_conversation(B, viewer: int, cid: str, enabled: bool = True) -> dict:
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    info["pinned"] = bool(enabled)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
+    return {"ok": True, "pinned": bool(enabled)}
+
+
+def favorite_conversation(B, viewer: int, cid: str, enabled: bool = True) -> dict:
+    m = root(B)
+    info = _require_member(m, cid, viewer)
+    info["favorite"] = bool(enabled)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
+    return {"ok": True, "favorite": bool(enabled)}
+
+
 def leave_group(B, viewer: int, cid: str) -> dict:
     m = root(B)
     conv = _get_conv(m, cid)
@@ -936,7 +956,11 @@ class KumarMessenger:
             out = [_pack_member(self.B, int(u), info, uid, ctx) for u, info in members.items() if not info.get("left")]
             return {"members": out, "ok": True}
 
-        return list_conversations(self.B, uid, include_archived=bool(body.get("archived")))
+        return list_conversations(
+            self.B, uid,
+            include_archived=bool(body.get("archived")),
+            archived_only=bool(body.get("archived_only")),
+        )
 
     def act(self, uid: int, body: dict) -> dict:
         action = str(body.get("action") or "").strip().lower()
@@ -973,6 +997,10 @@ class KumarMessenger:
             return set_typing(self.B, uid, cid)
         if action == "archive":
             return archive_conv(self.B, uid, cid, bool(body.get("enabled", True)))
+        if action == "pin_conv":
+            return pin_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
+        if action == "favorite_conv":
+            return favorite_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
         if action == "leave":
             return leave_group(self.B, uid, cid)
         if action == "add_members":
