@@ -677,6 +677,11 @@ def register(app: web.Application, B) -> None:
                 call = hub.calls.get(call_id)
                 if not call or call.get("ended") or int(uid) not in call.get("participants", set()):
                     return reply({"ok": False, "msg": "Звонок недоступен."}, 404)
+                if action == "join" and call.get("group"):
+                    current_member = ((messenger_root(B).get("members") or {}).get(str(call.get("conv_id") or "")) or {}).get(str(int(uid)))
+                    if not current_member or current_member.get("left"):
+                        call.get("participants", set()).discard(int(uid))
+                        return reply({"ok": False, "msg": "Ты больше не состоишь в этой группе."}, 403)
                 invite_expiry = float((call.get("invite_expiries") or {}).get(str(int(uid)),
                                         call.get("invite_expires_at") or 0))
                 if (action == "join" and int(uid) not in call.get("joined", set())
