@@ -381,7 +381,7 @@ def register(app: web.Application, B) -> None:
             result = KumarMessenger(B).act(uid, body)
             await api._save()
 
-            if action == "send" and isinstance(result, dict):
+            if action == "send" and isinstance(result, dict) and not result.get("duplicate"):
                 # Message notifications use the per-member preferences stored with the chat.
                 # E2EE payloads are never exposed in push previews.
                 try:
