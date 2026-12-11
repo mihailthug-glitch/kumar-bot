@@ -195,7 +195,8 @@ def register(app: web.Application, B) -> None:
                             "user_id": owner,
                             "name": str(card.get("name") or card.get("nickname") or item.get("name") or "Пользователь")[:64],
                             "username": str(card.get("username") or item.get("username") or "")[:32],
-                            "avatar": card.get("avatar") if isinstance(card.get("avatar"), dict) else None,
+                            "avatar": str(card.get("avatar") or "👤"),
+                            "avatar_photo": card.get("avatar_photo") if isinstance(card.get("avatar_photo"), dict) else None,
                             "created_ts": float(item.get("created_ts") or 0),
                         })
                     result = {"ok": True, "ornaments": packed, "mine_slot": mine_slot, "slots_total": 10}
