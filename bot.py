@@ -2463,7 +2463,8 @@ async def generate_kumar_reply(
             asyncio.create_task(run_fallback(fn, delay)): fn.__name__
             for fn, delay in active_fallbacks
         }
-        pending = set(task_providers)
+        tasks = list(task_providers)
+        pending = set(tasks)
         try:
             while pending:
                 done, pending = await asyncio.wait(
