@@ -2380,9 +2380,9 @@ async def generate_kumar_reply(
     gemini_safety_blocked = False
     last_gemini_error = "нет доступных Gemini-моделей"
 
-    # Try the best available Gemini model first, then one model fallback. A failed
-    # experimental/paid model must not prevent trying the next supported model.
-    for model_name in ordered_models[:2]:
+    # Give Gemini a small, bounded failover chain. The old [:2] slice ignored
+    # healthy models later in ACTIVE_MODELS after two transient failures.
+    for model_name in ordered_models[:4]:
         metric_key, metric_started = _ai_metric_start("Gemini-Interactions", model_name)
         try:
             answer_text = await asyncio.wait_for(
@@ -2393,7 +2393,7 @@ async def generate_kumar_reply(
                     profile,
                     contents_override=contents_override,
                 ),
-                timeout=profile.timeout_seconds,
+                timeout=min(profile.timeout_seconds, 18.0),
             )
             if answer_text and not answer_text.startswith("Ideas:"):
                 if user_profile is not None:
@@ -2454,30 +2454,40 @@ async def generate_kumar_reply(
         async def run_fallback(fn, delay):
             if delay:
                 await asyncio.sleep(delay)
-            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=8.5)
+            # _compat_chat already has provider-specific timeouts (35-40s).
+            # Do not cancel every fallback after 8.5s: that made slow healthy
+            # providers look unavailable even while their HTTP request was active.
+            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=42.0)
 
-        tasks = [asyncio.create_task(run_fallback(fn, delay)) for fn, delay in active_fallbacks]
-        pending = set(tasks)
+        task_providers = {
+            asyncio.create_task(run_fallback(fn, delay)): fn.__name__
+            for fn, delay in active_fallbacks
+        }
+        pending = set(task_providers)
         try:
             while pending:
                 done, pending = await asyncio.wait(
                     pending,
-                    timeout=9.2,
+                    timeout=42.5,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if not done:
+                    print("[AI fallback] общий таймаут ожидания резервных провайдеров")
                     break
                 for task in done:
+                    provider_name = task_providers.get(task, "unknown")
                     try:
                         answer_text = task.result()
                     except asyncio.CancelledError:
                         raise
-                    except Exception:
+                    except Exception as exc:
+                        print(f"[AI fallback {provider_name}] {type(exc).__name__}: {str(exc)[:180]}")
                         answer_text = None
                     if answer_text:
                         if user_profile is not None:
                             observe(user_profile, "ai_chat")
-                        MODEL_STATUS["primary_text"] = "OK (резервный AI-провайдер)"
+                        MODEL_STATUS["primary_text"] = f"OK (резервный AI-провайдер: {provider_name})"
+                        print(f"[AI fallback] успешно ответил {provider_name}")
                         return answer_text
         finally:
             for task in tasks:
