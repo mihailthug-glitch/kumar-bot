@@ -2380,9 +2380,14 @@ async def generate_kumar_reply(
     gemini_safety_blocked = False
     last_gemini_error = "нет доступных Gemini-моделей"
 
-    # Give Gemini a small, bounded failover chain. The old [:2] slice ignored
-    # healthy models later in ACTIVE_MODELS after two transient failures.
+    # Try more than two Gemini models, but cap the whole primary chain so
+    # four slow models cannot consume four full per-model timeouts.
+    gemini_deadline = time.monotonic() + min(profile.timeout_seconds, 36.0)
     for model_name in ordered_models[:4]:
+        remaining_gemini_time = gemini_deadline - time.monotonic()
+        if remaining_gemini_time <= 0:
+            last_gemini_error = "общий таймаут цепочки Gemini"
+            break
         metric_key, metric_started = _ai_metric_start("Gemini-Interactions", model_name)
         try:
             answer_text = await asyncio.wait_for(
@@ -2393,7 +2398,7 @@ async def generate_kumar_reply(
                     profile,
                     contents_override=contents_override,
                 ),
-                timeout=min(profile.timeout_seconds, 18.0),
+                timeout=min(remaining_gemini_time, 12.0),
             )
             if answer_text and not answer_text.startswith("Ideas:"):
                 if user_profile is not None:
