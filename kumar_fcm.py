@@ -141,3 +141,51 @@ def send_app_update(tokens: list[str], *, build: int, apk_url: str, page_url: st
     except Exception as exc:
         print(f"[Kumar FCM] app-update send failed: {type(exc).__name__}")
         return 0
+
+
+def send_admin_audio(tokens: list[str], *, audio_url: str, volume: float,
+                     title: str = "Вам открытка от администратора!") -> int:
+    """Admin postcard: system notification for every client + data payload for new APKs that play the file.
+
+    Old APK builds cannot play custom audio (no handler). They still show the notification
+    title/body via the FCM notification payload.
+    """
+    if not tokens:
+        return 0
+    app = _firebase_app()
+    if app is None:
+        return 0
+    vol = max(0.0, min(1.0, float(volume)))
+    url = str(audio_url or "")[:500]
+    if not url.startswith("https://"):
+        return 0
+    try:
+        from firebase_admin import messaging
+        message = messaging.MulticastMessage(
+            tokens=list(dict.fromkeys(tokens))[:500],
+            # Notification payload: shown by Android even when the app is killed / old build.
+            notification=messaging.Notification(
+                title=str(title)[:80],
+                body="Открой Kumar, чтобы услышать открытку."[:120],
+            ),
+            data={
+                "type": "admin_audio",
+                "audio_url": url,
+                "volume": f"{vol:.3f}",
+                "title": str(title)[:80],
+            },
+            android=messaging.AndroidConfig(
+                priority="high",
+                ttl=6 * 3600 * 1000,
+                notification=messaging.AndroidNotification(
+                    channel_id="kumar_admin_audio",
+                    sound="default",
+                    priority="high",
+                    visibility="public",
+                ),
+            ),
+        )
+        return int(messaging.send_each_for_multicast(message, app=app).success_count)
+    except Exception as exc:
+        print(f"[Kumar FCM] admin-audio send failed: {type(exc).__name__}: {exc}")
+        return 0
