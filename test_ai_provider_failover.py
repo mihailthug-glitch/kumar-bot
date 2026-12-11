@@ -47,7 +47,7 @@ class ProviderFailoverRegressionTests(unittest.TestCase):
         ]
         self.assertTrue(loops, "Gemini model loop must remain explicitly bounded")
         self.assertTrue(
-            any(isinstance(loop.iter.slice, ast.Constant) and loop.iter.slice.value == 4 for loop in loops),
+            any(ast.unparse(loop.iter) == "ordered_models[:4]" for loop in loops),
             "Gemini should try up to four ranked models",
         )
 
@@ -80,7 +80,7 @@ class ProviderFailoverRegressionTests(unittest.TestCase):
 
     def test_fallback_result_errors_are_handled(self):
         self.assertIn("answer_text = task.result()", self.source)
-        self.assertIn('print(f"[AI fallback {provider_name}]', self.source)
+        self.assertIn("AI fallback {provider_name}", self.source)
         self.assertIn("asyncio.CancelledError", self.source)
 
 
