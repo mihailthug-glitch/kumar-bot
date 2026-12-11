@@ -143,5 +143,54 @@ class SocialGraphApiTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_admin_push_announcement_requires_session_and_sends_registered_devices(self):
+        async def run():
+            import kumar_fcm
+            import os
+            backend = FakeB()
+            backend.get_user_economy(77)["fcm_tokens"] = ["device-token-1", "device-token-2"]
+            old_auth = jarviss_auth.authenticate_request
+            old_send = kumar_fcm.send_app_announcement
+            old_password = os.environ.get("JARVISS_ADMIN_PASSWORD")
+            calls = []
+            async def auth(request):
+                return 77
+            def fake_send(tokens, **kwargs):
+                calls.append((list(tokens), kwargs))
+                return len(tokens)
+            jarviss_auth.authenticate_request = auth
+            kumar_fcm.send_app_announcement = fake_send
+            os.environ["JARVISS_ADMIN_PASSWORD"] = "123456"
+            try:
+                app = web.Application()
+                jarviss_messenger_api.register(app, backend)
+                async with TestClient(TestServer(app)) as client:
+                    headers = {"Authorization": "Bearer admin-test"}
+                    login = await client.post("/jarvis/messenger", json={
+                        "action": "admin_login", "password": "123456",
+                    }, headers=headers)
+                    self.assertEqual(login.status, 200)
+                    admin_token = (await login.json())["admin_token"]
+                    response = await client.post("/jarvis/messenger", json={
+                        "action": "admin_send_push_announcement", "admin_token": admin_token,
+                    }, headers=headers)
+                    self.assertEqual(response.status, 200)
+                    result = await response.json()
+                    self.assertEqual(result["sent"], 2)
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(calls[0][0], ["device-token-1", "device-token-2"])
+                    self.assertEqual(calls[0][1]["build"], 562)
+                    self.assertEqual(calls[0][1]["title"], "Новогоднее обновление")
+                    self.assertEqual(calls[0][1]["body"], "Рекомендуем обновиться до последней версии")
+            finally:
+                jarviss_auth.authenticate_request = old_auth
+                kumar_fcm.send_app_announcement = old_send
+                if old_password is None:
+                    os.environ.pop("JARVISS_ADMIN_PASSWORD", None)
+                else:
+                    os.environ["JARVISS_ADMIN_PASSWORD"] = old_password
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()

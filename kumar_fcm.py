@@ -189,3 +189,52 @@ def send_admin_audio(tokens: list[str], *, audio_url: str, volume: float,
     except Exception as exc:
         print(f"[Kumar FCM] admin-audio send failed: {type(exc).__name__}: {exc}")
         return 0
+
+
+def send_app_announcement(tokens: list[str], *, build: int, title: str, body: str,
+                          apk_url: str, page_url: str, campaign_id: str) -> int:
+    """Broadcast a visible app-update notification, including to older Android clients."""
+    unique = list(dict.fromkeys(str(t).strip() for t in tokens if str(t).strip()))
+    if not unique:
+        return 0
+    app = _firebase_app()
+    if app is None:
+        return 0
+    try:
+        from firebase_admin import messaging
+        sent = 0
+        # FCM multicast accepts at most 500 registration tokens per request.
+        for offset in range(0, len(unique), 500):
+            chunk = unique[offset:offset + 500]
+            message = messaging.MulticastMessage(
+                tokens=chunk,
+                notification=messaging.Notification(
+                    title=str(title)[:80],
+                    body=str(body)[:180],
+                ),
+                data={
+                    "type": "app_update",
+                    "build": str(int(build)),
+                    "campaign_id": str(campaign_id)[:80],
+                    "notification_title": str(title)[:80],
+                    "notification_body": str(body)[:180],
+                    "apk_url": str(apk_url)[:400],
+                    "page_url": str(page_url)[:400],
+                },
+                android=messaging.AndroidConfig(
+                    priority="high",
+                    ttl=7 * 24 * 3600 * 1000,
+                    notification=messaging.AndroidNotification(
+                        channel_id="kumar_updates",
+                        sound="default",
+                        priority="default",
+                    ),
+                ),
+            )
+            result = messaging.send_each_for_multicast(message, app=app)
+            sent += int(result.success_count)
+        return sent
+    except Exception as exc:
+        print(f"[Kumar FCM] app-announcement send failed: {type(exc).__name__}: {exc}")
+        return 0
+
