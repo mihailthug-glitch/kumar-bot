@@ -331,8 +331,8 @@ def register(app: web.Application, B) -> None:
                     title=title,
                     body=message_text,
                     apk_url="https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-565/Jarviss.apk",
-                    page_url="https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-562",
-                    campaign_id="christmas-build-562",
+                    page_url="https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-565",
+                    campaign_id="christmas-build-565",
                 )
                 if sent <= 0:
                     return reply({
