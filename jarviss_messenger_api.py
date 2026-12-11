@@ -176,6 +176,29 @@ def register(app: web.Application, B) -> None:
                         ]
                         result["users"] = result["users"][:limit]
                     result["ok"] = True
+                elif section == "christmas_tree":
+                    tree = B.get_global_data().setdefault("jarviss_christmas_tree", {"ornaments": {}})
+                    ornaments = tree.setdefault("ornaments", {})
+                    packed = []
+                    mine_slot = 0
+                    for slot in range(1, 11):
+                        item = ornaments.get(str(slot))
+                        if not isinstance(item, dict):
+                            continue
+                        owner = int(item.get("user_id") or 0)
+                        if owner == int(uid):
+                            mine_slot = slot
+                        econ = B.get_user_economy(owner) if owner else {}
+                        card = public_user(B, owner, viewer_id=uid, econ=econ) if owner else {}
+                        packed.append({
+                            "slot": slot,
+                            "user_id": owner,
+                            "name": str(card.get("name") or card.get("nickname") or item.get("name") or "Пользователь")[:64],
+                            "username": str(card.get("username") or item.get("username") or "")[:32],
+                            "avatar": card.get("avatar") if isinstance(card.get("avatar"), dict) else None,
+                            "created_ts": float(item.get("created_ts") or 0),
+                        })
+                    result = {"ok": True, "ornaments": packed, "mine_slot": mine_slot, "slots_total": 10}
                 elif section == "e2ee_key":
                     try:
                         target = int(body.get("user_id"))
@@ -250,6 +273,32 @@ def register(app: web.Application, B) -> None:
                     admin_sessions.pop(token, None)
                     return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
                 return reply({"ok": True, "admin": True})
+            if action == "christmas_tree_plant":
+                try:
+                    slot = int(body.get("slot"))
+                except (TypeError, ValueError):
+                    return reply({"ok": False, "msg": "Выбери место на ёлочке."}, 400)
+                if slot < 1 or slot > 10:
+                    return reply({"ok": False, "msg": "На ёлочке только 10 мест."}, 400)
+                tree = B.get_global_data().setdefault("jarviss_christmas_tree", {"ornaments": {}})
+                ornaments = tree.setdefault("ornaments", {})
+                owner_key = str(int(uid))
+                existing_slot = next((int(k) for k, v in ornaments.items()
+                                      if isinstance(v, dict) and str(v.get("user_id")) == owner_key), 0)
+                if existing_slot:
+                    return reply({"ok": False, "msg": "Ты уже повесил игрушку на ёлочку."}, 409)
+                if str(slot) in ornaments:
+                    return reply({"ok": False, "msg": "Это место уже занято. Выбери другое."}, 409)
+                econ = B.get_user_economy(int(uid))
+                card = public_user(B, int(uid), viewer_id=uid, econ=econ)
+                ornaments[str(slot)] = {
+                    "user_id": int(uid),
+                    "name": str(card.get("name") or card.get("nickname") or "Пользователь")[:64],
+                    "username": str(card.get("username") or "")[:32],
+                    "created_ts": time.time(),
+                }
+                await api._save()
+                return reply({"ok": True, "msg": "Игрушка появилась на общей ёлочке.", "slot": slot})
             if action == "admin_send_global":
                 token = str(body.get("admin_token") or "")
                 session = admin_sessions.get(token)
