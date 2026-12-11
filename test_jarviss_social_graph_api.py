@@ -93,5 +93,55 @@ class SocialGraphApiTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_christmas_tree_allows_one_ornament_per_user_and_slot(self):
+        async def run():
+            backend = FakeB()
+            backend.get_user_economy(1)
+            backend.get_user_economy(2)
+            tokens = {"Bearer one": 1, "Bearer two": 2}
+
+            async def auth(request):
+                return tokens.get(request.headers.get("Authorization", ""))
+
+            old = jarviss_auth.authenticate_request
+            jarviss_auth.authenticate_request = auth
+            try:
+                app = web.Application()
+                jarviss_messenger_api.register(app, backend)
+                async with TestClient(TestServer(app)) as client:
+                    h1, h2 = {"Authorization": "Bearer one"}, {"Authorization": "Bearer two"}
+                    first = await client.post("/jarvis/messenger", json={
+                        "action": "christmas_tree_plant", "slot": 1,
+                    }, headers=h1)
+                    self.assertEqual(first.status, 200)
+                    self.assertTrue((await first.json())["ok"])
+
+                    duplicate_user = await client.post("/jarvis/messenger", json={
+                        "action": "christmas_tree_plant", "slot": 2,
+                    }, headers=h1)
+                    self.assertEqual(duplicate_user.status, 409)
+
+                    occupied_slot = await client.post("/jarvis/messenger", json={
+                        "action": "christmas_tree_plant", "slot": 1,
+                    }, headers=h2)
+                    self.assertEqual(occupied_slot.status, 409)
+
+                    second = await client.post("/jarvis/messenger", json={
+                        "action": "christmas_tree_plant", "slot": 2,
+                    }, headers=h2)
+                    self.assertEqual(second.status, 200)
+                    self.assertTrue((await second.json())["ok"])
+
+                    view = await client.post("/jarvis/messenger", json={
+                        "view": True, "section": "christmas_tree",
+                    }, headers=h1)
+                    data = await view.json()
+                    self.assertEqual(data["mine_slot"], 1)
+                    self.assertEqual([x["slot"] for x in data["ornaments"]], [1, 2])
+            finally:
+                jarviss_auth.authenticate_request = old
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
