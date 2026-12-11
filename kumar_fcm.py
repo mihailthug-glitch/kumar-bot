@@ -206,12 +206,11 @@ def send_app_announcement(tokens: list[str], *, build: int, title: str, body: st
         # FCM multicast accepts at most 500 registration tokens per request.
         for offset in range(0, len(unique), 500):
             chunk = unique[offset:offset + 500]
+            # Data-only + high priority is intentional: it always reaches
+            # KumarFirebaseMessagingService, which creates the channel and a
+            # notification with a working APK deep link in foreground and background.
             message = messaging.MulticastMessage(
                 tokens=chunk,
-                notification=messaging.Notification(
-                    title=str(title)[:80],
-                    body=str(body)[:180],
-                ),
                 data={
                     "type": "app_update",
                     "build": str(int(build)),
@@ -224,11 +223,6 @@ def send_app_announcement(tokens: list[str], *, build: int, title: str, body: st
                 android=messaging.AndroidConfig(
                     priority="high",
                     ttl=7 * 24 * 3600 * 1000,
-                    notification=messaging.AndroidNotification(
-                        channel_id="kumar_updates",
-                        sound="default",
-                        priority="default",
-                    ),
                 ),
             )
             result = messaging.send_each_for_multicast(message, app=app)
