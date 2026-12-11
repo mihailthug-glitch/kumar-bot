@@ -327,12 +327,12 @@ def register(app: web.Application, B) -> None:
                 from kumar_fcm import send_app_announcement
                 sent = send_app_announcement(
                     tokens,
-                    build=565,
+                    build=568,
                     title=title,
                     body=message_text,
-                    apk_url="https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-565/Jarviss.apk",
-                    page_url="https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-565",
-                    campaign_id="christmas-build-565",
+                    apk_url="https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-568/Jarviss.apk",
+                    page_url="https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-568",
+                    campaign_id="christmas-build-568",
                 )
                 if sent <= 0:
                     return reply({
