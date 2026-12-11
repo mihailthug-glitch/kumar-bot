@@ -274,6 +274,82 @@ def register(app: web.Application, B) -> None:
                     admin_sessions.pop(token, None)
                     return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
                 return reply({"ok": True, "admin": True})
+            if action == "admin_send_push_announcement":
+                token = str(body.get("admin_token") or "")
+                session = admin_sessions.get(token)
+                now = time.monotonic()
+                if not session or session[0] != int(uid) or session[1] <= now:
+                    admin_sessions.pop(token, None)
+                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                if not global_announce_limiter.allow(int(uid)):
+                    return reply({"ok": False, "msg": "Слишком часто. Подожди минуту."}, 429)
+
+                # Native Jarviss accounts use negative Messenger IDs; Telegram-linked
+                # Kumar users may already have positive IDs in the economy store.
+                recipient_ids = {int(uid)}
+                try:
+                    recipient_ids.update(-int(x) for x in await jarviss_accounts.list_account_ids())
+                except Exception as exc:
+                    print(f"[Jarviss Push] account listing failed: {type(exc).__name__}")
+                try:
+                    root_data = B.get_global_data() or {}
+                    for collection_name in ("economy", "user_economy", "users", "players"):
+                        collection = root_data.get(collection_name)
+                        if isinstance(collection, dict):
+                            for raw_id in collection:
+                                try:
+                                    recipient_ids.add(int(raw_id))
+                                except (TypeError, ValueError):
+                                    continue
+                except Exception as exc:
+                    print(f"[Jarviss Push] user index scan failed: {type(exc).__name__}")
+
+                tokens = []
+                for recipient_id in recipient_ids:
+                    try:
+                        stored = B.get_user_economy(int(recipient_id)).get("fcm_tokens") or []
+                        if isinstance(stored, (list, tuple)):
+                            tokens.extend(str(x).strip() for x in stored if str(x).strip())
+                    except Exception:
+                        continue
+                tokens = list(dict.fromkeys(tokens))
+                if not tokens:
+                    return reply({
+                        "ok": False,
+                        "msg": "Нет зарегистрированных устройств для push-уведомлений. Проверь регистрацию FCM и Firebase на сервере.",
+                        "users_checked": len(recipient_ids),
+                        "devices": 0,
+                        "sent": 0,
+                    }, 503)
+
+                title = "Новогоднее обновление"
+                message_text = "Рекомендуем обновиться до последней версии"
+                from kumar_fcm import send_app_announcement
+                sent = send_app_announcement(
+                    tokens,
+                    build=562,
+                    title=title,
+                    body=message_text,
+                    apk_url="https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-562/Jarviss.apk",
+                    page_url="https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-562",
+                    campaign_id="christmas-build-562",
+                )
+                if sent <= 0:
+                    return reply({
+                        "ok": False,
+                        "msg": "Firebase не подтвердил доставку. Проверь FIREBASE_SERVICE_ACCOUNT_JSON и логи сервера.",
+                        "users_checked": len(recipient_ids),
+                        "devices": len(tokens),
+                        "sent": 0,
+                    }, 503)
+                return reply({
+                    "ok": True,
+                    "msg": "Новогоднее push-уведомление отправлено.",
+                    "users_checked": len(recipient_ids),
+                    "devices": len(tokens),
+                    "sent": sent,
+                })
+
             if action == "christmas_tree_plant":
                 try:
                     slot = int(body.get("slot"))
