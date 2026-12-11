@@ -227,6 +227,17 @@ def send_app_announcement(tokens: list[str], *, build: int, title: str, body: st
             )
             result = messaging.send_each_for_multicast(message, app=app)
             sent += int(result.success_count)
+            if result.failure_count:
+                reasons = []
+                for item in result.responses:
+                    if not item.success and item.exception:
+                        reason = f"{type(item.exception).__name__}: {item.exception}"
+                        if reason not in reasons:
+                            reasons.append(reason[:180])
+                        if len(reasons) >= 3:
+                            break
+                print(f"[Kumar FCM] app-announcement chunk: success={result.success_count}, failed={result.failure_count}, reasons={reasons}")
+        print(f"[Kumar FCM] app-announcement accepted={sent}, token_count={len(unique)}")
         return sent
     except Exception as exc:
         print(f"[Kumar FCM] app-announcement send failed: {type(exc).__name__}: {exc}")
