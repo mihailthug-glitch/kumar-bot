@@ -1,0 +1,93 @@
+name: Deploy Kumar to Oracle
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-kumar-oracle
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check deployment secrets
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          test -n "$ORACLE_HOST" || { echo "::error::Missing ORACLE_HOST secret"; exit 1; }
+          test -n "$ORACLE_USER" || { echo "::error::Missing ORACLE_USER secret"; exit 1; }
+          test -n "$ORACLE_SSH_KEY" || { echo "::error::Missing ORACLE_SSH_KEY secret"; exit 1; }
+
+      - name: Configure SSH
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$ORACLE_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy on Oracle
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes "$ORACLE_USER@$ORACLE_HOST" 'bash -se' <<'REMOTE'
+          set -Eeuo pipefail
+
+          APP_DIR="/home/ubuntu/kumar-bot"
+          SERVICE="kumar"
+
+          cd "$APP_DIR"
+          git diff --quiet || { echo "Deployment stopped: tracked local changes exist."; exit 1; }
+          git diff --cached --quiet || { echo "Deployment stopped: staged local changes exist."; exit 1; }
+
+          PREVIOUS_COMMIT="$(git rev-parse HEAD)"
+          rollback() {
+            echo "Deployment failed. Rolling back to $PREVIOUS_COMMIT"
+            git reset --hard "$PREVIOUS_COMMIT" || true
+            sudo systemctl restart "$SERVICE" || true
+          }
+          trap rollback ERR
+
+          git fetch origin main
+          git merge --ff-only origin/main
+
+          if [ -f requirements.txt ]; then
+            if [ -x .venv/bin/python ]; then
+              .venv/bin/python -m pip install -r requirements.txt
+            elif [ -x venv/bin/python ]; then
+              venv/bin/python -m pip install -r requirements.txt
+            else
+              python3 -m pip install --break-system-packages -r requirements.txt
+            fi
+          fi
+
+          sudo systemctl restart "$SERVICE"
+          sleep 3
+          sudo systemctl is-active --quiet "$SERVICE"
+          trap - ERR
+          echo "Kumar deployed successfully: $(git rev-parse --short HEAD)"
+          REMOTE
+
+      - name: Check public Mini App endpoint
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error --max-time 15 https://kumar-os.duckdns.org/app -o /dev/null; then
+              echo "Mini App endpoint is responding."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Mini App endpoint did not respond successfully after deployment."
+          exit 1
