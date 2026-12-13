@@ -179,7 +179,7 @@ class SocialGraphApiTests(unittest.TestCase):
                     self.assertEqual(result["sent"], 2)
                     self.assertEqual(len(calls), 1)
                     self.assertEqual(calls[0][0], ["device-token-1", "device-token-2"])
-                    self.assertEqual(calls[0][1]["build"], 565)
+                    self.assertEqual(calls[0][1]["build"], 574)
                     self.assertEqual(calls[0][1]["title"], "Новогоднее обновление")
                     self.assertEqual(calls[0][1]["body"], "Рекомендуем обновиться до последней версии")
             finally:
