@@ -609,9 +609,30 @@ def register(app: web.Application, B) -> None:
                     if member_uid < 0 and not await jarviss_accounts.account_exists(-member_uid):
                         return reply({"ok": False, "msg": "Один из аккаунтов группы не найден."}, 404)
             result = KumarMessenger(B).act(uid, body)
-            await api._save()
-
+            snowman_event = None
             if action == "send" and isinstance(result, dict) and not result.get("duplicate"):
+                trigger = snowman_phrase(body.get("text") or "") if str(body.get("type") or "text").lower() == "text" else ""
+                packed_message = result.get("message") or {}
+                message_id = str(packed_message.get("id") or "")
+                conv_id_for_event = str(body.get("conv_id") or "")
+                if trigger and message_id and conv_id_for_event:
+                    bucket = (messenger_root(B).get("messages") or {}).get(conv_id_for_event) or []
+                    raw_message = next((item for item in bucket if str(item.get("id") or "") == message_id), None)
+                    if isinstance(raw_message, dict) and int(raw_message.get("author") or 0) == int(uid):
+                        raw_message["deleted"] = True
+                        raw_message["snowman_deleted"] = True
+                        raw_message["text"] = ""
+                        raw_message["media"] = None
+                        snowman_event = {
+                            "t": "snowman_hit", "conv_id": conv_id_for_event,
+                            "msg_id": message_id, "phrase": trigger,
+                        }
+                        result["snowman_triggered"] = True
+            await api._save()
+            if snowman_event:
+                await hub.publish(B, snowman_event["conv_id"], snowman_event)
+
+            if action == "send" and isinstance(result, dict) and not result.get("duplicate") and not result.get("snowman_triggered"):
                 # Message notifications use the per-member preferences stored with the chat.
                 # E2EE payloads are never exposed in push previews.
                 try:
