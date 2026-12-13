@@ -29,14 +29,9 @@ class MessengerExtrasTest(unittest.TestCase):
         body.setdefault("idempotency_key", f"k{len(km.root(self.B)['messages'][self.cid])}{viewer}")
         return km.send_message(self.B, viewer, self.cid, body)
 
-    def test_e2e_blob_is_opaque_and_validated(self):
-        try:
-            res = self.send(1, type="e2e", text="e2e1:AAAA")
-        except RuleError as exc:
-            self.skipTest(f"environment cannot send: {exc}")
-        self.assertEqual(res["message"]["type"], "e2e")
-        with self.assertRaises(RuleError):
-            self.send(1, type="e2e", text="plain text")
+    def test_new_e2e_messages_are_rejected(self):
+        with self.assertRaisesRegex(RuleError, "Сквозное шифрование отключено"):
+            self.send(1, type="e2e", text="e2e1:AAAA")
 
     def test_ttl_and_purge(self):
         try:
