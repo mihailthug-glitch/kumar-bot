@@ -137,13 +137,20 @@ class _Ctx:
             return "sent", created
         read_times = [float((i or {}).get("last_read_ts") or 0) for i in others]
         if all(ts >= created for ts in read_times):
-            return "read", min(read_times)
+            read_at = [float((i or {}).get("last_read_at") or read_times[index]) for index, i in enumerate(others)]
+            return "read", min(read_at)
         delivered_times = [
             max(float((i or {}).get("last_delivered_ts") or 0), read_times[index])
             for index, i in enumerate(others)
         ]
         if all(ts >= created for ts in delivered_times):
-            return "delivered", min(delivered_times)
+            delivered_at = [
+                max(float((i or {}).get("last_delivered_at") or 0),
+                    float((i or {}).get("last_read_at") or 0))
+                or delivered_times[index]
+                for index, i in enumerate(others)
+            ]
+            return "delivered", min(delivered_at)
         return "sent", created
 
     def status(self, msg: dict) -> str:
@@ -454,6 +461,7 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False, archiv
         latest_created = max((float(x.get("created") or 0) for x in (m.get("messages", {}).get(cid) or [])), default=0.0)
         if latest_created > float(info.get("last_delivered_ts") or 0):
             info["last_delivered_ts"] = latest_created
+            info["last_delivered_at"] = _now()
             _emit_event(B, cid, {"t": "delivery", "conv_id": cid, "uid": int(viewer)})
         if info.get("archived") and not include_archived:
             continue
@@ -684,7 +692,9 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
     me = (m.get("members", {}).get(cid) or {}).get(_uid(viewer))
     if me:  # собственное сообщение считается прочитанным автором
         me["last_read_ts"] = now
+        me["last_read_at"] = now
         me["last_delivered_ts"] = now
+        me["last_delivered_at"] = now
         me["left"] = False
     if idem:
         idemp = m.setdefault("idempotency", {})
@@ -831,8 +841,10 @@ def mark_read(B, viewer: int, cid: str, last_id: str | None = None) -> dict:
         ts = float(target.get("created") or 0)
         if ts >= float(info.get("last_read_ts") or 0):
             info["last_read_ts"] = ts
+            info["last_read_at"] = _now()
             info["last_read_id"] = target.get("id") or ""
     info["last_delivered_ts"] = max(float(info.get("last_delivered_ts") or 0), float(info.get("last_read_ts") or 0))
+    info["last_delivered_at"] = max(float(info.get("last_delivered_at") or 0), float(info.get("last_read_at") or 0))
     _emit_event(B, cid, {"t": "read", "conv_id": cid, "uid": int(viewer), "last_read_id": info.get("last_read_id")})
     return {"ok": True, "last_read_id": info.get("last_read_id"), "unread": _unread_count(info, msgs, viewer)}
 
