@@ -75,6 +75,30 @@ class MessengerRealtimeTests(unittest.TestCase):
         self.assertTrue(muted["muted"])
         self.assertTrue(info["muted"])
 
+    def test_multiple_messages_can_be_pinned_and_listed(self):
+        backend = FakeBackend()
+        kumar_messenger.pin_message(backend, 1, "group-1", "text-1", True)
+        kumar_messenger.pin_message(backend, 1, "group-1", "poll-1", True)
+
+        result = kumar_messenger.KumarMessenger(backend).view(
+            1, {"section": "pinned", "conv_id": "group-1"}
+        )
+        self.assertEqual(result["total"], 2)
+        self.assertEqual({item["id"] for item in result["messages"]}, {"text-1", "poll-1"})
+
+        kumar_messenger.pin_message(backend, 1, "group-1", "text-1", False)
+        result = kumar_messenger.KumarMessenger(backend).view(
+            1, {"section": "pinned", "conv_id": "group-1"}
+        )
+        self.assertEqual([item["id"] for item in result["messages"]], ["poll-1"])
+
+    def test_get_messages_can_load_a_page_around_a_pinned_message(self):
+        backend = FakeBackend()
+        result = kumar_messenger.get_messages(
+            backend, 1, "group-1", around_id="poll-1", limit=2
+        )
+        self.assertEqual([item["id"] for item in result["messages"]], ["text-1", "poll-1"])
+
     def test_muting_individual_group_sender_is_member_scoped_and_realtime(self):
         backend = FakeBackend()
         members = kumar_messenger.root(backend)["members"]["group-1"]
