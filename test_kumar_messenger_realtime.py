@@ -77,13 +77,12 @@ class MessengerRealtimeTests(unittest.TestCase):
 
     def test_multiple_messages_can_be_pinned_and_listed(self):
         backend = FakeBackend()
-        kumar_messenger.pin_message(backend, 1, "group-1", "text-1", True)
-        kumar_messenger.pin_message(backend, 1, "group-1", "poll-1", True)
-
         with patch.object(kumar_messenger, "_pack_message",
                           side_effect=lambda _b, msg, _viewer, *_args: {
                               "id": msg["id"], "created": msg["created"]
                           }):
+            kumar_messenger.pin_message(backend, 1, "group-1", "text-1", True)
+            kumar_messenger.pin_message(backend, 1, "group-1", "poll-1", True)
             result = kumar_messenger.KumarMessenger(backend).view(
                 1, {"section": "pinned", "conv_id": "group-1"}
             )
