@@ -449,7 +449,12 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False, archiv
             info = _require_member(m, cid, viewer)
         except RuleError:
             continue
-        info["last_delivered_ts"] = _now()
+        # Advance delivery only to a real message timestamp. This is idempotent
+        # and avoids websocket refresh loops between the two participants.
+        latest_created = max((float(x.get("created") or 0) for x in (m.get("messages", {}).get(cid) or [])), default=0.0)
+        if latest_created > float(info.get("last_delivered_ts") or 0):
+            info["last_delivered_ts"] = latest_created
+            _emit_event(B, cid, {"t": "delivery", "conv_id": cid, "uid": int(viewer)})
         if info.get("archived") and not include_archived:
             continue
         if archived_only and not info.get("archived"):
