@@ -512,6 +512,7 @@ def get_messages(
     *,
     before_id: str | None = None,
     since_id: str | None = None,
+    around_id: str | None = None,
     limit: int = PAGE_SIZE,
 ) -> dict:
     m = root(B)
@@ -521,7 +522,13 @@ def get_messages(
     limit = max(1, min(100, int(limit)))
     info["last_delivered_ts"] = _now()
 
-    if since_id:
+    if around_id:
+        center = next((i for i, msg in enumerate(msgs) if msg.get("id") == around_id), -1)
+        if center < 0:
+            raise RuleError("Сообщение больше недоступно.")
+        start = max(0, center - limit // 2)
+        slice_msgs = msgs[start: start + limit]
+    elif since_id:
         # polling: сообщения после since_id (если id уже обрезан из истории — отдаём хвост)
         start = 0
         for i, msg in enumerate(msgs):
@@ -825,9 +832,7 @@ def pin_message(B, viewer: int, cid: str, mid: str, enabled: bool = True) -> dic
     msg = next((x for x in msgs if x.get("id") == mid), None)
     if not msg or msg.get("deleted"):
         raise RuleError("Сообщение не найдено.")
-    if enabled:
-        for x in msgs:
-            x["pinned"] = False
+    # Multiple messages may stay pinned at once. Unpin only the selected message.
     msg["pinned"] = bool(enabled)
     _emit_event(B, cid, {"t": "invalidate", "conv_id": cid, "reason": "message_pin"})
     return {"message": _pack_message(B, msg, viewer), "ok": True}
@@ -1086,11 +1091,24 @@ class KumarMessenger:
         section = str(body.get("section") or "list")
         cid = str(body.get("conv_id") or body.get("id") or "")
 
+        if section == "pinned":
+            m = root(self.B)
+            _require_member(m, cid, uid)
+            _purge_expired(m, cid)
+            ctx = _Ctx(self.B, uid, m, cid)
+            pinned = [
+                _pack_message(self.B, msg, uid, ctx)
+                for msg in (m.get("messages", {}).get(cid) or [])
+                if msg.get("pinned") and not msg.get("deleted")
+            ]
+            pinned.sort(key=lambda msg: float(msg.get("created") or 0), reverse=True)
+            return {"conv_id": cid, "messages": pinned, "total": len(pinned), "ok": True}
         if section == "messages":
             return get_messages(
                 self.B, uid, cid,
                 before_id=body.get("before_id"),
                 since_id=body.get("since_id"),
+                around_id=body.get("around_id"),
                 limit=safe_int(body.get("limit"), PAGE_SIZE, 1, 100),
             )
         if section == "search":
