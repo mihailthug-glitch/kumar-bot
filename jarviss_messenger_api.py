@@ -86,6 +86,23 @@ def register(app: web.Application, B) -> None:
         normalized = " ".join(str(value or "").casefold().split())
         return next((phrase for phrase in ("с новым годом", "ура снег", "снеговичок", "снеговик", "снег") if phrase in normalized), "")
 
+    async def expire_snowman_message(conv_id: str, message_id: str, delete_at: float) -> None:
+        # The message remains visible while both clients play the same realtime scene.
+        await asyncio.sleep(max(0.0, delete_at - time.time()))
+        bucket = (messenger_root(B).get("messages") or {}).get(str(conv_id)) or []
+        target = next((item for item in bucket if str(item.get("id") or "") == str(message_id)), None)
+        if not isinstance(target, dict) or not target.get("snowman_pending") or target.get("deleted"):
+            return
+        target["deleted"] = True
+        target["snowman_pending"] = False
+        target["text"] = ""
+        target["media"] = None
+        target["deleted_ts"] = time.time()
+        await api._save()
+        await hub.publish(B, str(conv_id), {
+            "t": "snowman_delete", "conv_id": str(conv_id), "msg_id": str(message_id),
+        })
+
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status,
                                  dumps=lambda value: json.dumps(value, ensure_ascii=False))
@@ -621,18 +638,21 @@ def register(app: web.Application, B) -> None:
                     bucket = (messenger_root(B).get("messages") or {}).get(conv_id_for_event) or []
                     raw_message = next((item for item in bucket if str(item.get("id") or "") == message_id), None)
                     if isinstance(raw_message, dict) and int(raw_message.get("author") or 0) == int(uid):
-                        raw_message["deleted"] = True
+                        delete_at = time.time() + 5.0
+                        raw_message["snowman_pending"] = True
                         raw_message["snowman_deleted"] = True
-                        raw_message["text"] = ""
-                        raw_message["media"] = None
+                        raw_message["snowman_delete_at"] = delete_at
                         snowman_event = {
                             "t": "snowman_hit", "conv_id": conv_id_for_event,
-                            "msg_id": message_id, "phrase": trigger,
+                            "msg_id": message_id, "phrase": trigger, "delete_at": delete_at,
                         }
                         result["snowman_triggered"] = True
             await api._save()
             if snowman_event:
                 await hub.publish(B, snowman_event["conv_id"], snowman_event)
+                asyncio.create_task(expire_snowman_message(
+                    snowman_event["conv_id"], snowman_event["msg_id"], snowman_event["delete_at"]
+                ))
 
             if action == "send" and isinstance(result, dict) and not result.get("duplicate") and not result.get("snowman_triggered"):
                 # Message notifications use the per-member preferences stored with the chat.
