@@ -75,6 +75,25 @@ class MessengerRealtimeTests(unittest.TestCase):
         self.assertTrue(muted["muted"])
         self.assertTrue(info["muted"])
 
+    def test_muting_individual_group_sender_is_member_scoped_and_realtime(self):
+        backend = FakeBackend()
+        members = kumar_messenger.root(backend)["members"]["group-1"]
+        members["2"] = {"role": "member", "left": False}
+        events = []
+        previous_sink = kumar_messenger.EVENT_SINK
+        kumar_messenger.EVENT_SINK = lambda _backend, cid, event: events.append((cid, event))
+        self.addCleanup(setattr, kumar_messenger, "EVENT_SINK", previous_sink)
+
+        result = kumar_messenger.set_sender_mute(backend, 1, "group-1", 2, True)
+        self.assertTrue(result["muted"])
+        self.assertEqual(members["1"]["muted_senders"], ["2"])
+        self.assertEqual(events[-1][1]["t"], "conversation")
+
+        kumar_messenger.set_sender_mute(backend, 1, "group-1", 2, False)
+        self.assertEqual(members["1"]["muted_senders"], [])
+        with self.assertRaises(kumar_messenger.RuleError):
+            kumar_messenger.set_sender_mute(backend, 1, "group-1", 1, True)
+
     def test_owner_can_promote_demote_and_remove_group_members(self):
         backend = FakeBackend()
         members = kumar_messenger.root(backend)["members"]["group-1"]
