@@ -655,6 +655,8 @@ def register(app: web.Application, B) -> None:
                         mode = str(prefs.get("notification_mode") or ("none" if prefs.get("muted") else "all"))
                         if mode == "none" or prefs.get("muted"):
                             continue
+                        if str(int(uid)) in {str(x) for x in (prefs.get("muted_senders") or [])}:
+                            continue
                         if mode == "mentions" and (
                             msg_type != "text" or not kumar_messenger._message_mentions_user(B, recipient, message_text)
                         ):
