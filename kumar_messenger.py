@@ -1013,7 +1013,7 @@ def manage_group_member(B, viewer: int, cid: str, target: int, operation: str) -
     return {"ok": True, "operation": op, "user_id": int(target), "role": target_info.get("role")}
 
 
-def update_group(B, viewer: int, cid: str, title: str | None = None, avatar: Any = None) -> dict:
+def update_group(B, viewer: int, cid: str, title: str | None = None, avatar: Any = None, description: str | None = None) -> dict:
     m = root(B)
     conv = _get_conv(m, cid)
     if conv.get("type") != "group":
@@ -1029,6 +1029,8 @@ def update_group(B, viewer: int, cid: str, title: str | None = None, avatar: Any
     if avatar is not None:
         from kumar_social_util import validate_image
         conv["avatar"] = validate_image(avatar) if isinstance(avatar, dict) else None
+    if description is not None:
+        conv["description"] = clean_text(description, 500, multiline=True)
     conv["updated_ts"] = _now()
     _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
     return _pack_conv(B, m, cid, viewer)
@@ -1122,7 +1124,7 @@ class KumarMessenger:
         if action == "add_members":
             return add_members(self.B, uid, cid, body.get("members") or [])
         if action == "update_group":
-            return {"conversation": update_group(self.B, uid, cid, body.get("title"), body.get("avatar")), "ok": True}
+            return {"conversation": update_group(self.B, uid, cid, body.get("title"), body.get("avatar"), body.get("description")), "ok": True}
         if action == "manage_member":
             try:
                 target_id = int(body.get("target_id"))
