@@ -958,6 +958,53 @@ def add_members(B, viewer: int, cid: str, member_ids: list) -> dict:
     return {"ok": True, "added": added}
 
 
+def manage_group_member(B, viewer: int, cid: str, target: int, operation: str) -> dict:
+    m = root(B)
+    conv = _get_conv(m, cid)
+    if conv.get("type") != "group":
+        raise RuleError("Только для обычных групп.")
+    members = m.setdefault("members", {}).setdefault(cid, {})
+    actor = _require_member(m, cid, viewer)
+    target_info = members.get(_uid(target))
+    if not target_info or target_info.get("left"):
+        raise RuleError("Участник уже не состоит в группе.")
+    actor_role = str(actor.get("role") or "member")
+    target_role = str(target_info.get("role") or "member")
+    if actor_role not in ("owner", "admin"):
+        raise RuleError("Недостаточно прав.")
+    if int(target) == int(viewer):
+        raise RuleError("Нельзя управлять собственной ролью этим способом.")
+    if target_role == "owner":
+        raise RuleError("Нельзя изменить права создателя группы.")
+
+    op = str(operation or "").strip().lower()
+    if op == "promote":
+        if actor_role != "owner":
+            raise RuleError("Назначать администраторов может только создатель.")
+        if target_role == "admin":
+            raise RuleError("Пользователь уже администратор.")
+        target_info["role"] = "admin"
+    elif op == "demote":
+        if actor_role != "owner":
+            raise RuleError("Снимать права администратора может только создатель.")
+        if target_role != "admin":
+            raise RuleError("Пользователь не является администратором.")
+        target_info["role"] = "member"
+    elif op == "remove":
+        if actor_role == "admin" and target_role != "member":
+            raise RuleError("Администратор может удалять только обычных участников.")
+        target_info["left"] = True
+        target_list = m.setdefault("user_index", {}).setdefault(_uid(target), [])
+        if cid in target_list:
+            target_list.remove(cid)
+    else:
+        raise RuleError("Неизвестное действие с участником.")
+
+    conv["updated_ts"] = _now()
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
+    return {"ok": True, "operation": op, "user_id": int(target), "role": target_info.get("role")}
+
+
 def update_group(B, viewer: int, cid: str, title: str | None = None, avatar: Any = None) -> dict:
     m = root(B)
     conv = _get_conv(m, cid)
@@ -1008,7 +1055,7 @@ class KumarMessenger:
             members = m.get("members", {}).get(cid) or {}
             ctx = _Ctx(self.B, uid, m, cid)
             out = [_pack_member(self.B, int(u), info, uid, ctx) for u, info in members.items() if not info.get("left")]
-            return {"members": out, "ok": True}
+            return {"members": out, "my_role": str((m.get("members", {}).get(cid, {}).get(_uid(uid)) or {}).get("role") or "member"), "ok": True}
 
         return list_conversations(
             self.B, uid,
@@ -1068,5 +1115,13 @@ class KumarMessenger:
             return add_members(self.B, uid, cid, body.get("members") or [])
         if action == "update_group":
             return {"conversation": update_group(self.B, uid, cid, body.get("title"), body.get("avatar")), "ok": True}
+        if action == "manage_member":
+            try:
+                target_id = int(body.get("target_id"))
+            except (TypeError, ValueError):
+                raise RuleError("Участник не найден.")
+            if target_id == 0 or abs(target_id) > 10**15:
+                raise RuleError("Участник не найден.")
+            return manage_group_member(self.B, uid, cid, target_id, body.get("operation") or "")
 
         raise RuleError("Неизвестное действие мессенджера.")
