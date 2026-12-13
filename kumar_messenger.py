@@ -173,6 +173,7 @@ def _pack_message(B, msg: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
         "created": msg.get("created"),
         "edited_ts": msg.get("edited_ts") or 0,
         "deleted": deleted,
+        "snowman_deleted": bool(msg.get("snowman_deleted")),
         "pinned": bool(msg.get("pinned")),
         "status": ("sent" if (author_id == int(viewer) and (root(B).get("conversations") or {}).get(str(msg.get("conv_id") or ""), {}).get("type") == "global") else ctx.status(msg)) if author_id == int(viewer) else None,
         "call": msg.get("call") if msg.get("type") == "call" else None,
@@ -244,6 +245,7 @@ def _pack_conv(B, m: dict, cid: str, viewer: int, user_cache: dict[int, dict] | 
         "id": cid,
         "type": conv.get("type") or "dm",
         "title": conv.get("title") or (peer.get("name") if peer else "Чат"),
+        "description": str(conv.get("description") or ""),
         "avatar": conv.get("avatar"),
         "peer": peer,
         "online": bool(peer and peer.get("online")),
@@ -389,6 +391,7 @@ def ensure_global_chat(B, user_ids: list[int] | None = None) -> dict:
     if cid not in conversations:
         conversations[cid] = {
             "id": cid, "type": "global", "title": GLOBAL_CHAT_TITLE,
+            "description": "Официальный общий чат сообщества Kumar.",
             "avatar": None, "created_ts": now, "updated_ts": now,
             "created_by": 0, "system": True,
         }
