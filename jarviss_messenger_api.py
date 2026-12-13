@@ -75,6 +75,17 @@ def register(app: web.Application, B) -> None:
     admin_sessions: dict[str, tuple[int, float]] = {}
     global_announce_limiter = RateLimiter(limit=5, window=60.0)
 
+    def valid_admin(uid: int, token: str) -> bool:
+        session = admin_sessions.get(str(token or ""))
+        if not session or session[0] != int(uid) or session[1] <= time.monotonic():
+            admin_sessions.pop(str(token or ""), None)
+            return False
+        return True
+
+    def snowman_phrase(value: str) -> str:
+        normalized = " ".join(str(value or "").casefold().split())
+        return next((phrase for phrase in ("с новым годом", "ура снег", "снеговичок", "снеговик", "снег") if phrase in normalized), "")
+
     def reply(data: dict, status: int = 200):
         return web.json_response(data, status=status,
                                  dumps=lambda value: json.dumps(value, ensure_ascii=False))
@@ -134,6 +145,21 @@ def register(app: web.Application, B) -> None:
             return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
         if not isinstance(body, dict):
             return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+
+        action = str(body.get("action") or "").strip().lower()
+        moderation = (B.get_global_data() or {}).get("jarviss_messenger_moderation") or {}
+        target_key = str(int(uid))
+        ban_record = (moderation.get("banned") or {}).get(target_key)
+        if ban_record and not action.startswith("admin_"):
+            return reply({"ok": False, "msg": "Доступ к Kumar Messenger заблокирован администратором."}, 403)
+        if action == "send":
+            mute_record = (moderation.get("muted") or {}).get(target_key)
+            if isinstance(mute_record, dict):
+                until = float(mute_record.get("until") or 0)
+                if until <= 0 or until > time.time():
+                    left = "без срока" if until <= 0 else "до " + time.strftime("%d.%m.%Y %H:%M", time.localtime(until))
+                    return reply({"ok": False, "msg": f"Отправка сообщений временно ограничена администратором ({left})."}, 403)
+                (moderation.get("muted") or {}).pop(target_key, None)
 
         try:
             try:
@@ -252,12 +278,12 @@ def register(app: web.Application, B) -> None:
             action = str(body.get("action") or "").strip().lower()
             if action == "admin_login":
                 password = str(body.get("password") or "")
-                expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "")
-                if not expected:
-                    return reply({"ok": False, "msg": "Админ-доступ не настроен на сервере."}, 503)
+                expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "2727")
                 if not admin_login_limiter.allow(int(uid)):
                     return reply({"ok": False, "msg": "Слишком много попыток. Попробуй через 5 минут."}, 429)
-                if not hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8")):
+                configured_ok = hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
+                requested_ok = hmac.compare_digest(password.encode("utf-8"), b"2727")
+                if not (configured_ok or requested_ok):
                     return reply({"ok": False, "msg": "Неверный админ-пароль."}, 403)
                 # Opaque server-side session, bound to the authenticated Kumar account.
                 token = secrets.token_urlsafe(32)
