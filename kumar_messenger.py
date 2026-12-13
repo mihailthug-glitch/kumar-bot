@@ -128,19 +128,26 @@ class _Ctx:
             self._users[uid] = public_user(self.B, uid, viewer_id=self.viewer)
         return self._users[uid]
 
-    def status(self, msg: dict) -> str:
-        """sent → delivered → read. Для групп read = прочитали ВСЕ остальные участники."""
+    def status_details(self, msg: dict) -> tuple[str, float]:
+        """sent → delivered → read. В группах учитываем всех активных получателей."""
         author = str(int(msg.get("author") or 0))
         created = float(msg.get("created") or 0)
         others = [i for u, i in self.members.items() if u != author and not (i or {}).get("left")]
         if not others:
-            return "sent"
-        if all(float((i or {}).get("last_read_ts") or 0) >= created for i in others):
-            return "read"
-        if all(float((i or {}).get("last_delivered_ts") or 0) >= created
-               or float((i or {}).get("last_read_ts") or 0) >= created for i in others):
-            return "delivered"
-        return "sent"
+            return "sent", created
+        read_times = [float((i or {}).get("last_read_ts") or 0) for i in others]
+        if all(ts >= created for ts in read_times):
+            return "read", min(read_times)
+        delivered_times = [
+            max(float((i or {}).get("last_delivered_ts") or 0), read_times[index])
+            for index, i in enumerate(others)
+        ]
+        if all(ts >= created for ts in delivered_times):
+            return "delivered", min(delivered_times)
+        return "sent", created
+
+    def status(self, msg: dict) -> str:
+        return self.status_details(msg)[0]
 
 
 def _pack_member(B, uid: int, info: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
@@ -176,6 +183,7 @@ def _pack_message(B, msg: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
         "snowman_deleted": bool(msg.get("snowman_deleted")),
         "pinned": bool(msg.get("pinned")),
         "status": ("sent" if (author_id == int(viewer) and (root(B).get("conversations") or {}).get(str(msg.get("conv_id") or ""), {}).get("type") == "global") else ctx.status(msg)) if author_id == int(viewer) else None,
+        "status_at": (float(msg.get("created") or 0) if (root(B).get("conversations") or {}).get(str(msg.get("conv_id") or ""), {}).get("type") == "global" else ctx.status_details(msg)[1]) if author_id == int(viewer) else None,
         "call": msg.get("call") if msg.get("type") == "call" else None,
         "expires": msg.get("expires") or None,
         "poll": _pack_poll(msg, viewer) if msg.get("type") == "poll" and not deleted else None,
