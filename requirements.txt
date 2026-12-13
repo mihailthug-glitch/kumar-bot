@@ -6,4 +6,4 @@ cryptography>=42
 edge-tts
 yt-dlp
 asyncpg>=0.29
-firebase-admin>=6.5,<8
+google-auth[requests]>=2.0
