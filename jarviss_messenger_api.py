@@ -91,14 +91,14 @@ def register(app: web.Application, B) -> None:
         await asyncio.sleep(max(0.0, delete_at - time.time()))
         bucket = (messenger_root(B).get("messages") or {}).get(str(conv_id)) or []
         target = next((item for item in bucket if str(item.get("id") or "") == str(message_id)), None)
-        if not isinstance(target, dict) or not target.get("snowman_pending") or target.get("deleted"):
-            return
-        target["deleted"] = True
-        target["snowman_pending"] = False
-        target["text"] = ""
-        target["media"] = None
-        target["deleted_ts"] = time.time()
-        await api._save()
+        if isinstance(target, dict) and target.get("snowman_pending") and not target.get("deleted"):
+            target["deleted"] = True
+            target["snowman_pending"] = False
+            target["text"] = ""
+            target["media"] = None
+            target["deleted_ts"] = time.time()
+            await api._save()
+        # Always close the client-side scene, even if the message was deleted manually.
         await hub.publish(B, str(conv_id), {
             "t": "snowman_delete", "conv_id": str(conv_id), "msg_id": str(message_id),
         })
