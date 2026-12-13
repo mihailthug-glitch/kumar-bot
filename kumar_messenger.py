@@ -159,7 +159,7 @@ class _Ctx:
 
 def _pack_member(B, uid: int, info: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
     card = ctx.user(uid) if ctx else public_user(B, uid, viewer_id=viewer)
-    viewer_info = ((root(B).get("members") or {}).get(str(ctx.cid if ctx else "")) or {}).get(_uid(viewer)) or {}
+    viewer_info = (ctx.members.get(_uid(viewer)) or {}) if ctx else {}
     muted_senders = {str(x) for x in (viewer_info.get("muted_senders") or [])}
     return {
         "user": card,
