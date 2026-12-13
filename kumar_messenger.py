@@ -159,12 +159,16 @@ class _Ctx:
 
 def _pack_member(B, uid: int, info: dict, viewer: int, ctx: _Ctx | None = None) -> dict:
     card = ctx.user(uid) if ctx else public_user(B, uid, viewer_id=viewer)
+    viewer_info = ((root(B).get("members") or {}).get(str(ctx.cid if ctx else "")) or {}).get(_uid(viewer)) or {}
+    muted_senders = {str(x) for x in (viewer_info.get("muted_senders") or [])}
     return {
         "user": card,
         "role": info.get("role") or "member",
         "joined_ts": info.get("joined_ts") or 0,
         "last_read_id": info.get("last_read_id") or "",
         "muted": bool(info.get("muted")),
+        "is_me": int(uid) == int(viewer),
+        "muted_by_me": str(int(uid)) in muted_senders,
     }
 
 
@@ -728,6 +732,8 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
             mode = str(info.get("notification_mode") or ("none" if info.get("muted") else "all"))
             if mode == "none" or info.get("muted"):
                 continue
+            if _uid(viewer) in {str(x) for x in (info.get("muted_senders") or [])}:
+                continue
             if mode == "mentions":
                 if msg_type != "text" or not _message_mentions_user(B, int(u_s), text):
                     continue
@@ -904,6 +910,24 @@ def set_notification_settings(
         "notification_sound": bool(info["notification_sound"]),
         "notification_preview": bool(info["notification_preview"]),
     }
+
+
+def set_sender_mute(B, viewer: int, cid: str, target: int, enabled: bool = True) -> dict:
+    m = root(B)
+    own = _require_member(m, cid, viewer)
+    target_info = (m.get("members", {}).get(cid) or {}).get(_uid(target))
+    if not target_info or target_info.get("left"):
+        raise RuleError("Участник не найден.")
+    if int(target) == int(viewer):
+        raise RuleError("Нельзя отключить уведомления от самого себя.")
+    muted = {str(x) for x in (own.get("muted_senders") or [])}
+    if enabled:
+        muted.add(_uid(target))
+    else:
+        muted.discard(_uid(target))
+    own["muted_senders"] = sorted(muted)
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid})
+    return {"ok": True, "target_id": int(target), "muted": bool(enabled)}
 
 
 def archive_conv(B, viewer: int, cid: str, enabled: bool = True) -> dict:
@@ -1129,6 +1153,8 @@ class KumarMessenger:
             return pin_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
         if action == "favorite_conv":
             return favorite_conversation(self.B, uid, cid, bool(body.get("enabled", True)))
+        if action == "set_sender_mute":
+            return set_sender_mute(self.B, uid, cid, safe_int(body.get("target_id"), 0, 1, 10**15), bool(body.get("enabled", True)))
         if action == "set_notifications":
             return set_notification_settings(
                 self.B, uid, cid,
