@@ -300,6 +300,84 @@ def register(app: web.Application, B) -> None:
                     admin_sessions.pop(token, None)
                     return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
                 return reply({"ok": True, "admin": True})
+            if action == "admin_global_profile":
+                token = str(body.get("admin_token") or "")
+                if not valid_admin(int(uid), token):
+                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                kumar_messenger.ensure_global_chat(B, [int(uid)])
+                m = messenger_root(B)
+                conv = (m.get("conversations") or {}).get(kumar_messenger.GLOBAL_CHAT_ID) or {}
+                return reply({"ok": True, "conversation": {
+                    "id": kumar_messenger.GLOBAL_CHAT_ID,
+                    "title": str(conv.get("title") or kumar_messenger.GLOBAL_CHAT_TITLE),
+                    "description": str(conv.get("description") or ""),
+                    "avatar": conv.get("avatar"),
+                }})
+            if action == "admin_update_global_profile":
+                token = str(body.get("admin_token") or "")
+                if not valid_admin(int(uid), token):
+                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                kumar_messenger.ensure_global_chat(B, [int(uid)])
+                m = messenger_root(B)
+                conv = (m.get("conversations") or {}).get(kumar_messenger.GLOBAL_CHAT_ID)
+                if not isinstance(conv, dict):
+                    return reply({"ok": False, "msg": "Общий чат не найден."}, 404)
+                from kumar_social_util import clean_text, validate_image
+                if "title" in body:
+                    title = clean_text(body.get("title"), 60)
+                    if not title:
+                        return reply({"ok": False, "msg": "Название чата не может быть пустым."}, 400)
+                    conv["title"] = title
+                if "description" in body:
+                    conv["description"] = clean_text(body.get("description"), 300, multiline=True)
+                if isinstance(body.get("avatar"), dict):
+                    conv["avatar"] = validate_image(body.get("avatar"))
+                elif body.get("remove_avatar") is True:
+                    conv["avatar"] = None
+                conv["updated_ts"] = time.time()
+                await api._save()
+                await hub.publish(B, kumar_messenger.GLOBAL_CHAT_ID, {
+                    "t": "conversation", "conv_id": kumar_messenger.GLOBAL_CHAT_ID
+                })
+                return reply({"ok": True, "msg": "Профиль Kumar CHAT обновлён."})
+            if action == "admin_moderate_user":
+                token = str(body.get("admin_token") or "")
+                if not valid_admin(int(uid), token):
+                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                username = str(body.get("username") or "").strip().lstrip("@").lower()
+                mode = str(body.get("mode") or "").strip().lower()
+                if not username or len(username) > 32 or mode not in ("ban", "unban", "mute", "unmute"):
+                    return reply({"ok": False, "msg": "Укажи корректный username и действие."}, 400)
+                resolved = await resolve_group_usernames(int(uid), [username])
+                if len(resolved) != 1:
+                    return reply({"ok": False, "msg": f"Пользователь @{username} не найден."}, 404)
+                target_uid = int(resolved[0])
+                if target_uid == int(uid) or target_uid == 0:
+                    return reply({"ok": False, "msg": "Нельзя применить это действие к самому себе."}, 400)
+                root_data = B.get_global_data()
+                store = root_data.setdefault("jarviss_messenger_moderation", {"banned": {}, "muted": {}})
+                banned = store.setdefault("banned", {})
+                muted = store.setdefault("muted", {})
+                key = str(target_uid)
+                if mode == "ban":
+                    banned[key] = {"username": username, "by": int(uid), "at": time.time()}
+                    message = f"@{username} заблокирован в Kumar Messenger."
+                elif mode == "unban":
+                    banned.pop(key, None)
+                    message = f"Блокировка @{username} снята."
+                elif mode == "mute":
+                    try:
+                        duration = max(0, min(30 * 86400, int(body.get("duration_sec") or 0)))
+                    except (TypeError, ValueError):
+                        duration = 0
+                    until = time.time() + duration if duration > 0 else 0
+                    muted[key] = {"username": username, "by": int(uid), "at": time.time(), "until": until}
+                    message = f"@{username} заглушён " + (f"на {duration // 3600} ч." if duration else "без срока.")
+                else:
+                    muted.pop(key, None)
+                    message = f"Мут @{username} снят."
+                await api._save()
+                return reply({"ok": True, "msg": message, "user_id": target_uid, "username": username})
             if action == "admin_send_push_announcement":
                 token = str(body.get("admin_token") or "")
                 session = admin_sessions.get(token)
