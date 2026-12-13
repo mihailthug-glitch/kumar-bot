@@ -273,6 +273,8 @@ def register(app: web.Application, B) -> None:
                     result = {"user": card, "ok": True}
                 else:
                     result = KumarMessenger(B).view(uid, body)
+                    # Messenger views advance delivery receipts and may purge expired messages.
+                    await api._save()
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
