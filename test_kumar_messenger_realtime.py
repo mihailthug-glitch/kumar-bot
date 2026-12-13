@@ -75,6 +75,37 @@ class MessengerRealtimeTests(unittest.TestCase):
         self.assertTrue(muted["muted"])
         self.assertTrue(info["muted"])
 
+    def test_owner_can_promote_demote_and_remove_group_members(self):
+        backend = FakeBackend()
+        members = kumar_messenger.root(backend)["members"]["group-1"]
+        members["2"] = {"role": "member", "left": False}
+        members["3"] = {"role": "admin", "left": False}
+        kumar_messenger.root(backend)["user_index"].update({"2": ["group-1"], "3": ["group-1"]})
+
+        promoted = kumar_messenger.manage_group_member(backend, 1, "group-1", 2, "promote")
+        self.assertEqual(promoted["role"], "admin")
+        demoted = kumar_messenger.manage_group_member(backend, 1, "group-1", 3, "demote")
+        self.assertEqual(demoted["role"], "member")
+        removed = kumar_messenger.manage_group_member(backend, 1, "group-1", 2, "remove")
+        self.assertEqual(removed["operation"], "remove")
+        self.assertTrue(members["2"]["left"])
+        self.assertNotIn("group-1", kumar_messenger.root(backend)["user_index"]["2"])
+
+    def test_admin_cannot_promote_or_remove_other_admins(self):
+        backend = FakeBackend()
+        members = kumar_messenger.root(backend)["members"]["group-1"]
+        members["1"]["role"] = "admin"
+        members["2"] = {"role": "admin", "left": False}
+        with self.assertRaises(kumar_messenger.RuleError):
+            kumar_messenger.manage_group_member(backend, 1, "group-1", 2, "remove")
+        with self.assertRaises(kumar_messenger.RuleError):
+            kumar_messenger.manage_group_member(backend, 1, "group-1", 2, "promote")
+
+    def test_group_owner_cannot_be_removed_or_demoted(self):
+        backend = FakeBackend()
+        with self.assertRaises(kumar_messenger.RuleError):
+            kumar_messenger.manage_group_member(backend, 1, "group-1", 1, "remove")
+
     def test_mentions_mode_matches_exact_username(self):
         backend = FakeBackend()
         with patch.object(kumar_messenger, "public_user",
