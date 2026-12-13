@@ -586,21 +586,16 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
 
     _rate_check(B, viewer)
 
-    # "system" клиентом отправлять нельзя (подделка системных сообщений)
+    # E2E is disabled for new messages. Keep legacy encrypted messages readable in history.
     msg_type = str(body.get("type") or "text").lower()
-    if msg_type not in ("text", "image", "file", "voice", "e2e", "location", "poll"):
+    if msg_type == "e2e":
+        raise RuleError("Сквозное шифрование отключено. Обнови приложение и отправь сообщение ещё раз.")
+    if msg_type not in ("text", "image", "file", "voice", "location", "poll"):
         msg_type = "text"
 
     poll = None
     media = None
-    if msg_type == "e2e":
-        # End-to-end encrypted payload: the server only stores and relays an opaque blob it cannot read.
-        text = str(body.get("text") or "")
-        if not text.startswith("e2e1:") or len(text) > MAX_E2E_LEN or not text.isascii():
-            raise RuleError("Некорректное зашифрованное сообщение.")
-        if conv.get("type") != "dm":
-            raise RuleError("Сквозное шифрование доступно только в личных чатах.")
-    elif msg_type == "location":
+    if msg_type == "location":
         text = clean_text(body.get("text"), 64)
         try:
             lat_s, lon_s = text.split(",", 1)
