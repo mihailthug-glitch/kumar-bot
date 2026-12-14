@@ -14,6 +14,7 @@ from collections import defaultdict
 from aiohttp import WSMsgType, web
 
 import jarviss_auth
+import jarviss_social_feed
 import jarviss_accounts
 import jarviss_updates
 import kumar_music_rooms
@@ -1348,6 +1349,7 @@ def register(app: web.Application, B) -> None:
         await api._save()
         return reply({"ok": True, "message": history[-1], "messages": history[-100:]})
 
+    jarviss_social_feed.register(app, B, authenticate, reply)
     app.router.add_post("/jarvis/messenger", messenger_handler)
     app.router.add_post("/jarvis/kumar-chat", kumar_ai_chat_handler)
     app.router.add_post("/jarvis/messenger/music", music_handler)
