@@ -2495,23 +2495,27 @@ async def generate_kumar_reply(
         or user_profile["os_settings"].get("auto_failover", True)
     )
     allow_failover = not gemini_safety_blocked and user_allows_failover and (
-        (is_jarvis_assistant and zero_budget_mode and bool(REQUESTY_API_KEYS))
+        (is_jarvis_assistant and zero_budget_mode and bool(REQUESTY_API_KEYS or GROQ_API_KEYS))
         or not (is_jarvis_assistant and zero_budget_mode)
     )
 
     if allow_failover:
-        if REQUESTY_API_KEYS:
+        if REQUESTY_API_KEYS or GROQ_API_KEYS:
+            providers = []
+            if REQUESTY_API_KEYS:
+                providers.append(f"Requesty/{REQUESTY_TEXT_MODEL}")
+            if GROQ_API_KEYS:
+                providers.append(f"Groq/{GROQ_TEXT_MODEL}")
             print(
                 "[AI failover] Gemini не ответил успешно "
-                f"({last_gemini_error[:160]}); запускаю Requesty/{REQUESTY_TEXT_MODEL}"
+                f"({last_gemini_error[:160]}); резервная цепочка: {' -> '.join(providers)}"
             )
-        fallback_plan = (
-            [(requesty_chat_fallback, True, 0.0)]
-            if is_jarvis_assistant and zero_budget_mode
-            else [
-                (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 0.0),
-            ]
-        )
+        # Requesty остаётся первым резервом. Groq запускается с небольшой
+        # задержкой и служит независимой третьей ступенью, если Requesty занят.
+        fallback_plan = [
+            (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 0.0),
+            (groq_chat_fallback, bool(GROQ_API_KEYS), 8.0 if REQUESTY_API_KEYS else 0.0),
+        ]
         active_fallbacks = [(fn, delay) for fn, enabled, delay in fallback_plan if enabled]
 
         async def run_fallback(fn, delay):
