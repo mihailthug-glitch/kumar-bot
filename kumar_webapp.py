@@ -3788,6 +3788,18 @@ def register(app, B):
         # no-cache: браузер каждый раз спрашивает «не изменилось?» и получает 304 без тела
         return static_file(request, HTML_PATH, "text/html", "no-cache", "kumar_app.html не найден рядом с bot.py")
 
+    async def latest_apk(request):
+        """Redirects directly to the newest published, non-draft signed APK asset."""
+        try:
+            from jarviss_updates import _latest_build
+            build, apk, _page = await _latest_build()
+        except Exception as exc:
+            print(f"[Jarviss APK] release lookup failed: {type(exc).__name__}")
+            return web.Response(status=503, text="APK update is temporarily unavailable")
+        if not build or not apk.startswith("https://"):
+            return web.Response(status=404, text="No signed APK release is available yet")
+        return web.HTTPFound(apk)
+
     async def launcher_photo(request):
         return static_file(request, os.path.join(here, "kumar_launcher_hero.png"), "image/png",
                            "public, max-age=86400", "launcher image not found")
@@ -3988,6 +4000,7 @@ def register(app, B):
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/app", index)
     app.router.add_get("/app/", index)
+    app.router.add_get("/latest-apk", latest_apk)
     app.router.add_get("/warehouse.js", warehouse_js)
     app.router.add_get("/city_map.js", city_map_js)
     app.router.add_get("/launcher-photo", launcher_photo)
