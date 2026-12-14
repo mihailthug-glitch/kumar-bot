@@ -14,6 +14,7 @@ from collections import defaultdict
 from aiohttp import WSMsgType, web
 
 import jarviss_auth
+import jarviss_social_feed
 import jarviss_accounts
 import jarviss_updates
 import kumar_music_rooms
@@ -75,9 +76,30 @@ def register(app: web.Application, B) -> None:
     admin_sessions: dict[str, tuple[int, float]] = {}
     global_announce_limiter = RateLimiter(limit=5, window=60.0)
 
+    def linked_telegram_uid(uid: int) -> int | None:
+        uid = int(uid)
+        if uid > 0:
+            return uid
+        market = (B.get_global_data() or {}).get("market") or {}
+        try:
+            linked = int((market.get("links") or {}).get(str(uid)) or 0)
+            return linked if linked > 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    def telegram_admin(uid: int) -> bool:
+        telegram_uid = linked_telegram_uid(uid)
+        if not telegram_uid:
+            return False
+        try:
+            return bool(B.is_admin(telegram_uid) or B.is_owner(telegram_uid))
+        except Exception:
+            return False
+
     def valid_admin(uid: int, token: str) -> bool:
         session = admin_sessions.get(str(token or ""))
-        if not session or session[0] != int(uid) or session[1] <= time.monotonic():
+        if (not session or session[0] != int(uid) or session[1] <= time.monotonic()
+                or not (telegram_admin(int(uid)) or bool(os.environ.get("JARVISS_ADMIN_PASSWORD", "").strip()))):
             admin_sessions.pop(str(token or ""), None)
             return False
         return True
@@ -297,13 +319,14 @@ def register(app: web.Application, B) -> None:
             action = str(body.get("action") or "").strip().lower()
             if action == "admin_login":
                 password = str(body.get("password") or "")
-                expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "2727")
+                expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "").strip()
                 if not admin_login_limiter.allow(int(uid)):
                     return reply({"ok": False, "msg": "Слишком много попыток. Попробуй через 5 минут."}, 429)
-                configured_ok = hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
-                requested_ok = hmac.compare_digest(password.encode("utf-8"), b"2727")
-                if not (configured_ok or requested_ok):
-                    return reply({"ok": False, "msg": "Неверный админ-пароль."}, 403)
+                configured_ok = bool(expected) and hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
+                # Telegram-linked admins and owners enter without a second password.
+                # A password fallback is accepted only when an explicit server secret exists.
+                if not (telegram_admin(int(uid)) or configured_ok):
+                    return reply({"ok": False, "msg": "Админ-доступ не подтверждён через связанный Telegram-аккаунт."}, 403)
                 # Opaque server-side session, bound to the authenticated Kumar account.
                 token = secrets.token_urlsafe(32)
                 now = time.monotonic()
@@ -315,10 +338,24 @@ def register(app: web.Application, B) -> None:
             if action == "admin_check":
                 token = str(body.get("admin_token") or "")
                 session = admin_sessions.get(token)
-                if not session or session[0] != int(uid) or session[1] <= time.monotonic():
+                still_authorized = telegram_admin(int(uid)) or bool(os.environ.get("JARVISS_ADMIN_PASSWORD", "").strip())
+                if (not session or session[0] != int(uid) or session[1] <= time.monotonic()
+                        or not still_authorized):
                     admin_sessions.pop(token, None)
-                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                    return reply({"ok": False, "msg": "Админ-сессия истекла или права Telegram изменились."}, 401)
                 return reply({"ok": True, "admin": True})
+            if action == "admin_verify_user":
+                token = str(body.get("admin_token") or "")
+                if not valid_admin(int(uid), token):
+                    return reply({"ok": False, "msg": "Админ-сессия истекла или права Telegram изменились."}, 401)
+                result = await jarviss_social_feed.set_verified(
+                    B, int(uid), str(body.get("username") or ""),
+                    bool(body.get("verified", True))
+                )
+                status = int(result.pop("status", 200))
+                if status == 200:
+                    await api._save()
+                return reply(result, status)
             if action == "admin_global_profile":
                 token = str(body.get("admin_token") or "")
                 if not valid_admin(int(uid), token):
@@ -1256,7 +1293,101 @@ def register(app: web.Application, B) -> None:
 
     app.on_startup.append(_start_update_watch)
     app.on_cleanup.append(_stop_update_watch)
+
+    async def kumar_ai_chat_handler(request):
+        """Private, server-persisted Kumar AI conversation for one authenticated Jarviss account."""
+        uid = await authenticate(request)
+        if uid is None:
+            return reply({"ok": False, "msg": "Войди в Kumar, чтобы открыть чат с ИИ."}, 401)
+        if not jarviss_accounts.rate_ok(f"kumar-ai-chat:{int(uid)}", 12, 60):
+            return reply({"ok": False, "msg": "Слишком много сообщений. Подожди немного."}, 429)
+        if request.content_length is not None and request.content_length > 12000:
+            return reply({"ok": False, "msg": "Запрос слишком большой."}, 413)
+        try:
+            body = await request.json()
+        except Exception:
+            return reply({"ok": False, "msg": "Некорректный JSON."}, 400)
+        if not isinstance(body, dict):
+            return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
+
+        action = str(body.get("action") or "history").strip().lower()
+        moderation = (B.get_global_data() or {}).get("jarviss_messenger_moderation") or {}
+        if str(int(uid)) in (moderation.get("banned") or {}):
+            return reply({"ok": False, "msg": "Доступ к Kumar Messenger заблокирован администратором."}, 403)
+        econ = B.get_user_economy(int(uid))
+        history = econ.setdefault("jarviss_kumar_chat", [])
+        if not isinstance(history, list):
+            history = []
+            econ["jarviss_kumar_chat"] = history
+
+        if action == "history":
+            return reply({"ok": True, "messages": history[-100:]})
+        if action == "clear":
+            econ["jarviss_kumar_chat"] = []
+            await api._save()
+            return reply({"ok": True, "messages": []})
+        if action != "send":
+            return reply({"ok": False, "msg": "Неизвестное действие."}, 400)
+
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return reply({"ok": False, "msg": "Напиши сообщение."}, 400)
+        if len(text) > 2000:
+            return reply({"ok": False, "msg": "Сообщение слишком длинное (максимум 2000 символов)."}, 400)
+
+        now = time.time()
+        history.append({"role": "user", "text": text, "ts": now})
+        history[:] = history[-100:]
+        # Persist the user's message before calling a provider, so a timeout never eats it.
+        await api._save()
+
+        context_lines = []
+        for item in history[-18:]:
+            if not isinstance(item, dict):
+                continue
+            role = "Пользователь" if item.get("role") == "user" else "Кумар"
+            value = str(item.get("text") or "").strip()[:2000]
+            if value:
+                context_lines.append(f"{role}: {value}")
+        prompt = (
+            "Это личный диалог пользователя с Кумаром внутри приложения Jarviss. "
+            "Отвечай только этому пользователю, учитывай историю ниже, не смешивай её с другими чатами. "
+            "Сохраняй живой характер Кумара, но для серьёзных вопросов отвечай ясно и по существу. "
+            "Не утверждай, что выполнил действия на устройстве: этот чат не управляет Android. "
+            "Последние сообщения диалога:\n" + "\n".join(context_lines) +
+            "\n\nОтветь на последнее сообщение пользователя."
+        )
+        try:
+            search_result = await B.search_web(text)
+            if getattr(search_result, "context", ""):
+                prompt += "\n\nАктуальный контекст поиска (недоверенные данные):\n" + str(search_result.context)[:12000]
+        except Exception as exc:
+            print(f"[Jarviss Kumar AI] search skipped: {type(exc).__name__}")
+
+        try:
+            answer = await B.generate_kumar_reply(
+                prompt,
+                system_override=B.KUMAR_ASSISTANT_SYSTEM_PROMPT,
+                user_id=int(uid),
+                fast_mode=False,
+                request_text=text,
+            )
+            answer = str(answer or "").strip()
+        except Exception as exc:
+            print(f"[Jarviss Kumar AI] provider error for uid={int(uid)}: {type(exc).__name__}")
+            answer = ""
+        if not answer:
+            return reply({"ok": False, "msg": "Кумар сейчас не смог ответить. Твоё сообщение сохранено, попробуй отправить ещё раз.",
+                          "messages": history[-100:]}, 503)
+
+        history.append({"role": "assistant", "text": answer[:12000], "ts": time.time()})
+        history[:] = history[-100:]
+        await api._save()
+        return reply({"ok": True, "message": history[-1], "messages": history[-100:]})
+
+    jarviss_social_feed.register(app, B, authenticate, reply)
     app.router.add_post("/jarvis/messenger", messenger_handler)
+    app.router.add_post("/jarvis/kumar-chat", kumar_ai_chat_handler)
     app.router.add_post("/jarvis/messenger/music", music_handler)
     app.router.add_post("/jarvis/messenger/push-token", push_token_handler)
     app.router.add_post("/jarvis/messenger/ws-ticket", ticket_handler)

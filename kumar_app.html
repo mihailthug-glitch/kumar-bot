@@ -13,6 +13,7 @@ body{padding-bottom:calc(var(--tabs-h,76px) + 20px);background:radial-gradient(6
 #app{max-width:520px;margin:0 auto;padding:0 14px}
 #top{position:sticky;top:0;z-index:20;display:flex;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 0 10px;background:linear-gradient(var(--bg) 70%,transparent)}
 .chip{flex:1;position:relative;background:linear-gradient(130deg,#1c2924,#191c24);border:1px solid rgba(164,205,164,.13);border-radius:14px;padding:8px 12px}
+.apk-download{flex:0 0 auto;align-self:stretch;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 11px;border:1px solid rgba(184,242,60,.32);border-radius:14px;background:linear-gradient(135deg,rgba(184,242,60,.18),rgba(184,242,60,.07));color:var(--lime);font-weight:800;font-size:12px;text-decoration:none;white-space:nowrap;box-shadow:0 4px 18px rgba(184,242,60,.08)}.apk-download:active{transform:scale(.96)}@media(max-width:360px){.apk-download{padding:0 8px;font-size:11px}}
 .chip small{display:block;color:var(--mu);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
 .chip b{font-size:19px;font-variant-numeric:tabular-nums}
 .chip i{position:absolute;right:10px;top:8px;font-style:normal;font-weight:700;font-size:13px;animation:fl 1.4s forwards}
@@ -877,7 +878,7 @@ function setMe(me,draw=true){
 }
 function header(o){
   const m=S.me,d=(k)=>o&&m[k]!==o[k]?`<i style="color:var(--${m[k]>o[k]?'grn':'red'})">${m[k]>o[k]?'+':''}${fmt(m[k]-o[k])}</i>`:'';
-  $('#top').innerHTML=`<div class="chip"><small>🚬 Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</div><div class="chip"><small>🔥 Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</div>${(m.wanted>0)?`<div class="chip" style="border-color:#ef4444"><small>🚨 Розыск</small><b>${m.wanted}</b></div>`:''}`;
+  $('#top').innerHTML=`<div class="chip"><small>🚬 Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</div><div class="chip"><small>🔥 Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</div>${(m.wanted>0)?`<div class="chip" style="border-color:#ef4444"><small>🚨 Розыск</small><b>${m.wanted}</b></div>`:''}<a class="apk-download" href="/latest-apk" target="_blank" rel="noopener" aria-label="Скачать актуальный APK">⬇ APK</a>`;
 }
 function tabs(){const bar=$('#tabs div');bar.innerHTML=TABS.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}"><span>${t[1]}</span>${t[2]}</button>`).join('');const on=bar.querySelector('.on');if(on)bar.scrollLeft=Math.max(0,on.offsetLeft-(bar.clientWidth-on.offsetWidth)/2);fitTabs()}
 function fitTabs(){const n=document.getElementById('tabs');if(n)document.documentElement.style.setProperty('--tabs-h',n.offsetHeight+'px')}
