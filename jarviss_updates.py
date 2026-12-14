@@ -25,7 +25,7 @@ async def _latest_build() -> tuple[int, str, str]:
     for release in data:
         if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
             continue
-        match = re.fullmatch(r"build-signed-(\\d+)", str(release.get("tag_name") or ""))
+        match = re.fullmatch(r"build-signed-(\d+)", str(release.get("tag_name") or ""))
         if not match:
             continue
         build = int(match.group(1))
@@ -88,8 +88,8 @@ async def _announce_telegram(B, build: int, apk: str) -> int:
     except Exception:
         markup = None
     text = (
-        f"🆕 <b>Вышло новое обновление Kumar!</b>\\n"
-        f"Версия: <b>build {int(build)}</b>\\n\\n"
+        f"🆕 <b>Вышло новое обновление Kumar!</b>\n"
+        f"Версия: <b>build {int(build)}</b>\n\n"
         f"Скачать: {apk}"
     )
     sent = 0
@@ -132,6 +132,7 @@ async def check_once(B, save) -> int:
         return 0
 
     if build > pending:
+        previous_pending = pending
         pending = build
         state["pending_build"] = build
         state["pending_since"] = now
@@ -140,7 +141,7 @@ async def check_once(B, save) -> int:
         await save()
         print(
             f"[Jarviss Update] queued build {build}; five-hour quiet window started "
-            f"(previously announced={last}, superseded pending={int(pending or 0)})"
+            f"(previously announced={last}, superseded pending={previous_pending})"
         )
         return 0
 
