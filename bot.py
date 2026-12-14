@@ -2180,20 +2180,38 @@ async def groq_chat_fallback(prompt: str, system_prompt: str) -> str | None:
 
 
 async def requesty_chat_fallback(prompt: str, system_prompt: str) -> str | None:
-    """Резерв: Requesty Router, OpenAI-совместимый API."""
-    return await _compat_chat(
-        "Requesty", "requesty_text",
-        "https://router.requesty.ai/v1/chat/completions",
-        REQUESTY_API_KEYS, REQUESTY_TEXT_MODEL,
-        system_prompt, prompt, "max_tokens",
-        {"X-Title": "Kumar Bot"},
-        45,
-        2048,
-        {
-            "reasoning_effort": "low",
-            "chat_template_kwargs": {"enable_thinking": False},
-        },
-    )
+    """Резерв: Requesty Router с повтором при временных сетевых сбоях и перегрузке."""
+    last_result = None
+    for attempt in range(1, 3):
+        last_result = await _compat_chat(
+            "Requesty", "requesty_text",
+            "https://router.requesty.ai/v1/chat/completions",
+            REQUESTY_API_KEYS, REQUESTY_TEXT_MODEL,
+            system_prompt, prompt, "max_tokens",
+            {"X-Title": "Kumar Bot"},
+            28,
+            2048,
+            {
+                "reasoning_effort": "low",
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
+        if last_result:
+            return last_result
+
+        error = str(MODEL_STATUS.get("requesty_text", "")).lower()
+        # Не тратим время на повтор авторизационных и конфигурационных ошибок.
+        permanent_error = any(marker in error for marker in (
+            "http 400", "http 401", "http 402", "http 403", "http 404",
+            "invalid api key", "model not found", "insufficient balance",
+        ))
+        if permanent_error or attempt == 2:
+            break
+
+        print(f"[Requesty retry] временный сбой ({error[:140]}), повтор {attempt + 1}/2 через 1.5 сек")
+        await asyncio.sleep(1.5)
+
+    return last_result
 
 
 async def mistral_chat_fallback(prompt: str, system_prompt: str) -> str | None:
@@ -2499,10 +2517,9 @@ async def generate_kumar_reply(
         async def run_fallback(fn, delay):
             if delay:
                 await asyncio.sleep(delay)
-            # _compat_chat already has provider-specific timeouts (35-40s).
-            # Do not cancel every fallback after 8.5s: that made slow healthy
-            # providers look unavailable even while their HTTP request was active.
-            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=42.0)
+            # Requesty may make two bounded attempts (28s each plus backoff).
+            # Keep the outer deadline longer than the complete provider retry budget.
+            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=60.0)
 
         task_providers = {
             asyncio.create_task(run_fallback(fn, delay)): fn.__name__
@@ -2514,7 +2531,7 @@ async def generate_kumar_reply(
             while pending:
                 done, pending = await asyncio.wait(
                     pending,
-                    timeout=42.5,
+                    timeout=60.5,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if not done:
