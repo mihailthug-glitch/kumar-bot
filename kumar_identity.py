@@ -349,6 +349,7 @@ def public_user(
         "name": name,
         "username": str(econ.get("os_username") or "")[:64],
         "role": role,
+        "verified": bool(econ.get("feed_verified")),
         "status": status,
         "donor_tier": d_tier,
         "donor_label": DONOR_LABEL.get(d_tier, ""),
