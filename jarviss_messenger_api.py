@@ -99,7 +99,7 @@ def register(app: web.Application, B) -> None:
     def valid_admin(uid: int, token: str) -> bool:
         session = admin_sessions.get(str(token or ""))
         if (not session or session[0] != int(uid) or session[1] <= time.monotonic()
-                or not telegram_admin(int(uid))):
+                or not (telegram_admin(int(uid)) or bool(os.environ.get("JARVISS_ADMIN_PASSWORD", "").strip()))):
             admin_sessions.pop(str(token or ""), None)
             return False
         return True
