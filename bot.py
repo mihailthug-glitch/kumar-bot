@@ -1900,7 +1900,7 @@ def _merge_unique_strings(existing: list, incoming: list, max_len: int) -> list:
 
 async def background_learn_and_memorize(chat_id: int):
     model_to_use = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
-    if not model_to_use and not OPENAI_API_KEY and not GROQ_API_KEY:
+    if not model_to_use and not REQUESTY_API_KEYS:
         return
 
     async with memory_locks[chat_id]:
@@ -1983,13 +1983,8 @@ async def background_learn_and_memorize(chat_id: int):
                     raw = (response.text or "").strip()
                 except Exception as gemini_error:
                     print(f"[Память] Gemini недоступен, переключаюсь на OpenAI: {gemini_error}")
-            if not raw and OPENAI_API_KEY:
-                raw = await openai_chat_fallback(
-                    analyzer_prompt,
-                    "Ты — модуль анализа памяти Кумара. Верни только валидный JSON без Markdown и пояснений.",
-                ) or ""
-            if not raw and GROQ_API_KEY:
-                raw = await groq_chat_fallback(
+            if not raw and REQUESTY_API_KEYS:
+                raw = await requesty_chat_fallback(
                     analyzer_prompt,
                     "Ты — модуль анализа памяти Кумара. Верни только валидный JSON без Markdown и пояснений.",
                 ) or ""
