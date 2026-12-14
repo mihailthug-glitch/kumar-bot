@@ -234,7 +234,7 @@ def register(app, B, authenticate, reply) -> None:
             author_id = int(row["author_id"])
             post = {
                 "id": int(row["id"]), "author": _user_card(B, author_id, verified),
-                "body": str(row["body"] or ""), "media": row["media"],
+                "body": str(row["body"] or ""), "media": _media_value(row["media"]),
                 "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
                 "likes": int(row["likes"]), "comments": int(row["comments"]),
                 "liked": bool(row["liked"]),
@@ -262,7 +262,7 @@ def register(app, B, authenticate, reply) -> None:
             verified = {int(r["user_id"]) for r in verified_rows}
             posts = [{
                 "id": int(row["id"]), "author": _user_card(B, int(row["author_id"]), verified),
-                "body": str(row["body"] or ""), "media": row["media"],
+                "body": str(row["body"] or ""), "media": _media_value(row["media"]),
                 "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
                 "likes": int(row["likes"]), "comments": int(row["comments"]),
                 "liked": bool(row["liked"]),
@@ -293,7 +293,7 @@ def register(app, B, authenticate, reply) -> None:
                 author_id = int(row["author_id"])
                 posts.append({
                     "id": int(row["id"]), "author": _user_card(B, author_id, verified),
-                    "body": str(row["body"] or ""), "media": row["media"],
+                    "body": str(row["body"] or ""), "media": _media_value(row["media"]),
                     "official": bool(row["is_official"]),
                     "created_ts": int(row["created_ts"]), "likes": int(row["likes"]),
                     "comments": int(row["comments"]), "liked": bool(row["liked"]),
