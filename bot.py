@@ -2602,11 +2602,39 @@ async def generate_kumar_reply(
         return fallback_text
     if gemini_safety_blocked:
         return "Не могу помочь с этой формулировкой. Переформулируй запрос безопасным способом."
-    print("[AI] все текстовые провайдеры недоступны: " + " | ".join(
-        f"{key}={str(MODEL_STATUS.get(key))[:80]}"
-        for key in ("primary_text", "requesty_text")
-    ))
-    return "Сейчас не удалось получить ответ от AI-провайдеров. Попробуй ещё раз чуть позже."
+    # Give the user a compact, safe diagnostic report instead of a generic failure.
+    # Never include API keys, authorization headers, request payloads or full provider bodies.
+    report_id = uuid.uuid4().hex[:8].upper()
+    diagnostic_items = [
+        ("Groq", MODEL_STATUS.get("groq_text")),
+        ("Gemini", MODEL_STATUS.get("primary_text") or last_gemini_error),
+        ("Requesty", MODEL_STATUS.get("requesty_text")),
+    ]
+    diagnostic_lines = []
+    for provider_label, raw_status in diagnostic_items:
+        status_text = str(raw_status or "нет диагностических данных").replace("\\n", " ").replace("\\r", " ").strip()
+        upper_status = status_text.upper()
+        if status_text.startswith("OK"):
+            status_text = "ответ не получен в текущей попытке"
+        if "429" in upper_status or "RATE LIMIT" in upper_status or "CONCURRENT" in upper_status:
+            status_text = "лимит запросов (HTTP 429)"
+        elif "TIMEOUT" in upper_status or "ТАЙМАУТ" in upper_status:
+            status_text = "превышено время ожидания"
+        elif "401" in upper_status or "403" in upper_status or "UNAUTHENTICATED" in upper_status:
+            status_text = "ошибка авторизации или доступа"
+        elif "EMPTY" in upper_status or "ПУСТОЙ" in upper_status:
+            status_text = "провайдер вернул пустой ответ"
+        else:
+            # Keep diagnostics short and prevent accidental multiline/provider payload leakage.
+            status_text = status_text[:100]
+        diagnostic_lines.append(f"• {provider_label}: {status_text}")
+    print(f"[AI] все текстовые провайдеры недоступны; report_id={report_id}: " + " | ".join(diagnostic_lines))
+    return (
+        "Сейчас не удалось получить ответ от AI-провайдеров. Попробуй ещё раз чуть позже."
+        f"\\n\\n🧾 Технический отчёт #{report_id}\\n"
+        + "\\n".join(diagnostic_lines)
+        + "\\n\\nОтчёт не содержит ключей доступа. Если напишешь в поддержку, приложи этот код."
+    )
 
 
 async def build_excuse_response(situation: str, variant_seed: int = 1) -> tuple[str, InlineKeyboardMarkup]:
