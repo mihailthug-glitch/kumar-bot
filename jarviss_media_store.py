@@ -108,10 +108,20 @@ def register(app: web.Application, authenticate) -> None:
         uid = await authenticate(request)
         if uid is None:
             return web.json_response({"ok": False, "msg": "Требуется авторизация."}, status=401)
-        if not jarviss_auth.rate_ok(f"media-upload:{int(uid)}", 12, 600):
+        if not jarviss_auth.rate_ok(f"media-upload:{int(uid)}", 6, 600):
             return web.json_response({"ok": False, "msg": "Слишком много загрузок. Попробуй позже."}, status=429)
         if request.content_length is not None and request.content_length > MAX_UPLOAD_BYTES:
             return web.json_response({"ok": False, "msg": "Максимальный размер файла 30 МБ."}, status=413)
+        pool = jarviss_auth.POOL
+        if pool is None:
+            return web.json_response({"ok": False, "msg": "Файловое хранилище недоступно."}, status=503)
+        async with pool.acquire() as conn:
+            used = await conn.fetchval(
+                "SELECT COALESCE(SUM(size),0) FROM jarviss_media_objects WHERE owner_id=$1",
+                int(uid),
+            )
+        if int(used or 0) >= 500 * 1024 * 1024:
+            return web.json_response({"ok": False, "msg": "Лимит хранилища аккаунта 500 МБ."}, status=413)
         mime = request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         if mime not in MIME_EXT:
             return web.json_response({"ok": False, "msg": "Неподдерживаемый формат файла."}, status=415)
