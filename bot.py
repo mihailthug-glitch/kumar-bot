@@ -2132,7 +2132,12 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
         MODEL_STATUS[status_key] = f"{provider}: ключ не задан"
         return None
     now = time.monotonic()
-    ordered = [k for k in keys if _KEY_COOLDOWN.get((provider, k), 0) <= now] or list(keys)
+    ordered = [k for k in keys if _KEY_COOLDOWN.get((provider, k), 0) <= now]
+    if not ordered:
+        remaining = max(1, int(max(_KEY_COOLDOWN.get((provider, k), now) for k in keys) - now))
+        MODEL_STATUS[status_key] = f"{provider}: все ключи временно отключены после лимита/ошибки; повтор через ~{remaining} сек."
+        print(f"[{provider} cooldown] все ключи временно пропущены; повтор через ~{remaining} сек.")
+        return None
     last_err = "нет ответа"
     for idx, key in enumerate(ordered, 1):
         metric_key, started = _ai_metric_start(provider, model)
@@ -2210,6 +2215,7 @@ async def requesty_chat_fallback(prompt: str, system_prompt: str) -> str | None:
         # Не тратим время на повтор авторизационных и конфигурационных ошибок.
         permanent_error = any(marker in error for marker in (
             "http 400", "http 401", "http 402", "http 403", "http 404",
+            "http 429", "limit of concurrent requests", "rate limit",
             "invalid api key", "model not found", "insufficient balance",
         ))
         if permanent_error or attempt == 2:
