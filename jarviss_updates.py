@@ -71,8 +71,8 @@ async def _announce_telegram(B, build: int, apk: str) -> int:
     except Exception:
         markup = None
     text = (
-        f"🆕 <b>Вышло новое обновление Kumar!</b>\\n"
-        f"Версия: <b>build {int(build)}</b>\\n\\n"
+        f"🆕 <b>Вышло новое обновление Kumar!</b>\n"
+        f"Версия: <b>build {int(build)}</b>\n\n"
         f"Скачать: {apk}"
     )
     sent = 0
