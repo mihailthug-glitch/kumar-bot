@@ -115,9 +115,15 @@ def register(app: web.Application, authenticate) -> None:
         mime = request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         if mime not in MIME_EXT:
             return web.json_response({"ok": False, "msg": "Неподдерживаемый формат файла."}, status=415)
-        data = await request.content.read(MAX_UPLOAD_BYTES + 1)
-        if len(data) > MAX_UPLOAD_BYTES:
-            return web.json_response({"ok": False, "msg": "Максимальный размер файла 30 МБ."}, status=413)
+        chunks = bytearray()
+        while True:
+            chunk = await request.content.read(64 * 1024)
+            if not chunk:
+                break
+            chunks.extend(chunk)
+            if len(chunks) > MAX_UPLOAD_BYTES:
+                return web.json_response({"ok": False, "msg": "Максимальный размер файла 30 МБ."}, status=413)
+        data = bytes(chunks)
         try:
             _validate_bytes(mime, data)
         except ValueError as exc:
