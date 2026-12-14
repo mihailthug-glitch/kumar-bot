@@ -2382,6 +2382,29 @@ async def _gemini_text_completion(
     return answer
 
 
+# Keep complete text-generation pipelines bounded so concurrent Telegram updates
+# cannot fan out into several simultaneous calls to already-throttled providers.
+AI_REPLY_SEMAPHORE = asyncio.Semaphore(2)
+AI_REPLY_ACTIVE = 0
+
+
+def _limit_ai_reply_concurrency(fn):
+    async def wrapped(*args, **kwargs):
+        global AI_REPLY_ACTIVE
+        queued_at = time.monotonic()
+        async with AI_REPLY_SEMAPHORE:
+            waited = time.monotonic() - queued_at
+            AI_REPLY_ACTIVE += 1
+            if waited > 0.25:
+                print(f"[AI queue] запрос дождался очереди {waited:.2f}s; активных цепочек: {AI_REPLY_ACTIVE}/2")
+            try:
+                return await fn(*args, **kwargs)
+            finally:
+                AI_REPLY_ACTIVE = max(0, AI_REPLY_ACTIVE - 1)
+    return wrapped
+
+
+@_limit_ai_reply_concurrency
 async def generate_kumar_reply(
     prompt: str,
     fallback_text: str | None = None,
@@ -2544,57 +2567,39 @@ async def generate_kumar_reply(
                 "[AI failover] Gemini не ответил успешно "
                 f"({last_gemini_error[:160]}); резервная цепочка: {' -> '.join(providers)}"
             )
-        # После первичного Groq и Gemini используем Requesty, затем повтор Groq
-        # как независимую страховку при временном сбое основного провайдера.
+        # Failover строго последовательный: не создаём параллельный шторм
+        # запросов к двум провайдерам, когда один уже перегружен.
         fallback_plan = [
-            (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 0.0),
-            (groq_chat_fallback, bool(GROQ_API_KEYS), 1.0 if REQUESTY_API_KEYS else 0.0),
+            (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 14.0),
+            (groq_chat_fallback, bool(GROQ_API_KEYS), 14.0),
         ]
-        active_fallbacks = [(fn, delay) for fn, enabled, delay in fallback_plan if enabled]
-
-        async def run_fallback(fn, delay):
-            if delay:
-                await asyncio.sleep(delay)
-            # Keep each fallback bounded so provider outages cannot stall a chat.
-            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=26.0)
-
-        task_providers = {
-            asyncio.create_task(run_fallback(fn, delay)): fn.__name__
-            for fn, delay in active_fallbacks
-        }
-        tasks = list(task_providers)
-        pending = set(tasks)
-        try:
-            while pending:
-                done, pending = await asyncio.wait(
-                    pending,
-                    timeout=26.5,
-                    return_when=asyncio.FIRST_COMPLETED,
+        for fallback_fn, enabled, timeout_seconds in fallback_plan:
+            if not enabled:
+                continue
+            provider_name = fallback_fn.__name__
+            try:
+                answer_text = await asyncio.wait_for(
+                    fallback_fn(prompt, sys_prompt),
+                    timeout=timeout_seconds,
                 )
-                if not done:
-                    print("[AI fallback] общий таймаут ожидания резервных провайдеров")
-                    break
-                for task in done:
-                    provider_name = task_providers.get(task, "unknown")
-                    try:
-                        answer_text = task.result()
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as exc:
-                        print(f"[AI fallback {provider_name}] {type(exc).__name__}: {str(exc)[:180]}")
-                        answer_text = None
-                    if answer_text:
-                        if user_profile is not None:
-                            observe(user_profile, "ai_chat")
-                        MODEL_STATUS["primary_text"] = f"OK (резервный AI-провайдер: {provider_name})"
-                        print(f"[AI failover] успешно ответил {provider_name}; Gemini primary status: {last_gemini_error[:120]}")
-                        return answer_text
-        finally:
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
+            except asyncio.CancelledError:
+                raise
+            except asyncio.TimeoutError:
+                MODEL_STATUS["requesty_text" if fallback_fn is requesty_chat_fallback else "groq_text"] = (
+                    f"Таймаут резервного запроса ({timeout_seconds:.0f} сек)"
+                )
+                print(f"[AI fallback {provider_name}] timeout after {timeout_seconds:.0f}s")
+                answer_text = None
+            except Exception as exc:
+                print(f"[AI fallback {provider_name}] {type(exc).__name__}: {str(exc)[:160]}")
+                answer_text = None
+
+            if answer_text:
+                if user_profile is not None:
+                    observe(user_profile, "ai_chat")
+                MODEL_STATUS["primary_text"] = f"OK (резервный AI-провайдер: {provider_name})"
+                print(f"[AI failover] успешно ответил {provider_name}; Gemini primary status: {last_gemini_error[:120]}")
+                return answer_text
 
     if user_profile is not None:
         observe(user_profile, "ai_chat", False)
