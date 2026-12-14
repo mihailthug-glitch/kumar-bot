@@ -2101,7 +2101,8 @@ def _ai_metrics_block(provider: str, model: str) -> str:
 
 async def _compat_chat(provider: str, status_key: str, url: str, keys: list, model: str,
                        system_prompt: str, prompt: str, token_param: str, extra_headers: dict | None = None,
-                       timeout_sec: int = 40) -> str | None:
+                       timeout_sec: int = 40, max_tokens: int = 1500,
+                       extra_payload: dict | None = None) -> str | None:
     """OpenAI-совместимый запрос с перебором нескольких ключей. Причина отказа пишется в MODEL_STATUS."""
     if not keys:
         MODEL_STATUS[status_key] = f"{provider}: ключ не задан"
@@ -2115,7 +2116,9 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
         payload = {"model": model, "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
-        ], token_param: 1500}  # запас под reasoning-токены; краткость задаёт промпт
+        ], token_param: max_tokens}
+        if extra_payload:
+            payload.update(extra_payload)
         try:
             timeout = aiohttp.ClientTimeout(total=timeout_sec)
             async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -2167,7 +2170,12 @@ async def requesty_chat_fallback(prompt: str, system_prompt: str) -> str | None:
         REQUESTY_API_KEYS, REQUESTY_TEXT_MODEL,
         system_prompt, prompt, "max_tokens",
         {"X-Title": "Kumar Bot"},
-        35,
+        45,
+        2048,
+        {
+            "reasoning_effort": "low",
+            "chat_template_kwargs": {"enable_thinking": False},
+        },
     )
 
 
@@ -2450,6 +2458,11 @@ async def generate_kumar_reply(
     )
 
     if allow_failover:
+        if REQUESTY_API_KEYS:
+            print(
+                "[AI failover] Gemini не ответил успешно "
+                f"({last_gemini_error[:160]}); запускаю Requesty/{REQUESTY_TEXT_MODEL}"
+            )
         fallback_plan = (
             [(requesty_chat_fallback, True, 0.0)]
             if is_jarvis_assistant and zero_budget_mode
@@ -2496,7 +2509,7 @@ async def generate_kumar_reply(
                         if user_profile is not None:
                             observe(user_profile, "ai_chat")
                         MODEL_STATUS["primary_text"] = f"OK (резервный AI-провайдер: {provider_name})"
-                        print(f"[AI fallback] успешно ответил {provider_name}")
+                        print(f"[AI failover] успешно ответил {provider_name}; Gemini primary status: {last_gemini_error[:120]}")
                         return answer_text
         finally:
             for task in tasks:
