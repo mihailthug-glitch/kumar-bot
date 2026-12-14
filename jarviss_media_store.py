@@ -6,6 +6,8 @@ and ownership; feed posts reference media by opaque UUID.
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import os
 import re
 import uuid
@@ -81,6 +83,72 @@ async def init() -> None:
                 ON jarviss_media_objects (owner_id, created_at DESC);
         """)
     await asyncio.to_thread(_root().mkdir, parents=True, exist_ok=True)
+    await _migrate_legacy_media()
+
+
+async def _migrate_legacy_media() -> None:
+    """Move old Base64 feed attachments to disk without dropping unsupported records."""
+    pool = jarviss_auth.POOL
+    if pool is None:
+        return
+    root = _root()
+    migrated = 0
+    last_id = 0
+    while True:
+        async with pool.acquire() as conn:
+            rows = await conn.fetch("""
+                SELECT id,author_id,media
+                FROM jarviss_feed_posts
+                WHERE id>$1 AND media IS NOT NULL AND media ? 'data'
+                ORDER BY id LIMIT 20
+            """, last_id)
+        if not rows:
+            break
+        for row in rows:
+            last_id = int(row["id"])
+            raw_media = row["media"]
+            try:
+                media = json.loads(raw_media) if isinstance(raw_media, str) else raw_media
+                mime = str(media.get("mime") or "").lower()
+                encoded = str(media.get("data") or "")
+                data = base64.b64decode(encoded, validate=True)
+                _validate_bytes(mime, data)
+            except Exception:
+                continue
+
+            media_id = uuid.uuid4().hex
+            file_name = media_id + MIME_EXT[mime]
+            target = root / file_name
+            temp = root / (file_name + ".tmp")
+            metadata = {
+                "id": media_id, "kind": "video" if mime.startswith("video/") else "image",
+                "mime": mime, "size": len(data),
+            }
+            try:
+                await asyncio.to_thread(temp.write_bytes, data)
+                await asyncio.to_thread(os.replace, temp, target)
+                async with pool.acquire() as conn:
+                    async with conn.transaction():
+                        await conn.execute("""
+                            INSERT INTO jarviss_media_objects (id,owner_id,mime,kind,size,file_name)
+                            VALUES ($1,$2,$3,$4,$5,$6)
+                        """, media_id, int(row["author_id"]), mime, metadata["kind"], len(data), file_name)
+                        status = await conn.execute("""
+                            UPDATE jarviss_feed_posts SET media=$2::jsonb
+                            WHERE id=$1 AND media->>'data'=$3
+                        """, int(row["id"]), json.dumps(metadata), encoded)
+                        if not status.endswith("1"):
+                            raise RuntimeError("legacy post changed during migration")
+                migrated += 1
+            except Exception as exc:
+                try:
+                    await asyncio.to_thread(target.unlink, missing_ok=True)
+                    await asyncio.to_thread(temp.unlink, missing_ok=True)
+                except Exception:
+                    pass
+                print(f"[Jarviss media] legacy migration skipped post={int(row['id'])}: {type(exc).__name__}")
+    if migrated:
+        print(f"[Jarviss media] migrated legacy feed attachments: {migrated}")
 
 
 async def validate_attachment(uid: int, media: dict) -> dict:
