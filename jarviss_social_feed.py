@@ -198,6 +198,63 @@ def register(app, B, authenticate, reply) -> None:
                 "prefix": str(econ.get("custom_title") or econ.get("prefix") or "")[:64] if econ else "",
             })
 
+        if action == "post":
+            try:
+                post_id = int(body.get("post_id") or 0)
+            except (TypeError, ValueError):
+                post_id = 0
+            async with pool.acquire() as conn:
+                row = await conn.fetchrow("""
+                    SELECT p.id, p.author_id, p.body, p.media, p.is_official,
+                           extract(epoch from p.created_at)::bigint AS created_ts,
+                           (SELECT count(*) FROM jarviss_feed_likes l WHERE l.post_id=p.id) AS likes,
+                           (SELECT count(*) FROM jarviss_feed_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comments,
+                           EXISTS(SELECT 1 FROM jarviss_feed_likes l WHERE l.post_id=p.id AND l.user_id=$2) AS liked
+                    FROM jarviss_feed_posts p
+                    WHERE p.id=$1 AND p.deleted_at IS NULL
+                """, post_id, int(uid))
+                verified_rows = await conn.fetch("SELECT user_id FROM jarviss_feed_verified")
+            if row is None:
+                return reply({"ok": False, "msg": "Публикация не найдена."}, 404)
+            verified = {int(r["user_id"]) for r in verified_rows}
+            author_id = int(row["author_id"])
+            post = {
+                "id": int(row["id"]), "author": _user_card(B, author_id, verified),
+                "body": str(row["body"] or ""), "media": row["media"],
+                "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
+                "likes": int(row["likes"]), "comments": int(row["comments"]),
+                "liked": bool(row["liked"]),
+            }
+            return reply({"ok": True, "post": post})
+
+        if action == "profile_posts":
+            try:
+                target_uid = int(body.get("user_id") or uid)
+                limit = max(1, min(30, int(body.get("limit") or 20)))
+            except (TypeError, ValueError):
+                return reply({"ok": False, "msg": "Некорректный профиль."}, 400)
+            async with pool.acquire() as conn:
+                rows = await conn.fetch("""
+                    SELECT p.id, p.author_id, p.body, p.media, p.is_official,
+                           extract(epoch from p.created_at)::bigint AS created_ts,
+                           (SELECT count(*) FROM jarviss_feed_likes l WHERE l.post_id=p.id) AS likes,
+                           (SELECT count(*) FROM jarviss_feed_comments c WHERE c.post_id=p.id AND c.deleted_at IS NULL) AS comments,
+                           EXISTS(SELECT 1 FROM jarviss_feed_likes l WHERE l.post_id=p.id AND l.user_id=$2) AS liked
+                    FROM jarviss_feed_posts p
+                    WHERE p.author_id=$1 AND p.is_official=FALSE AND p.deleted_at IS NULL
+                    ORDER BY p.id DESC LIMIT $3
+                """, target_uid, int(uid), limit)
+                verified_rows = await conn.fetch("SELECT user_id FROM jarviss_feed_verified")
+            verified = {int(r["user_id"]) for r in verified_rows}
+            posts = [{
+                "id": int(row["id"]), "author": _user_card(B, int(row["author_id"]), verified),
+                "body": str(row["body"] or ""), "media": row["media"],
+                "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
+                "likes": int(row["likes"]), "comments": int(row["comments"]),
+                "liked": bool(row["liked"]),
+            } for row in rows]
+            return reply({"ok": True, "posts": posts})
+
         if action == "feed":
             try:
                 before = int(body.get("before") or 0)
