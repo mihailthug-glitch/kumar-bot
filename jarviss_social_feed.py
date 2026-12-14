@@ -16,6 +16,16 @@ MAX_POST_TEXT = 4000
 MAX_MEDIA_JSON = 2_500_000
 
 
+def _media_value(value):
+    # asyncpg returns JSON/JSONB as text unless a custom codec is installed.
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    return value
+
+
 def _pool():
     pool = jarviss_auth.POOL
     if pool is None or not callable(getattr(pool, "acquire", None)):
