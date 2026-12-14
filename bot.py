@@ -87,6 +87,8 @@ def _split_keys(*names):
 OPENAI_API_KEYS = _split_keys("OPENAI_API_KEY", "OPENAI_API_KEYS")
 GROQ_API_KEYS = _split_keys("GROQ_API_KEY", "GROQ_API_KEYS")
 OPENROUTER_API_KEYS = _split_keys("OPENROUTER_API_KEY", "OPENROUTER_API_KEYS")
+REQUESTY_API_KEYS = _split_keys("REQUESTY_API_KEY", "REQUESTY_API_KEYS")
+REQUESTY_TEXT_MODEL = os.environ.get("REQUESTY_TEXT_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b").strip()
 MISTRAL_API_KEYS = _split_keys("MISTRAL_API_KEY", "MISTRAL_API_KEYS")
 MISTRAL_TEXT_MODEL = os.environ.get("MISTRAL_TEXT_MODEL", "mistral-small-latest").strip()
 CEREBRAS_API_KEYS = _split_keys("CEREBRAS_API_KEY", "CEREBRAS_API_KEYS")
@@ -2162,11 +2164,16 @@ async def groq_chat_fallback(prompt: str, system_prompt: str) -> str | None:
                               GROQ_API_KEYS, GROQ_TEXT_MODEL, system_prompt, prompt, "max_completion_tokens")
 
 
-async def openrouter_chat_fallback(prompt: str, system_prompt: str) -> str | None:
-    """Резерв: OpenRouter, несколько ключей через запятую в OPENROUTER_API_KEY."""
-    return await _compat_chat("OpenRouter", "openrouter_text", "https://openrouter.ai/api/v1/chat/completions",
-                              OPENROUTER_API_KEYS, OPENROUTER_TEXT_MODEL, system_prompt, prompt, "max_tokens",
-                              {"X-Title": "Kumar Bot"})
+async def requesty_chat_fallback(prompt: str, system_prompt: str) -> str | None:
+    """Резерв: Requesty Router, OpenAI-совместимый API."""
+    return await _compat_chat(
+        "Requesty", "requesty_text",
+        "https://router.requesty.ai/v1/chat/completions",
+        REQUESTY_API_KEYS, REQUESTY_TEXT_MODEL,
+        system_prompt, prompt, "max_tokens",
+        {"X-Title": "Kumar Bot"},
+        35,
+    )
 
 
 async def mistral_chat_fallback(prompt: str, system_prompt: str) -> str | None:
@@ -2443,21 +2450,16 @@ async def generate_kumar_reply(
         or user_profile["os_settings"].get("auto_failover", True)
     )
     allow_failover = not gemini_safety_blocked and user_allows_failover and (
-        (is_jarvis_assistant and zero_budget_mode and bool(GROQ_API_KEYS))
+        (is_jarvis_assistant and zero_budget_mode and bool(REQUESTY_API_KEYS))
         or not (is_jarvis_assistant and zero_budget_mode)
     )
 
     if allow_failover:
         fallback_plan = (
-            [(groq_chat_fallback, True, 0.0)]
+            [(requesty_chat_fallback, True, 0.0)]
             if is_jarvis_assistant and zero_budget_mode
             else [
-                (groq_chat_fallback, bool(GROQ_API_KEYS), 0.0),
-                (cerebras_chat_fallback, bool(CEREBRAS_API_KEYS), 0.12),
-                (openai_chat_fallback, bool(OPENAI_API_KEYS), 0.24),
-                (mistral_chat_fallback, bool(MISTRAL_API_KEYS), 0.36),
-                (openrouter_chat_fallback, bool(OPENROUTER_API_KEYS), 0.48),
-                (nvidia_chat_fallback, bool(NVIDIA_API_KEYS), 0.60),
+                (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 0.0),
             ]
         )
         active_fallbacks = [(fn, delay) for fn, enabled, delay in fallback_plan if enabled]
@@ -2516,7 +2518,7 @@ async def generate_kumar_reply(
         return "Не могу помочь с этой формулировкой. Переформулируй запрос безопасным способом."
     print("[AI] все текстовые провайдеры недоступны: " + " | ".join(
         f"{key}={str(MODEL_STATUS.get(key))[:80]}"
-        for key in ("primary_text", "openai_text", "groq_text", "openrouter_text", "mistral_text", "cerebras_text", "nvidia_text")
+        for key in ("primary_text", "requesty_text")
     ))
     return "Сейчас не удалось получить ответ от AI-провайдеров. Попробуй ещё раз чуть позже."
 
@@ -7605,11 +7607,8 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"  • Генерация изображений: <code>{html.escape(OPENAI_IMAGE_MODEL)}</code> (резерв 1; Gemini → OpenAI → Pollinations)")
     provider_lines.append(f"🟡 <b>Pollinations</b> — ключ: {'есть ✅' if POLLINATIONS_API_KEY else 'нет ❌'}; модель <code>{html.escape(POLLINATIONS_IMAGE_MODEL)}</code>")
     provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
-    provider_lines.append(f"🟠 <b>Groq</b> — ключей: {len(GROQ_API_KEYS)}; статус: {html.escape(str(MODEL_STATUS.get('groq_text','—'))[:120])}; модель <code>{html.escape(GROQ_TEXT_MODEL)}</code>")
-    provider_lines.append(f"🔵 <b>OpenRouter</b> — ключей: {len(OPENROUTER_API_KEYS)}; статус: {html.escape(str(MODEL_STATUS.get('openrouter_text','—'))[:120])}")
-    provider_lines.append(f"🟧 <b>Mistral</b> — ключей: {len(MISTRAL_API_KEYS)}; модель <code>{html.escape(MISTRAL_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('mistral_text','—'))[:120])}")
-    provider_lines.append(f"⚪ <b>Cerebras</b> — ключей: {len(CEREBRAS_API_KEYS)}; модель <code>{html.escape(CEREBRAS_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('cerebras_text','—'))[:120])}")
-    provider_lines.append(f"🟩 <b>NVIDIA</b> — ключей: {len(NVIDIA_API_KEYS)}; модель <code>{html.escape(NVIDIA_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('nvidia_text','—'))[:120])}")
+    provider_lines.append(f"🔷 <b>Requesty</b> — ключей: {len(REQUESTY_API_KEYS)}; модель <code>{html.escape(REQUESTY_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('requesty_text','—'))[:120])}")
+    provider_lines.append(f"  • {_ai_metrics_block('Requesty', REQUESTY_TEXT_MODEL)}")
     provider_lines.append(f"🎙 <b>ElevenLabs STT</b> — ключ: {'есть ✅' if ELEVENLABS_API_KEY else 'нет ❌'}; модель: <code>{html.escape(ELEVENLABS_STT_MODEL)}</code>")
     provider_lines.append(f"  • Распознавание: {html.escape(str(MODEL_STATUS.get('elevenlabs_stt', 'ещё не вызывался')))}")
     provider_lines.append(f"🗣 <b>Бесплатная озвучка Edge TTS</b> — голос: <code>{html.escape(EDGE_TTS_VOICE)}</code>; скорость: <code>{html.escape(EDGE_TTS_RATE)}</code>; тон: <code>{html.escape(EDGE_TTS_PITCH)}</code>")
@@ -10144,7 +10143,7 @@ def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
 async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, contents_override: Any = None) -> str | None:
     """Stream the JSON say field; action JSON is withheld until the full response is parsed."""
     global LAST_WORKING_MODEL
-    zero_budget_mode = True  # Jarviss voice is Gemini-first; only free Groq is used as fallback.
+    zero_budget_mode = True  # Jarviss voice is Gemini-first; Requesty is the configured free fallback.
     model_name = LAST_WORKING_MODEL if LAST_WORKING_MODEL in ACTIVE_MODELS else (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
     if model_name:
         metric_key, started = _ai_metric_start("Gemini-stream", model_name)
@@ -10181,7 +10180,7 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, c
                 MODEL_STATUS["jarvis_stream"] = f"OK (Gemini, {model_name})"
                 return raw
             _ai_metric_finish(metric_key, started, False, "Пустой ответ")
-            MODEL_STATUS["jarvis_stream"] = "Пустой ответ Gemini; пробую бесплатный Groq"
+            MODEL_STATUS["jarvis_stream"] = "Пустой ответ Gemini; пробую Requesty"
         except asyncio.CancelledError:
             _ai_metric_finish(metric_key, started, False, "Отменено")
             raise
@@ -10193,18 +10192,12 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, c
         if emitted:
             return None
     else:
-        MODEL_STATUS["jarvis_stream"] = "Gemini model is not configured; trying free Groq"
+        MODEL_STATUS["jarvis_stream"] = "Gemini model is not configured; trying Requesty"
 
-    plan = (
-        [("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None)]
-        if zero_budget_mode else [
-            ("Groq", "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEYS, GROQ_TEXT_MODEL, "max_completion_tokens", None),
-            ("Cerebras", "https://api.cerebras.ai/v1/chat/completions", CEREBRAS_API_KEYS, CEREBRAS_TEXT_MODEL, "max_completion_tokens", None),
-            ("OpenAI", "https://api.openai.com/v1/chat/completions", OPENAI_API_KEYS, OPENAI_TEXT_MODEL, "max_completion_tokens", None),
-            ("Mistral", "https://api.mistral.ai/v1/chat/completions", MISTRAL_API_KEYS, MISTRAL_TEXT_MODEL, "max_tokens", None),
-            ("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_API_KEYS, OPENROUTER_TEXT_MODEL, "max_tokens", {"X-Title": "Kumar Jarviss"}),
-        ]
-    )
+    plan = [
+        ("Requesty", "https://router.requesty.ai/v1/chat/completions",
+         REQUESTY_API_KEYS, REQUESTY_TEXT_MODEL, "max_tokens", {"X-Title": "Kumar Jarviss"})
+    ]
     for provider, url, keys, model, token_param, extra_headers in plan:
         if not keys:
             continue
