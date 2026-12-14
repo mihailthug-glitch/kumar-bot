@@ -338,9 +338,11 @@ def register(app: web.Application, B) -> None:
             if action == "admin_check":
                 token = str(body.get("admin_token") or "")
                 session = admin_sessions.get(token)
-                if not session or session[0] != int(uid) or session[1] <= time.monotonic():
+                still_authorized = telegram_admin(int(uid)) or bool(os.environ.get("JARVISS_ADMIN_PASSWORD", "").strip())
+                if (not session or session[0] != int(uid) or session[1] <= time.monotonic()
+                        or not still_authorized):
                     admin_sessions.pop(token, None)
-                    return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
+                    return reply({"ok": False, "msg": "Админ-сессия истекла или права Telegram изменились."}, 401)
                 return reply({"ok": True, "admin": True})
             if action == "admin_verify_user":
                 token = str(body.get("admin_token") or "")
