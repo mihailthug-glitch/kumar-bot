@@ -9104,12 +9104,6 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
     last_replies = list(recent_bot_replies[message.chat.id])
     anti_repeat_block = ""
     if last_replies:
-        recent_openers = []
-        for r in last_replies[-6:]:
-            first_word = re.sub(r"[^а-яёa-z0-9]", "", r.split()[0].lower()) if r.split() else ""
-            if first_word and first_word not in recent_openers:
-                recent_openers.append(first_word)
-
         # Detect phrases that have genuinely become repetitive across recent Kumar replies.
         phrase_counts = {}
         for reply in last_replies[-10:]:
@@ -9131,20 +9125,20 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         ][:8]
 
         anti_repeat_block = (
-            "\\nАНТИ-ПОВТОР: это последние твои реплики в этом чате. Не копируй из них "
+            "\nАНТИ-ПОВТОР: это последние твои реплики в этом чате. Не копируй из них "
             "начала, концовки, шутки, сравнения, любимые словечки и одинаковый ритм. "
             "Меняй длину и построение фраз: иногда ответь одной короткой строкой, иногда "
             "спокойно и прямо, иногда с неожиданным наблюдением. Не вставляй обращение "
             "или фирменную приговорку автоматически. Если повторяющаяся фраза не нужна "
-            "по смыслу, выбери другие слова.\\n"
+            "по смыслу, выбери другие слова.\n"
             + (
                 "Особенно избегай уже заезженных сочетаний: "
                 + "; ".join(repeated_phrases)
-                + ".\\n"
+                + ".\n"
                 if repeated_phrases else ""
             )
-            + "Недавние ответы для сравнения:\\n- "
-            + "\\n- ".join(last_replies[-8:])
+            + "Недавние ответы для сравнения:\n- "
+            + "\n- ".join(last_replies[-8:])
         )
 
     gangster_event = None
