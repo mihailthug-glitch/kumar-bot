@@ -168,6 +168,7 @@ async def set_verified(B, actor_uid: int, username: str, verified: bool = True) 
 def register(app, B, authenticate, reply) -> None:
     async def on_startup(_app):
         await init()
+        await jarviss_media_store.init()
     app.on_startup.append(on_startup)
     jarviss_media_store.register(app, authenticate)
 
