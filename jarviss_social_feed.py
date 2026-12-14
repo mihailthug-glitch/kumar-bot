@@ -126,6 +126,35 @@ def _user_card(B, uid: int, verified: set[int] | None = None) -> dict[str, Any]:
     return card
 
 
+async def set_verified(B, actor_uid: int, username: str, verified: bool = True) -> dict:
+    if not _is_admin(B, int(actor_uid)):
+        return {"ok": False, "status": 403, "msg": "Недостаточно прав."}
+    username = str(username or "").strip().lstrip("@").lower()
+    if not username or len(username) > 64:
+        return {"ok": False, "status": 400, "msg": "Укажи username."}
+    target_id = None
+    economy = (B.get_global_data() or {}).get("economy") or {}
+    for raw_id, data in economy.items():
+        if isinstance(data, dict) and str(data.get("os_username") or "").strip().lstrip("@").lower() == username:
+            try:
+                target_id = int(raw_id)
+                break
+            except ValueError:
+                continue
+    if target_id is None:
+        return {"ok": False, "status": 404, "msg": "Пользователь не найден."}
+    async with _pool().acquire() as conn:
+        if verified:
+            await conn.execute("""
+                INSERT INTO jarviss_feed_verified (user_id,granted_by) VALUES ($1,$2)
+                ON CONFLICT (user_id) DO UPDATE SET granted_by=EXCLUDED.granted_by,created_at=now()
+            """, target_id, int(actor_uid))
+        else:
+            await conn.execute("DELETE FROM jarviss_feed_verified WHERE user_id=$1", target_id)
+    B.get_user_economy(target_id)["feed_verified"] = bool(verified)
+    return {"ok": True, "user_id": target_id, "verified": bool(verified)}
+
+
 def register(app, B, authenticate, reply) -> None:
     async def on_startup(_app):
         await init()
@@ -301,31 +330,10 @@ def register(app, B, authenticate, reply) -> None:
             ]})
 
         if action == "verify_user":
-            if not _is_admin(B, int(uid)):
-                return reply({"ok": False, "msg": "Недостаточно прав."}, 403)
             username = str(body.get("username") or "").strip().lstrip("@").lower()
-            if not username or len(username) > 64:
-                return reply({"ok": False, "msg": "Укажи username."}, 400)
-            target_id = None
-            economy = (B.get_global_data() or {}).get("economy") or {}
-            for raw_id, data in economy.items():
-                if isinstance(data, dict) and str(data.get("os_username") or "").strip().lstrip("@").lower() == username:
-                    try:
-                        target_id = int(raw_id)
-                        break
-                    except ValueError:
-                        pass
-            if target_id is None:
-                return reply({"ok": False, "msg": "Пользователь не найден."}, 404)
-            async with pool.acquire() as conn:
-                if bool(body.get("verified", True)):
-                    await conn.execute("""
-                        INSERT INTO jarviss_feed_verified (user_id,granted_by) VALUES ($1,$2)
-                        ON CONFLICT (user_id) DO UPDATE SET granted_by=EXCLUDED.granted_by,created_at=now()
-                    """, target_id, int(uid))
-                else:
-                    await conn.execute("DELETE FROM jarviss_feed_verified WHERE user_id=$1", target_id)
-            return reply({"ok": True, "user_id": target_id, "verified": bool(body.get("verified", True))})
+            result = await set_verified(B, int(uid), username, bool(body.get("verified", True)))
+            status = int(result.pop("status", 200))
+            return reply(result, status)
 
         return reply({"ok": False, "msg": "Неизвестное действие."}, 400)
 
