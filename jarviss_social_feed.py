@@ -152,6 +152,9 @@ async def set_verified(B, actor_uid: int, username: str, verified: bool = True) 
         else:
             await conn.execute("DELETE FROM jarviss_feed_verified WHERE user_id=$1", target_id)
     B.get_user_economy(target_id)["feed_verified"] = bool(verified)
+    saver = getattr(B, "save_memory_to_storage", None)
+    if callable(saver):
+        await saver(reason="Изменение статуса верификации Kumar")
     return {"ok": True, "user_id": target_id, "verified": bool(verified)}
 
 
@@ -222,6 +225,8 @@ def register(app, B, authenticate, reply) -> None:
             return reply({"ok": True, "posts": posts, "next_before": int(rows[-1]["id"]) if rows else 0})
 
         if action == "create":
+            if not jarviss_auth.rate_ok("feed-create:" + str(int(uid)), 5, 600):
+                return reply({"ok": False, "msg": "Слишком много публикаций. Попробуй позже."}, 429)
             text = str(body.get("text") or "").strip()
             media = body.get("media")
             if not text and not media:
@@ -276,6 +281,8 @@ def register(app, B, authenticate, reply) -> None:
                     liked = not bool(removed)
                     return reply({"ok": True, "liked": liked})
                 if action == "comment":
+                    if not jarviss_auth.rate_ok("feed-comment:" + str(int(uid)), 30, 60):
+                        return reply({"ok": False, "msg": "Слишком много комментариев. Подожди минуту."}, 429)
                     comment = str(body.get("text") or "").strip()
                     if not comment or len(comment) > 1000:
                         return reply({"ok": False, "msg": "Комментарий: от 1 до 1000 символов."}, 400)
