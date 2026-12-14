@@ -2382,6 +2382,29 @@ async def _gemini_text_completion(
     return answer
 
 
+# Keep complete text-generation pipelines bounded so concurrent Telegram updates
+# cannot fan out into several simultaneous calls to already-throttled providers.
+AI_REPLY_SEMAPHORE = asyncio.Semaphore(2)
+AI_REPLY_ACTIVE = 0
+
+
+def _limit_ai_reply_concurrency(fn):
+    async def wrapped(*args, **kwargs):
+        global AI_REPLY_ACTIVE
+        queued_at = time.monotonic()
+        async with AI_REPLY_SEMAPHORE:
+            waited = time.monotonic() - queued_at
+            AI_REPLY_ACTIVE += 1
+            if waited > 0.25:
+                print(f"[AI queue] запрос дождался очереди {waited:.2f}s; активных цепочек: {AI_REPLY_ACTIVE}/2")
+            try:
+                return await fn(*args, **kwargs)
+            finally:
+                AI_REPLY_ACTIVE = max(0, AI_REPLY_ACTIVE - 1)
+    return wrapped
+
+
+@_limit_ai_reply_concurrency
 async def generate_kumar_reply(
     prompt: str,
     fallback_text: str | None = None,
@@ -2544,57 +2567,39 @@ async def generate_kumar_reply(
                 "[AI failover] Gemini не ответил успешно "
                 f"({last_gemini_error[:160]}); резервная цепочка: {' -> '.join(providers)}"
             )
-        # После первичного Groq и Gemini используем Requesty, затем повтор Groq
-        # как независимую страховку при временном сбое основного провайдера.
+        # Failover строго последовательный: не создаём параллельный шторм
+        # запросов к двум провайдерам, когда один уже перегружен.
         fallback_plan = [
-            (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 0.0),
-            (groq_chat_fallback, bool(GROQ_API_KEYS), 1.0 if REQUESTY_API_KEYS else 0.0),
+            (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 14.0),
+            (groq_chat_fallback, bool(GROQ_API_KEYS), 14.0),
         ]
-        active_fallbacks = [(fn, delay) for fn, enabled, delay in fallback_plan if enabled]
-
-        async def run_fallback(fn, delay):
-            if delay:
-                await asyncio.sleep(delay)
-            # Keep each fallback bounded so provider outages cannot stall a chat.
-            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=26.0)
-
-        task_providers = {
-            asyncio.create_task(run_fallback(fn, delay)): fn.__name__
-            for fn, delay in active_fallbacks
-        }
-        tasks = list(task_providers)
-        pending = set(tasks)
-        try:
-            while pending:
-                done, pending = await asyncio.wait(
-                    pending,
-                    timeout=26.5,
-                    return_when=asyncio.FIRST_COMPLETED,
+        for fallback_fn, enabled, timeout_seconds in fallback_plan:
+            if not enabled:
+                continue
+            provider_name = fallback_fn.__name__
+            try:
+                answer_text = await asyncio.wait_for(
+                    fallback_fn(prompt, sys_prompt),
+                    timeout=timeout_seconds,
                 )
-                if not done:
-                    print("[AI fallback] общий таймаут ожидания резервных провайдеров")
-                    break
-                for task in done:
-                    provider_name = task_providers.get(task, "unknown")
-                    try:
-                        answer_text = task.result()
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as exc:
-                        print(f"[AI fallback {provider_name}] {type(exc).__name__}: {str(exc)[:180]}")
-                        answer_text = None
-                    if answer_text:
-                        if user_profile is not None:
-                            observe(user_profile, "ai_chat")
-                        MODEL_STATUS["primary_text"] = f"OK (резервный AI-провайдер: {provider_name})"
-                        print(f"[AI failover] успешно ответил {provider_name}; Gemini primary status: {last_gemini_error[:120]}")
-                        return answer_text
-        finally:
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
+            except asyncio.CancelledError:
+                raise
+            except asyncio.TimeoutError:
+                MODEL_STATUS["requesty_text" if fallback_fn is requesty_chat_fallback else "groq_text"] = (
+                    f"Таймаут резервного запроса ({timeout_seconds:.0f} сек)"
+                )
+                print(f"[AI fallback {provider_name}] timeout after {timeout_seconds:.0f}s")
+                answer_text = None
+            except Exception as exc:
+                print(f"[AI fallback {provider_name}] {type(exc).__name__}: {str(exc)[:160]}")
+                answer_text = None
+
+            if answer_text:
+                if user_profile is not None:
+                    observe(user_profile, "ai_chat")
+                MODEL_STATUS["primary_text"] = f"OK (резервный AI-провайдер: {provider_name})"
+                print(f"[AI failover] успешно ответил {provider_name}; Gemini primary status: {last_gemini_error[:120]}")
+                return answer_text
 
     if user_profile is not None:
         observe(user_profile, "ai_chat", False)
@@ -6881,10 +6886,18 @@ async def admin_callback_handler(callback: types.CallbackQuery):
             print(f"[restart] отменён: сохранение не удалось: {type(exc).__name__}", flush=True)
             await callback.answer("Перезапуск отменён: не удалось сохранить память.", show_alert=True)
             return
+        # Сохраняем адресата отчёта до завершения процесса: новый экземпляр отправит ЛС после запуска.
+        try:
+            _persist_admin_restart_request(callback.from_user.id)
+        except Exception as exc:
+            RESTART_GATE.reset()
+            print(f"[restart] не удалось сохранить запрос отчёта: {type(exc).__name__}", flush=True)
+            await callback.answer("Не удалось сохранить запрос рестарта. Перезапуск отменён.", show_alert=True)
+            return
         # Ошибки интерфейса (устаревшее сообщение, уже отвеченный callback) не должны блокировать рестарт.
         try:
             await callback.message.edit_text(
-                "🔄 <b>Сохранил всю память и бэкап в облако, ща перезагружусь!</b> Через 5 секунд снова на связи...",
+                "🔄 <b>Память и бэкап сохранены. Перезапускаюсь!</b> После запуска пришлю тебе в ЛС результат, время загрузки и состояние систем.",
                 parse_mode="HTML",
             )
         except Exception:
@@ -10791,6 +10804,84 @@ async def setup_webapp_menu():
 INSTANCE_LOCK = None                 # блокировка polling (PostgreSQL advisory lock), см. kumar_instance_lock
 INSTANCE_LOST = False                # блокировка потеряна: состояние больше не записываем
 RESTART_GATE = IL.OneShotGate()      # защита от повторного рестарта из админки
+ADMIN_RESTART_PENDING_PATH = "/tmp/kumar_admin_restart_pending.json"
+STARTUP_COMPONENT_STATUS = {}
+
+
+def _persist_admin_restart_request(admin_id: int) -> None:
+    """Сохраняет адресата и время рестарта для нового процесса."""
+    payload = {"admin_id": int(admin_id), "requested_at": time.time()}
+    tmp_path = ADMIN_RESTART_PENDING_PATH + ".tmp"
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp_path, ADMIN_RESTART_PENDING_PATH)
+
+
+async def _send_admin_restart_report_if_pending() -> None:
+    """Новый экземпляр сообщает админу результат и время загрузки."""
+    if not os.path.exists(ADMIN_RESTART_PENDING_PATH):
+        return
+    try:
+        with open(ADMIN_RESTART_PENDING_PATH, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        admin_id = int(payload["admin_id"])
+        requested_at = float(payload["requested_at"])
+        elapsed = max(0.0, time.time() - requested_at)
+        if time.time() - requested_at > 24 * 60 * 60:
+            os.remove(ADMIN_RESTART_PENDING_PATH)
+            print("[restart] просроченный запрос отчёта удалён", flush=True)
+            return
+
+        storage_enabled = bool(getattr(STORAGE, "enabled", False))
+        storage_ok = bool(getattr(STORAGE, "read_ok", False))
+        memory_state = "OK (облачное хранилище)" if storage_enabled and storage_ok else (
+            "локальный режим" if not storage_enabled else "ОШИБКА чтения хранилища"
+        )
+        STARTUP_COMPONENT_STATUS.setdefault("Память", memory_state)
+
+        rows = [
+            "Telegram API: " + STARTUP_COMPONENT_STATUS.get("Telegram API", "не проверен"),
+            "Память: " + STARTUP_COMPONENT_STATUS.get("Память", memory_state),
+            "Web API: " + STARTUP_COMPONENT_STATUS.get("Web API", "не проверен"),
+            "Jarviss Auth: " + STARTUP_COMPONENT_STATUS.get("Jarviss Auth", "не проверен"),
+        ]
+        critical_ok = (
+            STARTUP_COMPONENT_STATUS.get("Telegram API") == "OK"
+            and not (storage_enabled and not storage_ok)
+        )
+        outcome = "✅ <b>РЕСТАРТ УСПЕШЕН</b>" if critical_ok else "⚠️ <b>ЗАПУСК С ОГРАНИЧЕНИЯМИ</b>"
+
+        providers = [
+            f"Groq: {'настроен' if GROQ_API_KEYS else 'нет ключа'} ({GROQ_TEXT_MODEL})",
+            f"Gemini: {'настроен' if GEMINI_API_KEY else 'нет ключа'}; моделей найдено: {len(ACTIVE_MODELS)}",
+            f"Requesty: {'настроен' if REQUESTY_API_KEYS else 'нет ключа'} ({REQUESTY_TEXT_MODEL})",
+        ]
+        report = (
+            f"{outcome}\n\n"
+            f"⏱ Загрузка после команды: <b>{elapsed:.1f} сек.</b>\n"
+            f"🤖 Бот: <b>{html.escape(getattr(BOT_INFO, 'first_name', 'Кумар') or 'Кумар')}</b>\n\n"
+            "<b>Состояние:</b>\n" + "\n".join(f"• {html.escape(row)}" for row in rows)
+            + "\n\n<b>AI-провайдеры (конфигурация):</b>\n"
+            + "\n".join(f"• {html.escape(row)}" for row in providers)
+        )
+        last_error = None
+        for attempt in range(3):
+            try:
+                await bot.send_message(admin_id, report, parse_mode="HTML")
+                os.remove(ADMIN_RESTART_PENDING_PATH)
+                print(f"[restart] отчёт отправлен админу {admin_id}; startup={elapsed:.1f}s", flush=True)
+                return
+            except Exception as exc:
+                last_error = exc
+                print(f"[restart] отправка отчёта {attempt + 1}/3 не удалась: {type(exc).__name__}", flush=True)
+                if attempt < 2:
+                    await asyncio.sleep(2)
+        print(f"[restart] запрос отчёта оставлен для следующего запуска: {type(last_error).__name__}", flush=True)
+    except Exception as exc:
+        print(f"[restart] ошибка формирования отчёта: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
 
 
 dp.update.outer_middleware(WF.update_guard)   # обновления после потери блокировки отбрасываются
@@ -10868,6 +10959,11 @@ async def main():
     INSTANCE_LOCK = await _acquire_instance_lock()
     await discover_working_models()
     await load_memory_from_storage()
+    STARTUP_COMPONENT_STATUS["Память"] = (
+        "OK (облачное хранилище)" if STORAGE.enabled and STORAGE.read_ok
+        else "локальный режим" if not STORAGE.enabled
+        else "ОШИБКА чтения хранилища"
+    )
     if STORAGE.enabled and not STORAGE.read_ok:
         # Основная база не ответила при старте. Не запускаемся с пустой памятью:
         # первое сохранение перезаписало бы настоящие данные. Render перезапустит сервис.
@@ -10875,13 +10971,17 @@ async def main():
     await ACCOUNT_AI.restore_active()
     try:
         await jarviss_auth.init(os.environ.get("DATABASE_URL", "").strip())
+        STARTUP_COMPONENT_STATUS["Jarviss Auth"] = "OK"
         print("[Jarviss auth] PostgreSQL invite-only auth ready", flush=True)
     except Exception as exc:
+        STARTUP_COMPONENT_STATUS["Jarviss Auth"] = f"ОШИБКА ({type(exc).__name__})"
         print(f"[Jarviss auth] DISABLED (fail-closed): {type(exc).__name__}", flush=True)
     await save_memory_to_storage(reason="Начисления при запуске")
     await create_memory_backup(reason="Авто-бэкап при запуске после обновы")
     await start_web_server()
+    STARTUP_COMPONENT_STATUS["Web API"] = "OK"
     BOT_INFO = await bot.get_me()
+    STARTUP_COMPONENT_STATUS["Telegram API"] = "OK"
     await setup_bot_commands()
     await setup_webapp_menu()
     await bot.delete_webhook(drop_pending_updates=False)
@@ -10899,6 +10999,7 @@ async def main():
     # он не использует текущий advisory lock. Даём ему время завершиться до нового getUpdates.
     print(f"[deploy] перед запуском polling ожидание {IL.TAKEOVER_GRACE_SECONDS:.0f} сек для передачи управления", flush=True)
     await asyncio.sleep(IL.TAKEOVER_GRACE_SECONDS)
+    await _send_admin_restart_report_if_pending()
     try:
         # SIGTERM отменяет главную задачу, finally ниже успевает сохранить
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
