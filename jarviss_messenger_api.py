@@ -1274,6 +1274,9 @@ def register(app: web.Application, B) -> None:
             return reply({"ok": False, "msg": "Ожидался JSON-объект."}, 400)
 
         action = str(body.get("action") or "history").strip().lower()
+        moderation = (B.get_global_data() or {}).get("jarviss_messenger_moderation") or {}
+        if str(int(uid)) in (moderation.get("banned") or {}):
+            return reply({"ok": False, "msg": "Доступ к Kumar Messenger заблокирован администратором."}, 403)
         econ = B.get_user_economy(int(uid))
         history = econ.setdefault("jarviss_kumar_chat", [])
         if not isinstance(history, list):
