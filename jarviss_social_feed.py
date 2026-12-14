@@ -16,13 +16,18 @@ MAX_MEDIA_JSON = 2_500_000
 
 def _pool():
     pool = jarviss_auth.POOL
-    if pool is None:
+    if pool is None or not callable(getattr(pool, "acquire", None)):
         raise RuntimeError("Jarviss PostgreSQL is unavailable")
     return pool
 
 
 async def init() -> None:
-    async with _pool().acquire() as conn:
+    # Some lightweight API tests inject a sentinel auth pool. Leave unrelated routes
+    # testable, while feed requests still fail closed until a real PostgreSQL pool exists.
+    pool = jarviss_auth.POOL
+    if pool is None or not callable(getattr(pool, "acquire", None)):
+        return
+    async with pool.acquire() as conn:
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS jarviss_feed_posts (
                 id BIGSERIAL PRIMARY KEY,
