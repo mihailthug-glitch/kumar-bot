@@ -76,9 +76,30 @@ def register(app: web.Application, B) -> None:
     admin_sessions: dict[str, tuple[int, float]] = {}
     global_announce_limiter = RateLimiter(limit=5, window=60.0)
 
+    def linked_telegram_uid(uid: int) -> int | None:
+        uid = int(uid)
+        if uid > 0:
+            return uid
+        market = (B.get_global_data() or {}).get("market") or {}
+        try:
+            linked = int((market.get("links") or {}).get(str(uid)) or 0)
+            return linked if linked > 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    def telegram_admin(uid: int) -> bool:
+        telegram_uid = linked_telegram_uid(uid)
+        if not telegram_uid:
+            return False
+        try:
+            return bool(B.is_admin(telegram_uid) or B.is_owner(telegram_uid))
+        except Exception:
+            return False
+
     def valid_admin(uid: int, token: str) -> bool:
         session = admin_sessions.get(str(token or ""))
-        if not session or session[0] != int(uid) or session[1] <= time.monotonic():
+        if (not session or session[0] != int(uid) or session[1] <= time.monotonic()
+                or not telegram_admin(int(uid))):
             admin_sessions.pop(str(token or ""), None)
             return False
         return True
@@ -298,13 +319,14 @@ def register(app: web.Application, B) -> None:
             action = str(body.get("action") or "").strip().lower()
             if action == "admin_login":
                 password = str(body.get("password") or "")
-                expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "2727")
+                expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "").strip()
                 if not admin_login_limiter.allow(int(uid)):
                     return reply({"ok": False, "msg": "Слишком много попыток. Попробуй через 5 минут."}, 429)
-                configured_ok = hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
-                requested_ok = hmac.compare_digest(password.encode("utf-8"), b"2727")
-                if not (configured_ok or requested_ok):
-                    return reply({"ok": False, "msg": "Неверный админ-пароль."}, 403)
+                configured_ok = bool(expected) and hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
+                # Telegram-linked admins and owners enter without a second password.
+                # A password fallback is accepted only when an explicit server secret exists.
+                if not (telegram_admin(int(uid)) or configured_ok):
+                    return reply({"ok": False, "msg": "Админ-доступ не подтверждён через связанный Telegram-аккаунт."}, 403)
                 # Opaque server-side session, bound to the authenticated Kumar account.
                 token = secrets.token_urlsafe(32)
                 now = time.monotonic()
