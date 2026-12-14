@@ -126,8 +126,10 @@ def _user_card(B, uid: int, verified: set[int] | None = None) -> dict[str, Any]:
     return card
 
 
-async def register(app, B, authenticate, reply) -> None:
-    await init()
+def register(app, B, authenticate, reply) -> None:
+    async def on_startup(_app):
+        await init()
+    app.on_startup.append(on_startup)
 
     async def handler(request):
         uid = await authenticate(request)
