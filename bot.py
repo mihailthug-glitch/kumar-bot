@@ -347,6 +347,7 @@ chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))
 recent_bot_replies = defaultdict(lambda: deque(maxlen=6))
 unsaved_msg_counter = defaultdict(int)
 memory_locks = defaultdict(asyncio.Lock)
+memory_last_analyzed = {}
 BOT_INFO = None
 
 ACTIVE_MODELS = []
@@ -1899,13 +1900,17 @@ def _merge_unique_strings(existing: list, incoming: list, max_len: int) -> list:
 
 
 async def background_learn_and_memorize(chat_id: int):
-    model_to_use = LAST_WORKING_MODEL or (ACTIVE_MODELS[0] if ACTIVE_MODELS else None)
-    if not model_to_use and not REQUESTY_API_KEYS:
+    # Фоновая память работает только через Requesty: не расходуем квоту Gemini.
+    if not REQUESTY_API_KEYS:
+        MODEL_STATUS["memory_analyzer"] = "Requesty key is not configured; Gemini quota protected"
         return
 
     async with memory_locks[chat_id]:
         history = list(chat_history[chat_id])
         if not history:
+            return
+        history_signature = tuple(history[-12:])
+        if memory_last_analyzed.get(chat_id) == history_signature:
             return
 
         current_mem = get_chat_mem(chat_id)
@@ -1966,30 +1971,14 @@ async def background_learn_and_memorize(chat_id: int):
 }}
 """
         try:
-            raw = ""
-            if model_to_use:
-                try:
-                    response = await asyncio.wait_for(
-                        ai_client.aio.models.generate_content(
-                            model=model_to_use,
-                            contents=analyzer_prompt,
-                            config=genai_types.GenerateContentConfig(
-                                temperature=0.35,
-                                response_mime_type="application/json",
-                            ),
-                        ),
-                        timeout=20.0,
-                    )
-                    raw = (response.text or "").strip()
-                except Exception as gemini_error:
-                    print(f"[Память] Gemini недоступен, переключаюсь на OpenAI: {gemini_error}")
-            if not raw and REQUESTY_API_KEYS:
-                raw = await requesty_chat_fallback(
-                    analyzer_prompt,
-                    "Ты — модуль анализа памяти Кумара. Верни только валидный JSON без Markdown и пояснений.",
-                ) or ""
+            raw = await requesty_chat_fallback(
+                analyzer_prompt,
+                "Ты — модуль анализа памяти Кумара. Верни только валидный JSON без Markdown и пояснений.",
+            ) or ""
             if not raw:
+                MODEL_STATUS["memory_analyzer"] = "Requesty returned an empty response"
                 return
+            MODEL_STATUS["memory_analyzer"] = f"OK (Requesty/{REQUESTY_TEXT_MODEL})"
             if raw.startswith("```"):
                 raw = raw.strip("`").replace("json", "", 1).strip()
             parsed = json.loads(raw)
@@ -2055,25 +2044,45 @@ async def background_learn_and_memorize(chat_id: int):
                     )
 
                 await save_memory_to_storage()
-                print(f"[Память, стиль и глобальный опыт обновлены для чата {chat_id}]")
+                memory_last_analyzed[chat_id] = history_signature
+                print(f"[Память, стиль и глобальный опыт обновлены для чата {chat_id} via Requesty]")
         except Exception as e:
             print(f"[Фоновое обучение пропущено]: {e}")
 
 
 def _ai_metric_start(provider: str, model: str):
     key = f"{provider}:{model}"
-    item = AI_METRICS.setdefault(key, {"calls": 0, "ok": 0, "errors": 0, "last_ms": None, "avg_ms": None, "last_status": "ещё не вызывалась", "remaining_requests": None, "remaining_tokens": None, "limit_requests": None, "limit_tokens": None})
+    item = AI_METRICS.setdefault(key, {"calls": 0, "ok": 0, "errors": 0, "last_ms": None, "avg_ms": None, "last_status": "ещё не вызывалась", "remaining_requests": None, "remaining_tokens": None, "limit_requests": None, "limit_tokens": None, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
     item["calls"] += 1
     return key, time.monotonic()
 
 
-def _ai_metric_finish(key: str, started: float, ok: bool, status: str, headers=None):
+def _ai_metric_add_usage(provider: str, model: str, usage):
+    if not usage:
+        return
+    if not isinstance(usage, dict):
+        usage = {name: getattr(usage, name, None) for name in ("prompt_token_count", "candidates_token_count", "total_token_count", "prompt_tokens", "completion_tokens", "total_tokens")}
+    prompt_n = usage.get("prompt_tokens", usage.get("prompt_token_count", 0)) or 0
+    completion_n = usage.get("completion_tokens", usage.get("candidates_token_count", 0)) or 0
+    total_n = usage.get("total_tokens", usage.get("total_token_count", 0)) or (prompt_n + completion_n)
+    item = AI_METRICS.setdefault(f"{provider}:{model}", {"calls": 0, "ok": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
+    for field, value in (("prompt_tokens", prompt_n), ("completion_tokens", completion_n), ("total_tokens", total_n)):
+        try:
+            item[field] = int(item.get(field, 0) or 0) + int(value)
+        except (TypeError, ValueError):
+            pass
+
+
+def _ai_metric_finish(key: str, started: float, ok: bool, status: str, headers=None, usage=None):
     item = AI_METRICS.setdefault(key, {"calls": 0, "ok": 0, "errors": 0, "last_ms": None, "avg_ms": None, "last_status": ""})
     elapsed = round((time.monotonic() - started) * 1000)
     item["last_ms"] = elapsed
     item["avg_ms"] = round(elapsed if item.get("avg_ms") is None else item["avg_ms"] * 0.75 + elapsed * 0.25)
     item["last_status"] = status[:180]
     item["ok" if ok else "errors"] = item.get("ok" if ok else "errors", 0) + 1
+    if usage:
+        provider, _, model = key.partition(":")
+        _ai_metric_add_usage(provider, model, usage)
     if headers:
         for header, field in (("x-ratelimit-remaining-requests", "remaining_requests"), ("x-ratelimit-remaining-tokens", "remaining_tokens"), ("x-ratelimit-limit-requests", "limit_requests"), ("x-ratelimit-limit-tokens", "limit_tokens")):
             value = headers.get(header)
@@ -2096,7 +2105,8 @@ def _ai_metrics_block(provider: str, model: str) -> str:
     quota = "; ".join(rem) if rem else "остаток квоты: API не сообщает"
     avg = item.get("avg_ms")
     load = f"задержка: {item.get('last_ms')} мс (средняя ~{avg} мс)" if avg is not None else "загруженность: пока нет замеров"
-    return f"{quota}; {load}; запросов {item.get('calls', 0)}, успешно {item.get('ok', 0)}, ошибок {item.get('errors', 0)}"
+    tokens = f"токены всего {item.get('total_tokens', 0)} (вход {item.get('prompt_tokens', 0)} / выход {item.get('completion_tokens', 0)})"
+    return f"{quota}; {load}; {tokens}; запросов {item.get('calls', 0)}, успешно {item.get('ok', 0)}, ошибок {item.get('errors', 0)}"
 
 
 async def _compat_chat(provider: str, status_key: str, url: str, keys: list, model: str,
@@ -2132,7 +2142,7 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
                             _KEY_COOLDOWN[(provider, key)] = time.monotonic() + (3600 if response.status in (401, 402, 403) else 90)
                         continue
                     data = json.loads(raw)
-                    _ai_metric_finish(metric_key, started, True, "OK", response.headers)
+                    _ai_metric_finish(metric_key, started, True, "OK", response.headers, data.get("usage"))
             choices = data.get("choices") or []
             content = (choices[0].get("message") or {}).get("content") if choices else ""
             if isinstance(content, list):
@@ -2306,6 +2316,7 @@ async def _gemini_text_completion(
                 generation_config=profile.for_model(model_name),
                 store=False,
             )
+            _ai_metric_add_usage("Gemini-Interactions", model_name, getattr(interaction, "usage", None) or getattr(interaction, "usage_metadata", None))
             answer = getattr(interaction, "output_text", None)
             if isinstance(answer, str) and answer.strip():
                 return answer.strip()
@@ -2326,6 +2337,7 @@ async def _gemini_text_completion(
         contents=contents_override if contents_override is not None else prompt,
         config=config,
     )
+    _ai_metric_add_usage("Gemini-Interactions", model_name, getattr(response, "usage_metadata", None))
     answer = (getattr(response, "text", None) or "").strip()
     if not answer:
         raise RuntimeError("empty_gemini_generate_content_output")
@@ -2438,6 +2450,11 @@ async def generate_kumar_reply(
             upper_error = str(exc).upper()
             if "SAFETY" in upper_error or "BLOCKED" in upper_error:
                 gemini_safety_blocked = True
+                break
+            # Квота/429 общая для проекта или ключа: смена модели её не лечит.
+            if any(marker in upper_error for marker in ("RESOURCE_EXHAUSTED", "QUOTA_EXCEEDED", "429", "RATE LIMIT", "RATE_LIMIT")):
+                last_gemini_error = f"квота Gemini исчерпана: {last_gemini_error}"
+                print("[Gemini quota] лимит исчерпан; прекращаю перебор моделей и сразу перехожу на Requesty")
                 break
 
     if not ordered_models:
@@ -7617,6 +7634,7 @@ async def cmd_debug(message: types.Message):
     provider_lines.append(f"  • Генерация изображений: {html.escape(str(MODEL_STATUS.get('pollinations_image', 'ещё не вызывался')))}")
     provider_lines.append(f"🔷 <b>Requesty</b> — ключей: {len(REQUESTY_API_KEYS)}; модель <code>{html.escape(REQUESTY_TEXT_MODEL)}</code>; статус: {html.escape(str(MODEL_STATUS.get('requesty_text','—'))[:120])}")
     provider_lines.append(f"  • {_ai_metrics_block('Requesty', REQUESTY_TEXT_MODEL)}")
+    provider_lines.append(f"🧠 <b>Фоновая память</b>: {html.escape(str(MODEL_STATUS.get('memory_analyzer', 'работает через Requesty; ожидает запуска'))[:140])}")
     provider_lines.append(f"🎙 <b>ElevenLabs STT</b> — ключ: {'есть ✅' if ELEVENLABS_API_KEY else 'нет ❌'}; модель: <code>{html.escape(ELEVENLABS_STT_MODEL)}</code>")
     provider_lines.append(f"  • Распознавание: {html.escape(str(MODEL_STATUS.get('elevenlabs_stt', 'ещё не вызывался')))}")
     provider_lines.append(f"🗣 <b>Бесплатная озвучка Edge TTS</b> — голос: <code>{html.escape(EDGE_TTS_VOICE)}</code>; скорость: <code>{html.escape(EDGE_TTS_RATE)}</code>; тон: <code>{html.escape(EDGE_TTS_PITCH)}</code>")
@@ -7634,7 +7652,7 @@ async def cmd_debug(message: types.Message):
         f"• Рабочая Gemini-модель: <code>{html.escape(LAST_WORKING_MODEL or 'поиск...')}</code>\n\n"
         f"📊 <b>Квоты и нагрузка:</b>\n{providers_text}\n\n"
         f"🧪 <b>Последние статусы:</b>\n{statuses_text}\n\n"
-        f"<i>Важно: задержка — фактическое время ответа Кумару, а не загрузка серверов провайдера. Остаток лимита показывается только если API прислал его в заголовках. Gemini не всегда отдаёт остаток квоты в ответе; Groq передаёт остаток запросов и токенов в HTTP-заголовках.</i>",
+        f"<i>Важно: задержка — фактическое время ответа Кумару, а не загрузка серверов провайдера. Остаток лимита показывается только если API прислал его в заголовках. Gemini не всегда отдаёт остаток квоты в ответе. Счётчик токенов показывает usage, который вернул API; если провайдер его не прислал, значение может быть неполным.</i>",
         parse_mode="HTML",
     )
 
