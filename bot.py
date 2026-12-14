@@ -2189,8 +2189,8 @@ async def requesty_chat_fallback(prompt: str, system_prompt: str) -> str | None:
             REQUESTY_API_KEYS, REQUESTY_TEXT_MODEL,
             system_prompt, prompt, "max_tokens",
             {"X-Title": "Kumar Bot"},
-            28,
-            2048,
+            12,
+            1200,
             {
                 "reasoning_effort": "low",
                 "chat_template_kwargs": {"enable_thinking": False},
@@ -2208,8 +2208,8 @@ async def requesty_chat_fallback(prompt: str, system_prompt: str) -> str | None:
         if permanent_error or attempt == 2:
             break
 
-        print(f"[Requesty retry] временный сбой ({error[:140]}), повтор {attempt + 1}/2 через 1.5 сек")
-        await asyncio.sleep(1.5)
+        print(f"[Requesty retry] временный сбой ({error[:140]}), повтор {attempt + 1}/2 через 0.5 сек")
+        await asyncio.sleep(0.5)
 
     return last_result
 
@@ -2378,7 +2378,7 @@ async def generate_kumar_reply(
     contents_override: Any = None,
     request_text: str | None = None,
 ) -> str:
-    """Adaptive Gemini-first assistant with bounded reasoning and provider failover."""
+    """Adaptive Groq-first assistant with bounded Gemini/Requesty failover."""
     global LAST_WORKING_MODEL
 
     user_profile = get_user_economy(user_id) if user_id else None
@@ -2421,6 +2421,27 @@ async def generate_kumar_reply(
             timeout_seconds=max(25.0, profile.timeout_seconds),
         )
 
+    # Groq is the primary text provider for ordinary Kumar chats.
+    # Jarviss keeps its Gemini-first structured tool pipeline to avoid changing
+    # Android action planning and validation in this provider-order update.
+    if GROQ_API_KEYS and not is_jarvis_assistant:
+        groq_started = time.monotonic()
+        try:
+            groq_answer = await asyncio.wait_for(
+                groq_chat_fallback(prompt, sys_prompt),
+                timeout=14.5,
+            )
+        except asyncio.TimeoutError:
+            groq_answer = None
+            MODEL_STATUS["groq_text"] = "Таймаут основного запроса (14.5 сек)"
+        if groq_answer and not groq_answer.startswith("Ideas:"):
+            if user_profile is not None:
+                observe(user_profile, "ai_chat")
+            MODEL_STATUS["primary_text"] = f"OK (Groq, {GROQ_TEXT_MODEL})"
+            print(f"[AI primary] успешно ответил Groq/{GROQ_TEXT_MODEL} за {round((time.monotonic() - groq_started) * 1000)} мс")
+            return groq_answer
+        print(f"[AI primary] Groq не ответил успешно ({MODEL_STATUS.get('groq_text', 'пустой ответ')[:160]}); переключаюсь на Gemini")
+
     ordered_models = rank_gemini_models(
         ACTIVE_MODELS,
         preferred_model=GEMINI_TEXT_MODEL,
@@ -2435,8 +2456,8 @@ async def generate_kumar_reply(
 
     # Try more than two Gemini models, but cap the whole primary chain so
     # four slow models cannot consume four full per-model timeouts.
-    gemini_deadline = time.monotonic() + min(profile.timeout_seconds, 36.0)
-    for model_name in ordered_models[:4]:
+    gemini_deadline = time.monotonic() + min(profile.timeout_seconds, 24.0)
+    for model_name in ordered_models[:3]:
         remaining_gemini_time = gemini_deadline - time.monotonic()
         if remaining_gemini_time <= 0:
             last_gemini_error = "общий таймаут цепочки Gemini"
@@ -2451,7 +2472,7 @@ async def generate_kumar_reply(
                     profile,
                     contents_override=contents_override,
                 ),
-                timeout=min(remaining_gemini_time, 12.0),
+                timeout=min(remaining_gemini_time, 8.0),
             )
             if answer_text and not answer_text.startswith("Ideas:"):
                 if user_profile is not None:
@@ -2510,20 +2531,19 @@ async def generate_kumar_reply(
                 "[AI failover] Gemini не ответил успешно "
                 f"({last_gemini_error[:160]}); резервная цепочка: {' -> '.join(providers)}"
             )
-        # Requesty остаётся первым резервом. Groq запускается с небольшой
-        # задержкой и служит независимой третьей ступенью, если Requesty занят.
+        # После первичного Groq и Gemini используем Requesty, затем повтор Groq
+        # как независимую страховку при временном сбое основного провайдера.
         fallback_plan = [
             (requesty_chat_fallback, bool(REQUESTY_API_KEYS), 0.0),
-            (groq_chat_fallback, bool(GROQ_API_KEYS), 8.0 if REQUESTY_API_KEYS else 0.0),
+            (groq_chat_fallback, bool(GROQ_API_KEYS), 1.0 if REQUESTY_API_KEYS else 0.0),
         ]
         active_fallbacks = [(fn, delay) for fn, enabled, delay in fallback_plan if enabled]
 
         async def run_fallback(fn, delay):
             if delay:
                 await asyncio.sleep(delay)
-            # Requesty may make two bounded attempts (28s each plus backoff).
-            # Keep the outer deadline longer than the complete provider retry budget.
-            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=60.0)
+            # Keep each fallback bounded so provider outages cannot stall a chat.
+            return await asyncio.wait_for(fn(prompt, sys_prompt), timeout=26.0)
 
         task_providers = {
             asyncio.create_task(run_fallback(fn, delay)): fn.__name__
@@ -2535,7 +2555,7 @@ async def generate_kumar_reply(
             while pending:
                 done, pending = await asyncio.wait(
                     pending,
-                    timeout=60.5,
+                    timeout=26.5,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if not done:
