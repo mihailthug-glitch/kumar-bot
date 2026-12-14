@@ -342,6 +342,18 @@ def register(app: web.Application, B) -> None:
                     admin_sessions.pop(token, None)
                     return reply({"ok": False, "msg": "Админ-сессия истекла. Войди снова."}, 401)
                 return reply({"ok": True, "admin": True})
+            if action == "admin_verify_user":
+                token = str(body.get("admin_token") or "")
+                if not valid_admin(int(uid), token):
+                    return reply({"ok": False, "msg": "Админ-сессия истекла или права Telegram изменились."}, 401)
+                result = await jarviss_social_feed.set_verified(
+                    B, int(uid), str(body.get("username") or ""),
+                    bool(body.get("verified", True))
+                )
+                status = int(result.pop("status", 200))
+                if status == 200:
+                    await api._save()
+                return reply(result, status)
             if action == "admin_global_profile":
                 token = str(body.get("admin_token") or "")
                 if not valid_admin(int(uid), token):
