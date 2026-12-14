@@ -2607,7 +2607,7 @@ async def generate_kumar_reply(
     report_id = uuid.uuid4().hex[:8].upper()
     diagnostic_items = [
         ("Groq", MODEL_STATUS.get("groq_text")),
-        ("Gemini", MODEL_STATUS.get("primary_text") or last_gemini_error),
+        ("Gemini", last_gemini_error),
         ("Requesty", MODEL_STATUS.get("requesty_text")),
     ]
     diagnostic_lines = []
@@ -2631,9 +2631,9 @@ async def generate_kumar_reply(
     print(f"[AI] все текстовые провайдеры недоступны; report_id={report_id}: " + " | ".join(diagnostic_lines))
     return (
         "Сейчас не удалось получить ответ от AI-провайдеров. Попробуй ещё раз чуть позже."
-        f"\\n\\n🧾 Технический отчёт #{report_id}\\n"
-        + "\\n".join(diagnostic_lines)
-        + "\\n\\nОтчёт не содержит ключей доступа. Если напишешь в поддержку, приложи этот код."
+        f"\n\n🧾 Технический отчёт #{report_id}\n"
+        + "\n".join(diagnostic_lines)
+        + "\n\nОтчёт не содержит ключей доступа. Если напишешь в поддержку, приложи этот код."
     )
 
 
