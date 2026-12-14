@@ -5,7 +5,7 @@ import asyncio
 import re
 
 RELEASE_URL = "https://api.github.com/repos/mihailthug-glitch/Jarviss/releases?per_page=30"
-CHECK_EVERY = 20 * 60
+CHECK_EVERY = 5 * 60
 
 
 async def _latest_build() -> tuple[int, str, str]:
@@ -115,9 +115,11 @@ async def check_once(B, save) -> int:
     last = int(state.get("last_build") or 0)
     if build <= last:
         return 0
+    print(f"[Jarviss Update] discovered signed release build={build}; previously announced={last}")
     state["last_build"] = build
     await save()
     if last == 0:  # first run: remember the current build, do not announce it
+        print(f"[Jarviss Update] initialized release watcher at build {build}; no historical broadcast")
         return 0
     from kumar_fcm import send_app_update
     push_sent = 0
