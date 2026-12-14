@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import re
 
-RELEASE_URL = "https://api.github.com/repos/mihailthug-glitch/Jarviss/releases/latest"
+RELEASE_URL = "https://api.github.com/repos/mihailthug-glitch/Jarviss/releases?per_page=30"
 CHECK_EVERY = 20 * 60
 
 
@@ -17,11 +17,26 @@ async def _latest_build() -> tuple[int, str, str]:
             if resp.status != 200:
                 return 0, "", ""
             data = await resp.json()
-    match = re.fullmatch(r"build-signed-(\d+)", str(data.get("tag_name") or ""))
-    if not match:
-        return 0, "", ""
-    apk = next((a.get("browser_download_url") for a in data.get("assets") or [] if a.get("name") == "Jarviss.apk"), "")
-    return int(match.group(1)), str(apk or ""), str(data.get("html_url") or "")
+    best: tuple[int, str, str] = (0, "", "")
+    if not isinstance(data, list):
+        return best
+    for release in data:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            continue
+        match = re.fullmatch(r"build-signed-(\d+)", str(release.get("tag_name") or ""))
+        if not match:
+            continue
+        build = int(match.group(1))
+        if build <= best[0]:
+            continue
+        apk = next((
+            asset.get("browser_download_url") for asset in release.get("assets") or []
+            if isinstance(asset, dict) and asset.get("name") == "Jarviss.apk"
+        ), "")
+        if not isinstance(apk, str) or not apk.startswith("https://"):
+            continue
+        best = (build, apk, str(release.get("html_url") or ""))
+    return best
 
 
 def _all_tokens(B) -> list[str]:
