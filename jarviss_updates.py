@@ -1,11 +1,13 @@
-"""Tells every installed Jarviss app that a newer signed build was released (FCM data message `app_update`)."""
+"""Broadcast only the newest signed Jarviss build after a five-hour quiet window."""
 from __future__ import annotations
 
 import asyncio
 import re
+import time
 
 RELEASE_URL = "https://api.github.com/repos/mihailthug-glitch/Jarviss/releases?per_page=30"
 CHECK_EVERY = 5 * 60
+QUIET_PERIOD = 5 * 60 * 60
 
 
 async def _latest_build() -> tuple[int, str, str]:
@@ -23,7 +25,7 @@ async def _latest_build() -> tuple[int, str, str]:
     for release in data:
         if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
             continue
-        match = re.fullmatch(r"build-signed-(\d+)", str(release.get("tag_name") or ""))
+        match = re.fullmatch(r"build-signed-(\\d+)", str(release.get("tag_name") or ""))
         if not match:
             continue
         build = int(match.group(1))
@@ -86,8 +88,8 @@ async def _announce_telegram(B, build: int, apk: str) -> int:
     except Exception:
         markup = None
     text = (
-        f"🆕 <b>Вышло новое обновление Kumar!</b>\n"
-        f"Версия: <b>build {int(build)}</b>\n\n"
+        f"🆕 <b>Вышло новое обновление Kumar!</b>\\n"
+        f"Версия: <b>build {int(build)}</b>\\n\\n"
         f"Скачать: {apk}"
     )
     sent = 0
@@ -107,29 +109,79 @@ async def _announce_telegram(B, build: int, apk: str) -> int:
 
 
 async def check_once(B, save) -> int:
-    """Returns how many devices were notified (0 on first run, when nothing new, or on errors)."""
+    """Track the newest signed build and broadcast it only after five quiet hours."""
     build, apk, page = await _latest_build()
     if not build:
         return 0
+
     state = B.get_global_data().setdefault("jarviss_update", {})
     last = int(state.get("last_build") or 0)
+    pending = int(state.get("pending_build") or 0)
+    now = time.time()
+
     if build <= last:
         return 0
-    print(f"[Jarviss Update] discovered signed release build={build}; previously announced={last}")
-    state["last_build"] = build
-    await save()
-    if last == 0:  # first run: remember the current build, do not announce it
+
+    if last == 0:
+        # First run: establish a baseline and never broadcast historical releases.
+        state["last_build"] = build
+        for key in ("pending_build", "pending_since", "pending_fcm_done", "pending_telegram_done"):
+            state.pop(key, None)
+        await save()
         print(f"[Jarviss Update] initialized release watcher at build {build}; no historical broadcast")
         return 0
+
+    if build > pending:
+        pending = build
+        state["pending_build"] = build
+        state["pending_since"] = now
+        state["pending_fcm_done"] = False
+        state["pending_telegram_done"] = False
+        await save()
+        print(
+            f"[Jarviss Update] queued build {build}; five-hour quiet window started "
+            f"(previously announced={last}, superseded pending={int(pending or 0)})"
+        )
+        return 0
+
+    pending_since = float(state.get("pending_since") or now)
+    remaining = QUIET_PERIOD - (now - pending_since)
+    if remaining > 0:
+        print(
+            f"[Jarviss Update] build {pending} is pending; "
+            f"{int(remaining // 60)} quiet-window minutes remain"
+        )
+        return 0
+
+    # A newer signed release was not seen for five hours. Deliver each channel once,
+    # persisting its completion separately so a failure in one channel won't duplicate
+    # successful notifications in the other on the next poll.
     from kumar_fcm import send_app_update
+
     push_sent = 0
-    tokens = _all_tokens(B)
-    for i in range(0, len(tokens), 500):
-        push_sent += await asyncio.to_thread(send_app_update, tokens[i:i + 500], build=build, apk_url=apk, page_url=page)
-    telegram_sent = await _announce_telegram(B, build, apk)
+    if not state.get("pending_fcm_done"):
+        tokens = _all_tokens(B)
+        for i in range(0, len(tokens), 500):
+            push_sent += await asyncio.to_thread(
+                send_app_update, tokens[i:i + 500], build=pending, apk_url=apk, page_url=page
+            )
+        state["pending_fcm_done"] = True
+        await save()
+
+    telegram_sent = 0
+    if not state.get("pending_telegram_done"):
+        telegram_sent = await _announce_telegram(B, pending, apk)
+        state["pending_telegram_done"] = True
+        await save()
+
+    state["last_build"] = pending
+    for key in ("pending_build", "pending_since", "pending_fcm_done", "pending_telegram_done"):
+        state.pop(key, None)
+    await save()
     print(
-        f"[Jarviss Update] build {build}: FCM accepted by {push_sent} devices; "
-        f"Telegram DMs sent to {telegram_sent}/{len(_telegram_recipients(B))}"
+        f"[Jarviss Update] stable build {pending} announced after five quiet hours: "
+        f"FCM accepted by {push_sent} devices; Telegram DMs sent to "
+        f"{telegram_sent}/{len(_telegram_recipients(B))}"
     )
     return push_sent + telegram_sent
 
