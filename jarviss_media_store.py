@@ -165,10 +165,23 @@ async def validate_attachment(uid: int, media: dict) -> dict:
         )
     if row is None:
         raise ValueError("Файл не найден или загружен другим аккаунтом.")
-    return {
+    result = {
         "id": str(row["id"]), "mime": str(row["mime"]),
         "kind": str(row["kind"]), "size": int(row["size"]),
     }
+    thumbnail_id = str(media.get("thumbnail_id") or "")
+    if thumbnail_id:
+        if result["kind"] != "video" or not MEDIA_ID_RE.fullmatch(thumbnail_id):
+            raise ValueError("Некорректная миниатюра видео.")
+        async with pool.acquire() as conn:
+            thumb = await conn.fetchrow(
+                "SELECT id,mime,kind,size FROM jarviss_media_objects WHERE id=$1 AND owner_id=$2",
+                thumbnail_id, int(uid),
+            )
+        if thumb is None or str(thumb["kind"]) != "image":
+            raise ValueError("Миниатюра не найдена или принадлежит другому аккаунту.")
+        result["thumbnail_id"] = str(thumb["id"])
+    return result
 
 
 def register(app: web.Application, authenticate) -> None:
@@ -258,7 +271,7 @@ def register(app: web.Application, authenticate) -> None:
                 WHERE m.id=$1 AND (
                     m.owner_id=$2 OR EXISTS (
                         SELECT 1 FROM jarviss_feed_posts p
-                        WHERE p.deleted_at IS NULL AND p.media->>'id'=m.id
+                        WHERE p.deleted_at IS NULL AND (p.media->>'id'=m.id OR p.media->>'thumbnail_id'=m.id)
                     )
                 )
             """, media_id, int(uid))
@@ -267,8 +280,11 @@ def register(app: web.Application, authenticate) -> None:
         path = _root() / str(row["file_name"])
         if not path.is_file():
             return web.Response(status=404, text="file missing")
+        # aiohttp FileResponse implements byte-range requests (206 + Content-Range),
+        # which lets Media3 seek and buffer only the requested video segments.
         response = web.FileResponse(path, headers={
             "Content-Type": str(row["mime"]),
+            "Accept-Ranges": "bytes",
             "Cache-Control": "private, max-age=86400",
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": "inline",
