@@ -134,6 +134,8 @@ def register(app: web.Application, authenticate) -> None:
             if len(chunks) > MAX_UPLOAD_BYTES:
                 return web.json_response({"ok": False, "msg": "Максимальный размер файла 30 МБ."}, status=413)
         data = bytes(chunks)
+        if int(used or 0) + len(data) > 500 * 1024 * 1024:
+            return web.json_response({"ok": False, "msg": "Лимит хранилища аккаунта 500 МБ."}, status=413)
         try:
             _validate_bytes(mime, data)
         except ValueError as exc:
