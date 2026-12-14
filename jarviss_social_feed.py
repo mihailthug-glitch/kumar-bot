@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import time
+
+import jarviss_media_store
 from typing import Any
 
 import jarviss_auth
@@ -167,6 +169,7 @@ def register(app, B, authenticate, reply) -> None:
     async def on_startup(_app):
         await init()
     app.on_startup.append(on_startup)
+    jarviss_media_store.register(app, authenticate)
 
     async def handler(request):
         uid = await authenticate(request)
@@ -295,8 +298,16 @@ def register(app, B, authenticate, reply) -> None:
                 return reply({"ok": False, "msg": "Добавь текст или медиа."}, 400)
             if len(text) > MAX_POST_TEXT:
                 return reply({"ok": False, "msg": "Максимум 4000 символов."}, 400)
-            if media is not None and len(json.dumps(media, ensure_ascii=False)) > MAX_MEDIA_JSON:
-                return reply({"ok": False, "msg": "Файл слишком большой."}, 413)
+            if media is not None:
+                if isinstance(media, dict) and media.get("id"):
+                    try:
+                        media = await jarviss_media_store.validate_attachment(int(uid), media)
+                    except ValueError as exc:
+                        return reply({"ok": False, "msg": str(exc)}, 400)
+                    except Exception:
+                        return reply({"ok": False, "msg": "Файловое хранилище временно недоступно."}, 503)
+                elif len(json.dumps(media, ensure_ascii=False)) > MAX_MEDIA_JSON:
+                    return reply({"ok": False, "msg": "Старый формат медиа слишком большой."}, 413)
             official = bool(body.get("as_kumar"))
             if official and not _is_admin(B, int(uid)):
                 return reply({"ok": False, "msg": "Публиковать от имени Kumar могут только администраторы."}, 403)
