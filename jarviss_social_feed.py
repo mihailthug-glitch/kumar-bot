@@ -264,6 +264,7 @@ def register(app, B, authenticate, reply) -> None:
                 "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
                 "likes": int(row["likes"]), "comments": int(row["comments"]),
                 "liked": bool(row["liked"]),
+                "can_delete": int(row["author_id"]) == int(uid) or _is_admin(B, int(uid)),
             }
             return reply({"ok": True, "post": post})
 
@@ -292,6 +293,7 @@ def register(app, B, authenticate, reply) -> None:
                 "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
                 "likes": int(row["likes"]), "comments": int(row["comments"]),
                 "liked": bool(row["liked"]),
+                "can_delete": int(row["author_id"]) == int(uid) or _is_admin(B, int(uid)),
             } for row in rows]
             return reply({"ok": True, "posts": posts})
 
@@ -323,6 +325,7 @@ def register(app, B, authenticate, reply) -> None:
                     "official": bool(row["is_official"]),
                     "created_ts": int(row["created_ts"]), "likes": int(row["likes"]),
                     "comments": int(row["comments"]), "liked": bool(row["liked"]),
+                "can_delete": int(row["author_id"]) == int(uid) or _is_admin(B, int(uid)),
                 })
             return reply({"ok": True, "posts": posts, "next_before": int(rows[-1]["id"]) if rows else 0})
 
@@ -359,6 +362,22 @@ def register(app, B, authenticate, reply) -> None:
             return reply({"ok": True, "id": int(row["id"]), "created_ts": int(row["created_ts"]),
                           "author": _user_card(B, author_id, verified), "body": text,
                           "media": media, "official": official, "likes": 0, "comments": 0, "liked": False})
+
+        if action == "delete":
+            try:
+                post_id = int(body.get("post_id") or 0)
+            except (TypeError, ValueError):
+                post_id = 0
+            async with pool.acquire() as conn:
+                author_id = await conn.fetchval(
+                    "SELECT author_id FROM jarviss_feed_posts WHERE id=$1 AND deleted_at IS NULL", post_id
+                )
+                if author_id is None:
+                    return reply({"ok": False, "msg": "Публикация не найдена."}, 404)
+                if int(author_id) != int(uid) and not _is_admin(B, int(uid)):
+                    return reply({"ok": False, "msg": "Можно удалять только свои публикации."}, 403)
+                await conn.execute("UPDATE jarviss_feed_posts SET deleted_at=now() WHERE id=$1", post_id)
+            return reply({"ok": True})
 
         if action in ("like", "comment", "report"):
             try:
