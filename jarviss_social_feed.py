@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+import traceback
 
 import jarviss_media_store
 from typing import Any
@@ -452,4 +453,13 @@ def register(app, B, authenticate, reply) -> None:
 
         return reply({"ok": False, "msg": "Неизвестное действие."}, 400)
 
-    app.router.add_post("/jarvis/feed", handler)
+    async def safe_handler(request):
+        try:
+            return await handler(request)
+        except Exception as exc:
+            # Without this the app only sees an HTML 500 page and cannot say what broke.
+            print(f"[Jarviss feed] {exc!r}")
+            traceback.print_exc()
+            return reply({"ok": False, "msg": f"Ошибка сервера ленты: {type(exc).__name__}"}, 500)
+
+    app.router.add_post("/jarvis/feed", safe_handler)
