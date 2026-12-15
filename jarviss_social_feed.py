@@ -158,17 +158,41 @@ async def set_verified(B, actor_uid: int, username: str, verified: bool = True) 
                 break
             except ValueError:
                 continue
+    account_id = None
+    async with _pool().acquire() as conn:
+        # App accounts (login/password) use negative IDs and may not have an
+        # os_username in economy until someone searches for them.
+        row = await conn.fetchrow("SELECT id FROM jarviss_accounts WHERE username=$1", username)
+    if row is not None:
+        account_id = -int(row["id"])
+        if target_id is None:
+            target_id = account_id
     if target_id is None:
         return {"ok": False, "status": 404, "msg": "Пользователь не найден."}
+    # One person can appear under several IDs: the app account and the linked
+    # Telegram profile. The badge must follow all of them.
+    targets = {target_id}
+    if account_id is not None:
+        targets.add(account_id)
+    links = ((B.get_global_data() or {}).get("market") or {}).get("links") or {}
+    for raw_account, raw_tg in links.items():
+        try:
+            pair = {int(raw_account), int(raw_tg)}
+        except (TypeError, ValueError):
+            continue
+        if pair & targets:
+            targets |= pair
     async with _pool().acquire() as conn:
-        if verified:
-            await conn.execute("""
-                INSERT INTO jarviss_feed_verified (user_id,granted_by) VALUES ($1,$2)
-                ON CONFLICT (user_id) DO UPDATE SET granted_by=EXCLUDED.granted_by,created_at=now()
-            """, target_id, int(actor_uid))
-        else:
-            await conn.execute("DELETE FROM jarviss_feed_verified WHERE user_id=$1", target_id)
-    B.get_user_economy(target_id)["feed_verified"] = bool(verified)
+        for uid in sorted(targets):
+            if verified:
+                await conn.execute("""
+                    INSERT INTO jarviss_feed_verified (user_id,granted_by) VALUES ($1,$2)
+                    ON CONFLICT (user_id) DO UPDATE SET granted_by=EXCLUDED.granted_by,created_at=now()
+                """, uid, int(actor_uid))
+            else:
+                await conn.execute("DELETE FROM jarviss_feed_verified WHERE user_id=$1", uid)
+    for uid in targets:
+        B.get_user_economy(uid)["feed_verified"] = bool(verified)
     saver = getattr(B, "save_memory_to_storage", None)
     if callable(saver):
         await saver(reason="Изменение статуса верификации Kumar")

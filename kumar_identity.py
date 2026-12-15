@@ -305,6 +305,7 @@ def public_user(
             "id": uid_i,
             "kumar_id": str(econ.get("kumar_id") or f"k{uid_i}"),
             "name": "Скрытый профиль",
+            "verified": bool(econ.get("feed_verified")),
             "username": "",
             "role": "user",
             "status": "none",
