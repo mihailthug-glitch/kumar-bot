@@ -15,6 +15,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+import jarviss_accounts
 import jarviss_auth
 
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
@@ -189,7 +190,7 @@ def register(app: web.Application, authenticate) -> None:
         uid = await authenticate(request)
         if uid is None:
             return web.json_response({"ok": False, "msg": "Требуется авторизация."}, status=401)
-        if not jarviss_auth.rate_ok(f"media-upload:{int(uid)}", 6, 600):
+        if not jarviss_accounts.rate_ok(f"media-upload:{int(uid)}", 6, 600):
             return web.json_response({"ok": False, "msg": "Слишком много загрузок. Попробуй позже."}, status=429)
         if request.content_length is not None and request.content_length > MAX_UPLOAD_BYTES:
             return web.json_response({"ok": False, "msg": "Максимальный размер файла 30 МБ."}, status=413)

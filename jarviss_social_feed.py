@@ -8,6 +8,7 @@ import traceback
 import jarviss_media_store
 from typing import Any
 
+import jarviss_accounts
 import jarviss_auth
 from kumar_identity import public_user
 
@@ -326,7 +327,7 @@ def register(app, B, authenticate, reply) -> None:
             return reply({"ok": True, "posts": posts, "next_before": int(rows[-1]["id"]) if rows else 0})
 
         if action == "create":
-            if not jarviss_auth.rate_ok("feed-create:" + str(int(uid)), 5, 600):
+            if not jarviss_accounts.rate_ok("feed-create:" + str(int(uid)), 5, 600):
                 return reply({"ok": False, "msg": "Слишком много публикаций. Попробуй позже."}, 429)
             text = str(body.get("text") or "").strip()
             media = body.get("media")
@@ -390,7 +391,7 @@ def register(app, B, authenticate, reply) -> None:
                     liked = not bool(removed)
                     return reply({"ok": True, "liked": liked})
                 if action == "comment":
-                    if not jarviss_auth.rate_ok("feed-comment:" + str(int(uid)), 30, 60):
+                    if not jarviss_accounts.rate_ok("feed-comment:" + str(int(uid)), 30, 60):
                         return reply({"ok": False, "msg": "Слишком много комментариев. Подожди минуту."}, 429)
                     comment = str(body.get("text") or "").strip()
                     if not comment or len(comment) > 1000:
