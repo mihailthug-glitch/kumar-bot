@@ -24,9 +24,11 @@ from kumar_account_tools import web_search, send_track, recall, ask_llm
 
 from kumar_os_roles import OWNER_TELEGRAM_ID as OWNER_ID
 from kumar_os_local_account import linked, configured, local_client
+from kumar_autoresponder import Autoresponder
+import kumar_personal_qr as personal_qr
 KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
                   "вспомнить", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
-                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама"}
+                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама", "автоответчик"}
 
 
 class AccountAIManager:
@@ -39,6 +41,13 @@ class AccountAIManager:
         self.clients: dict[int, Any] = {}
         self.ads_tasks: dict[int, asyncio.Task] = {}
         self.client_locks: dict[tuple[int, int], asyncio.Lock] = defaultdict(asyncio.Lock)
+        # Автоответчик (.автоответчик) отвечает тем же движком, что и Кумар в боте: ask_llm → generate_kumar_reply.
+        self.autoreply = Autoresponder(
+            records=self._records,
+            ask=lambda system, user, max_chars: ask_llm(app, system, user, max_chars),
+            save=lambda reason: app.save_memory_to_storage(force=True, reason=reason),
+            persona=lambda: getattr(app, "BASE_SYSTEM_PROMPT", "") or "",
+        )
         dp.message.register(self.cmd_accountai, Command("accountai"))
         dp.message.register(self.cmd_apiss, Command("apiss"))
         dp.callback_query.register(self.callback_handler, F.data.startswith("aai:"))
@@ -92,7 +101,7 @@ class AccountAIManager:
                 "🤖 <b>Личный Кумар</b>\n\n"
                 f"Статус: <b>{status}</b>\n"
                 f"Аккаунт: <code>{html.escape(phone)}</code>\n\n"
-                "Автоответов нет. Подключённый аккаунт слушает только твои команды с точкой. Список команд: <code>.помощь</code>"
+                "Аккаунт слушает твои команды с точкой. Автоответчик включается командой <code>.автоответчик</code> в нужном чате. Список команд: <code>.помощь</code>"
             )
         else:
             body = (
@@ -573,6 +582,14 @@ class AccountAIManager:
             await self._handle_ads_command(event, client, own_id, args, edit)
             return True
 
+        if cmd == "автоответчик":
+            try:
+                await edit(await self.autoreply.command(own_id, event, args))
+            except Exception as exc:
+                print(f"[Account AI autoreply user={own_id}] {type(exc).__name__}")
+                await edit("⚠️ Не удалось переключить автоответчик. Попробуй ещё раз.")
+            return True
+
         # RP-действия: команда редактируется в короткую сценку с автором и целью.
         rp_actions = {
             "набить": ("набил", "👊"),
@@ -657,13 +674,14 @@ class AccountAIManager:
                 "• <code>.автокоманда</code> — создать свои команды; подробности ниже\n"
                 "• <code>.кумар задача</code> — универсальный помощник с выбором инструмента\n"
                 "• <code>.статус</code> — состояние подключённого аккаунта\n"
+                "• <code>.автоответчик</code> — включить/выключить автоответы Кумара в этом чате (реплаем, раз в 5 сек.)\n"
                 "• <code>.реклама 20 текст</code> — повторять текст в этой группе каждые 20 минут\n"
                 "• <code>.реклама 20</code> — прикрепи фото с командой в подписи или ответь командой на фото\n"
                 "• <code>.реклама стоп</code> / <code>.реклама статус</code> — управление рекламой\n\n"
                 "<b>Автокоманды:</b> <code>.автокоманда создать имя | инструкция</code>, "
                 "<code>.автокоманда список</code>, <code>.автокоманда показать имя</code>, <code>.автокоманда удалить имя</code>. "
                 "Созданную команду запускай как <code>.имя дополнительные данные</code>. До 20 команд; они генерируют текст и не выполняют внешние действия.\n\n"
-                "<i>Текстовые ответы заменяют исходную команду. Автоответов собеседникам нет.</i>"
+                "<i>Текстовые ответы заменяют исходную команду. Собеседникам отвечает только включённый в чате автоответчик.</i>"
             )
             return True
 
@@ -1105,6 +1123,17 @@ class AccountAIManager:
                     print(f"[Account AI own command user={user_id}] {type(exc).__name__}")
 
             client.add_event_handler(on_own_command, events.NewMessage(outgoing=True))
+
+            async def on_incoming(event):
+                # Автоответчик: на чатах без него это один быстрый поиск в словаре.
+                try:
+                    await self.autoreply.on_incoming(own_id, client, event)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    print(f"[Account AI autoreply incoming user={user_id}] {type(exc).__name__}")
+
+            client.add_event_handler(on_incoming, events.NewMessage(incoming=True))
             self.clients[user_id] = client
             self.started_at[user_id] = time.time()
             self._start_ads_loop(user_id)
@@ -1115,7 +1144,7 @@ class AccountAIManager:
             await self.app.save_memory_to_storage(force=True, reason="Запуск личного режима аккаунта")
             if not restored:
                 await self._notify_saved(user_id, "🟢 Личный режим Кумара запущен. Список команд: .помощь")
-            return True, "Личный режим запущен. Автоответы отключены."
+            return True, "Личный режим запущен. Автоответчик включается командой .автоответчик в нужном чате."
         except Exception as exc:
             print(f"[Account AI start user={user_id}] {type(exc).__name__}")
             return False, "Не удалось запустить. Проверь настройки шифрования и логи Render."
@@ -1284,6 +1313,12 @@ class AccountAIManager:
         await self.app.save_memory_to_storage(force=True, reason="Удаление Telegram-подключения")
 
     async def restore_active(self):
+        missing = personal_qr.missing_credentials()
+        if missing:
+            # Без них мини-апп пишет «подключение не настроено администратором».
+            print("[Account AI] Подключение новых аккаунтов выключено: на сервере не заданы "
+                  + ", ".join(missing) + " (API ID/HASH берутся на my.telegram.org → API development tools).",
+                  flush=True)
         for uid, rec in list(self._records().items()):
             if rec.get("enabled"):
                 try:

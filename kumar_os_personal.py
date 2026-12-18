@@ -5,6 +5,7 @@ so start, stop, connect and delete behave exactly like the old /menu panel.
 """
 import re
 from kumar_os_local_account import linked, configured
+from kumar_os_roles import is_system_owner
 import kumar_personal_qr as QR
 import kumar_personal_sms as SMS
 
@@ -16,8 +17,10 @@ BUILTIN = {"help", "помощь", "пинг", "ping", "майди", "айди",
            "вспомнить", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
            "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать",
            "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить",
-           "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама"}
+           "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама",
+           "автоответчик"}
 BUILTIN_HINT = [".помощь — список команд", ".голос текст — голосовое сообщение",
+                ".автоответчик — вкл/выкл автоответы Кумара в этом чате",
                 ".поиск запрос — поиск в интернете", ".статус — состояние аккаунта",
                 ".запомни факт — сохранить факт", ".поздравить @ник — RP-действие"]
 
@@ -42,13 +45,21 @@ def status(B, uid):
     off = set(rec.get("custom_off") or [])
     commands = [{"name": k, "instruction": str(v)[:300], "enabled": k not in off}
                 for k, v in (rec.get("custom_commands") or {}).items()]
+    autoreply = [{"title": str(a.get("title") or "чат")[:60], "count": int(a.get("count") or 0)}
+                 for a in (rec.get("autoresponder") or {}).values()
+                 if isinstance(a, dict) and a.get("active")]
+    owner = is_system_owner(uid)
     return {
         "connected": linked(rec),
         "configured": configured(uid),
-        "can_qr": QR.has_credentials(),
+        "can_qr": QR.can_connect(),
+        # Что именно не задано на сервере — видно только владельцу бота.
+        "is_owner": owner,
+        "qr_missing": QR.missing_credentials() if owner else [],
         "running": uid in mgr.clients and bool(rec.get("enabled")),
         "phone": phone,
         "commands": commands,
+        "autoreply": autoreply,
         "limit": MAX_COMMANDS,
         "builtin": BUILTIN_HINT,
     }
