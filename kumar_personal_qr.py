@@ -28,12 +28,29 @@ class QrError(ValueError):
 _PENDING: dict[int, dict] = {}
 
 
+# Пары переменных окружения с API ID/HASH приложения Telegram (my.telegram.org → API development tools).
+# Основная пара — KUMAR_TG_*. Остальные — запасные: так подключение не ломается, если ключи при переезде
+# между хостингами оказались под другим именем. KUMAR_LOCAL_* — пара локальной сессии владельца.
+# ID и HASH берутся только вместе из одной пары, чтобы не смешать ключи от разных приложений.
+CREDENTIAL_PAIRS = (
+    ("KUMAR_TG_API_ID", "KUMAR_TG_API_HASH"),
+    ("TG_API_ID", "TG_API_HASH"),
+    ("TELEGRAM_API_ID", "TELEGRAM_API_HASH"),
+    ("KUMAR_LOCAL_API_ID", "KUMAR_LOCAL_API_HASH"),
+)
+
+
+def _env(name: str) -> str:
+    # Хостинги и .env-файлы иногда оставляют кавычки вокруг значения: "12345" → 12345.
+    return os.environ.get(name, "").strip().strip("'\"").strip()
+
+
 def api_credentials() -> tuple[int, str]:
-    raw_id = os.environ.get("KUMAR_TG_API_ID", "").strip()
-    api_hash = os.environ.get("KUMAR_TG_API_HASH", "").strip()
-    if not raw_id.isdigit() or not api_hash:
-        raise QrError("Подключение пока не настроено администратором: нет KUMAR_TG_API_ID и KUMAR_TG_API_HASH.")
-    return int(raw_id), api_hash
+    for id_name, hash_name in CREDENTIAL_PAIRS:
+        raw_id, api_hash = _env(id_name), _env(hash_name)
+        if raw_id.isdigit() and api_hash:
+            return int(raw_id), api_hash
+    raise QrError("Подключение пока не настроено администратором: нет KUMAR_TG_API_ID и KUMAR_TG_API_HASH.")
 
 
 def has_credentials() -> bool:
@@ -42,6 +59,42 @@ def has_credentials() -> bool:
         return True
     except QrError:
         return False
+
+
+def has_encryption_key() -> bool:
+    """Сессию игрока шифрует Fernet-ключ USER_SESSION_ENCRYPTION_KEY. Без него вход дошёл бы до конца
+    и упал на сохранении, поэтому проверяем заранее."""
+    key = os.environ.get("USER_SESSION_ENCRYPTION_KEY", "").strip()
+    if not key:
+        return False
+    try:
+        from cryptography.fernet import Fernet
+        Fernet(key.encode("ascii"))
+        return True
+    except Exception:
+        return False
+
+
+def can_connect() -> bool:
+    """Всё нужное на сервере для подключения аккаунта игрока на месте."""
+    return has_credentials() and has_encryption_key()
+
+
+def missing_credentials() -> list[str]:
+    """Каких переменных не хватает (пусто, если подключение настроено).
+    Показывается только владельцу, чтобы он знал, что именно задать на сервере."""
+    missing = []
+    if not has_credentials():
+        id_name, hash_name = CREDENTIAL_PAIRS[0]
+        if not _env(id_name).isdigit():
+            missing.append(id_name)
+        if not _env(hash_name):
+            missing.append(hash_name)
+        if not missing:          # основная пара целая, но запасных тоже нет — значит что-то странное
+            missing = [id_name, hash_name]
+    if not has_encryption_key():
+        missing.append("USER_SESSION_ENCRYPTION_KEY")
+    return missing
 
 
 async def _default_factory(api_id: int, api_hash: str):

@@ -4812,7 +4812,7 @@ function pkConnectBlock(p){
   const local=p.configured?'<button class="os-btn alt" data-pk="connect">🔗 Подключить на этом сервере</button>':'';
   const main=p.can_qr
     ?`<input id="pk-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+48 123 456 789" style="margin-bottom:8px"><button class="os-btn" data-pk="phone_start">📱 Получить код</button>`
-    :'<p class="os-muted">Подключение пока не настроено администратором.</p>';
+    :`<p class="os-muted">Подключение пока не настроено администратором.</p>${p.is_owner?`<p class="os-muted"><b>Для владельца:</b> на сервере бота не заданы ${(p.qr_missing||[]).map(x=>'<code>'+esc(x)+'</code>').join(', ')||'API ID и API Hash'}. API ID и API Hash берутся на my.telegram.org → API development tools. Добавь переменные в окружение сервиса бота, перезапусти бота и нажми «Проверить подключение».</p>`:''}`;
   return box(`<p class="os-muted">Введи номер телефона с кодом страны, на котором открыт твой Telegram.</p>${main}${local}<button class="os-btn alt" data-pk="status">↻ Проверить подключение</button>`);
 }
 function osV4Personal(o){
@@ -4823,7 +4823,8 @@ function osV4Personal(o){
     ?`<div class="os-row"><span class="k">Аккаунт</span><b>${esc(p.phone)}</b></div><button class="os-btn" data-pk="${p.running?'stop':'start'}">${p.running?'⏹ Остановить':'▶️ Запустить'}</button><button class="os-btn alt" data-pk="reconnect">🔄 Переподключить</button><button class="os-btn danger" data-pk="delete">🗑 Удалить подключение</button>`
     :pkConnectBlock(p);
   const cmds=p.commands.length?p.commands.map(c=>`<div class="os-mod"><div class="grow"><b>.${esc(c.name)}</b><small>${esc(c.instruction)}</small></div><button class="btn alt sm" style="width:auto" data-pk="cmd_toggle" data-name="${esc(c.name)}" data-enabled="${c.enabled?'0':'1'}">${c.enabled?'Выкл':'Вкл'}</button><button class="btn alt sm" style="width:auto" data-pk="cmd_delete" data-name="${esc(c.name)}">×</button></div>`).join(''):'<p class="os-muted">Своих команд пока нет.</p>';
-  return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><div class="os-row"><span class="k">Статус</span>${badge}</div><p class="os-muted">Автоответов нет. Аккаунт реагирует только на команды с точкой.</p>${conn}</div>
+  const ar=(p.autoreply||[]).length?`<p class="os-muted">🤖 Автоответчик включён в чатах: ${(p.autoreply||[]).map(a=>esc(a.title)+(a.count?' ('+a.count+')':'')).join(', ')}. Выключить: <b>.автоответчик</b> в этом чате.</p>`:'';
+  return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><div class="os-row"><span class="k">Статус</span>${badge}</div><p class="os-muted">Аккаунт реагирует на команды с точкой. Автоответчик включается командой <b>.автоответчик</b>, написанной в нужном чате или диалоге.</p>${ar}${conn}</div>
   <div class="os-card"><h3>Мои команды с точкой</h3><p class="os-muted">Команда пишется в Telegram с точкой в начале. Ты задаёшь, что она делает, и Кумар выполняет эту инструкцию. Лимит — ${p.limit} команд.</p>${cmds}
   <h3 style="margin-top:14px">Новая команда</h3><input id="pk-name" maxlength="20" placeholder="Имя, например погода" style="margin-bottom:8px"><textarea id="pk-instruction" maxlength="1200" rows="3" placeholder="Что делает команда? Например: ответь коротким прогнозом погоды для Варшавы"></textarea><button class="os-btn" data-pk="cmd_create">Создать команду</button></div>
   <div class="os-card"><h3>Встроенные команды</h3>${p.builtin.map(x=>`<div class="os-row"><span>${esc(x)}</span></div>`).join('')}</div>`;
