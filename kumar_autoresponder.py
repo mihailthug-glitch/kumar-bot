@@ -116,11 +116,11 @@ def clean_reply(text) -> str:
     t = t.replace("**", "").replace("__", "").replace("`", "")
     # Убираем ссылки во всех распространённых формах, включая Markdown, HTML,
     # короткие Telegram-ссылки, www и домены без протокола.
-    t = re.sub(r"<a\\b[^>]*>(.*?)</a>", r"\\1", t, flags=re.I | re.S)
-    t = re.sub(r"\\[([^\\]]+)\\]\\((?:https?://|www\\.|(?:t\\.me|telegram\\.me|telegram\\.dog)/)[^)]+\\)", r"\\1", t, flags=re.I)
-    t = re.sub(r"(?:https?://|www\\.|tg://|(?:t\\.me|telegram\\.me|telegram\\.dog)/)\\S+", "", t, flags=re.I)
-    t = re.sub(r"\\b(?:[a-z0-9-]+\\.)+(?:[a-z]{2,24})(?:/\\S*)?", "", t, flags=re.I)
-    t = re.sub(r"(?<!\\w)@[a-z0-9_]{5,}", "", t, flags=re.I)
+    t = re.sub(r"<a\b[^>]*>(.*?)</a>", r"\\1", t, flags=re.I | re.S)
+    t = re.sub(r"\[([^\]]+)\]\((?:https?://|www\.|(?:t\.me|telegram\.me|telegram\.dog)/)[^)]+\\)", r"\\1", t, flags=re.I)
+    t = re.sub(r"(?:https?://|www\.|tg://|(?:t\.me|telegram\.me|telegram\.dog)/)\S+", "", t, flags=re.I)
+    t = re.sub(r"\b(?:[a-z0-9-]+\.)+(?:[a-z]{2,24})(?:/\S*)?", "", t, flags=re.I)
+    t = re.sub(r"(?<!\w)@[a-z0-9_]{5,}", "", t, flags=re.I)
     t = re.sub(r"<[^>]*>", "", t)
     t = re.sub(r"[ \t]+", " ", t)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
