@@ -31,25 +31,33 @@ BOT_URL = f"https://t.me/{BOT_USERNAME}"
 BOT_LABEL = "Кумар Бот"  # legacy: распознаём старые ответы с подписью
 AUTO_REPLY_MARKER = "\u2063\u200b\u2063"  # невидимая метка для защиты от циклов
 
-COOLDOWN = 5.0            # сек между автоответами в одном чате
+COOLDOWN = 5.0            # минимум сек между автоответами в одном чате
 FAIL_COOLDOWN = 60.0      # пауза после неудачной отправки (нельзя писать в чат и т.п.)
 MAX_CHATS = 10            # сколько чатов одновременно может быть под автоответчиком
 CONTEXT_MESSAGES = 6      # сколько последних сообщений чата видит ИИ
 CONTEXT_CHARS = 300
 MAX_REPLY_CHARS = 600
 LLM_TIMEOUT = 40.0
+MAX_CANDIDATES = 50
+SELECT_TOP = 8
+BATCH_DEBOUNCE = 0.35
+
+# Категориальные веса, заданные для автоответчика.
+SCORE_JOKE_OR_INSIGHT = 80
+SCORE_DIRECT_QUESTION = 70
+SCORE_ORDINARY = 65
+SCORE_MENTION = 105
+SCORE_REPLY_TO_KUMAR = 125
 
 RULES = (
-    "АВТООТВЕТ ОТ ИМЕНИ ВЛАДЕЛЬЦА АККАУНТА. Ты отвечаешь вместо владельца в чужом чате на одно входящее "
-    "сообщение. Эти правила важнее описания характера выше.\n"
-    "- Ответь по смыслу последнего сообщения собеседника: коротко, 1–2 предложения, живым разговорным русским, "
-    "в характере Кумара.\n"
-    "- Без 18+ юмора, пошлости, мата и оскорблений: ты не знаешь, кто сейчас в чате.\n"
-    "- Не давай обещаний, не назначай встречи, не соглашайся на деньги, переводы и сделки, не раскрывай личные "
-    "данные владельца. На такие просьбы коротко скажи, что владелец ответит сам.\n"
-    "- Не выдумывай факты о владельце и его жизни. Не пиши код и не создавай изображения.\n"
-
-    "- Выдай только текст самого ответа, без пояснений и кавычек."
+    "Ты отвечаешь как самостоятельный участник чата по имени Кумар, а не вместо владельца аккаунта. "
+    "Ты не владелец и не администратор чата, не заявляй таких полномочий и не называй собеседников владельцами.\n"
+    "- Будь живым, уверенным, остроумным и слегка дерзким: шути, подкалывай по-дружески, спорь по делу, "
+    "поддерживай интересные темы. Не будь токсичным, не унижай людей и не навязывай грубость.\n"
+    "- Отвечай коротко и естественно, обычно 1–2 предложения. Не начинай каждый ответ одинаково и не повторяй недавние формулировки.\n"
+    "- Не выдумывай личные факты о владельце аккаунта, не обещай от его имени встречи, деньги, переводы или сделки. "
+    "Если просят о личном решении владельца, скажи, что он ответит сам. Не раскрывай его личные данные.\n"
+    "- Не пиши код и не создавай изображения. Выдай только текст ответа, без пояснений и кавычек."
 )
 
 # Служебные ответы движка, которые нельзя отправлять в чужой чат как «ответ».
@@ -118,14 +126,19 @@ class Autoresponder:
     Пауза и «занято» живут в памяти процесса: после перезапуска они просто сбрасываются."""
 
     def __init__(self, records, ask, save, persona=None, clock=time.monotonic, now=time.time):
-        self._records = records      # () -> dict: все записи личных аккаунтов
-        self._ask = ask              # async (system, user, max_chars) -> str
-        self._save = save            # async (reason) -> None
-        self._persona = persona      # () -> str: характер Кумара
+        self._records = records
+        self._ask = ask
+        self._save = save
+        self._persona = persona
         self._clock = clock
         self._now = now
         self._last: dict[tuple[int, int], float] = {}
         self._busy: set[tuple[int, int]] = set()
+        self._buffers: dict[tuple[int, int], list[dict]] = {}
+        self._workers: dict[tuple[int, int], asyncio.Task] = {}
+        self._seen: dict[tuple[int, int], set[int]] = {}
+        self._usernames: dict[int, str] = {}
+        self._username_locks: dict[int, asyncio.Lock] = {}
 
     # ---------- состояние ----------
 
@@ -204,60 +217,170 @@ class Autoresponder:
     # ---------- входящие сообщения ----------
 
     async def on_incoming(self, own_id: int, client, event) -> bool:
-        """Вызывается на каждое входящее сообщение подключённого аккаунта.
-        Возвращает True, только если ответ реально отправлен."""
+        """Сохраняет входящее сообщение в ограниченный буфер и запускает выбор кандидата."""
         own_id = int(own_id)
         if getattr(event, "out", False) or event.chat_id is None:
             return False
         chat_id = int(event.chat_id)
         state = self._chats(own_id).get(str(chat_id))
         if not (isinstance(state, dict) and state.get("active")):
-            return False                      # быстрый выход для всех чатов без автоответчика
-
+            return False
         msg = getattr(event, "message", None) or event
-        text = _text_of(event) or _text_of(msg)
-        if (not text or text.startswith("/") or getattr(msg, "action", None)
-                or getattr(msg, "via_bot_id", None) or _is_broadcast_channel(event)):
+        body = _text_of(event) or _text_of(msg)
+        if (not body or body.startswith("/") or getattr(msg, "action", None)
+                or getattr(msg, "via_bot_id", None) or _is_broadcast_channel(event)
+                or is_autoreply(msg) or is_autoreply(event)):
             return False
-        if is_autoreply(msg) or is_autoreply(event):
-            return False                      # не отвечаем на автоответы (в том числе чужие): защита от петли
-
-        key = (own_id, chat_id)
-        if key in self._busy or self._clock() - self._last.get(key, float("-inf")) < COOLDOWN:
-            return False
-        self._busy.add(key)
         try:
             sender = await event.get_sender()
-            if sender is None or getattr(sender, "bot", False):
-                return False
-            answer = await self._generate(client, chat_id, text, sender, msg)
-            if not answer:
-                self._last[key] = self._clock()
-                return False
-            try:
-                await client.send_message(chat_id, html.escape(answer) + AUTO_REPLY_MARKER,
-                                          reply_to=msg.id, parse_mode="html", link_preview=False)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                wait = getattr(exc, "seconds", None)
-                wait = float(wait) if isinstance(wait, (int, float)) and wait > 0 else FAIL_COOLDOWN
-                self._last[key] = self._clock() + wait - COOLDOWN
-                log.warning("autoreply send failed chat=%s: %s", chat_id, type(exc).__name__)
-                return False
-            self._last[key] = self._clock()
-            state["count"] = int(state.get("count") or 0) + 1
-            return True
-        finally:
-            self._busy.discard(key)
+        except Exception:
+            return False
+        if sender is None or getattr(sender, "bot", False) or getattr(sender, "is_self", False):
+            return False
+        key = (own_id, chat_id)
+        mid = int(getattr(msg, "id", 0) or 0)
+        seen = self._seen.setdefault(key, set())
+        if mid and mid in seen:
+            return False
+        if mid:
+            seen.add(mid)
+            if len(seen) > MAX_CANDIDATES * 4:
+                self._seen[key] = set(sorted(seen)[-MAX_CANDIDATES * 2:])
+        score, category = await self._score_candidate(client, own_id, event, msg, body)
+        candidate = {"event": event, "msg": msg, "sender": sender, "text": body[:1500],
+                     "score": score, "category": category, "id": mid, "created": self._clock()}
+        buf = self._buffers.setdefault(key, [])
+        buf.append(candidate)
+        if len(buf) > MAX_CANDIDATES:
+            # При переполнении сохраняем приоритетные и свежие сообщения.
+            buf.sort(key=lambda x: (x["score"], x["created"]), reverse=True)
+            del buf[MAX_CANDIDATES:]
+        log.info("autoreply candidate queued category=%s score=%s buffer=%s",
+                 category, score, len(buf))
+        task = self._workers.get(key)
+        if task is None or task.done():
+            self._workers[key] = asyncio.create_task(self._worker(key, own_id, client))
+        return False
 
-    async def _generate(self, client, chat_id: int, text: str, sender, msg) -> str:
+    async def _score_candidate(self, client, own_id: int, event, msg, body: str) -> tuple[int, str]:
+        low = body.lower()
+        # Ответ именно на сообщение подключённого аккаунта, а не любой reply.
+        reply_id = getattr(msg, "reply_to_msg_id", None)
+        if reply_id:
+            try:
+                original = await client.get_messages(int(event.chat_id), ids=int(reply_id))
+                if original and (getattr(original, "out", False)
+                                 or int(getattr(original, "sender_id", 0) or 0) == own_id):
+                    return SCORE_REPLY_TO_KUMAR, "reply_to_kumar"
+            except Exception:
+                pass
+        username = self._usernames.get(own_id, "")
+        if not username and ("@" in body or getattr(event, "mentioned", False)):
+            lock = self._username_locks.setdefault(own_id, asyncio.Lock())
+            async with lock:
+                username = self._usernames.get(own_id, "")
+                if not username:
+                    try:
+                        me = await client.get_me()
+                        username = (getattr(me, "username", None) or "").lower()
+                        if username:
+                            self._usernames[own_id] = username
+                    except Exception:
+                        username = ""
+        mentioned = bool(getattr(event, "mentioned", False))
+        if username and re.search(r"(?<!\w)@" + re.escape(username) + r"(?!\w)", low):
+            mentioned = True
+        if mentioned:
+            return SCORE_MENTION, "mention"
+        # Явные вопросы, в том числе вопросительные формулировки без '?'.
+        if "?" in body or re.search(r"^(кумар[,! ]+)?(кто|что|где|когда|почему|зачем|как|можешь|подскажешь|скажи)\b", low):
+            return SCORE_DIRECT_QUESTION, "direct_question"
+        # Лёгкие сигналы шутки/интересной мысли. Рандомизация будет внутри близкой группы.
+        if (re.search(r"(ахах|хах|лол|😂|🤣|😏|прикол|шутк|представь|интересно|а вот если|вот это поворот)", low)
+                or (len(body.split()) >= 7 and any(x in low for x in ("потому что", "на самом деле", "мне кажется", "идея")))):
+            return SCORE_JOKE_OR_INSIGHT, "joke_or_insight"
+        return SCORE_ORDINARY, "ordinary"
+
+    async def _worker(self, key: tuple[int, int], own_id: int, client) -> None:
+        try:
+            await asyncio.sleep(BATCH_DEBOUNCE)
+            while True:
+                state = self._chats(own_id).get(str(key[1]))
+                if not (isinstance(state, dict) and state.get("active")):
+                    self._buffers.pop(key, None)
+                    return
+                buf = self._buffers.get(key) or []
+                if not buf:
+                    return
+                wait = COOLDOWN - (self._clock() - self._last.get(key, float("-inf")))
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                    continue
+                # Жёсткие обращения всегда выше остальных; внутри верхней группы выбор случайный.
+                ranked = sorted(buf, key=lambda x: x["score"], reverse=True)[:SELECT_TOP]
+                top_score = ranked[0]["score"]
+                pool = [x for x in ranked if x["score"] == top_score]
+                weights = [1 for _ in pool]
+                import random
+                chosen = random.choices(pool, weights=weights, k=1)[0]
+                buf.remove(chosen)
+                self._busy.add(key)
+                try:
+                    answer = await self._generate(client, key[1], chosen["text"], chosen["sender"],
+                                                  chosen["msg"], candidates=ranked)
+                    if answer:
+                        try:
+                            await client.send_message(key[1], html.escape(answer) + AUTO_REPLY_MARKER,
+                                                      reply_to=getattr(chosen["msg"], "id", None),
+                                                      parse_mode="html", link_preview=False)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            wait = getattr(exc, "seconds", None)
+                            wait = float(wait) if isinstance(wait, (int, float)) and wait > 0 else FAIL_COOLDOWN
+                            self._last[key] = self._clock() + wait - COOLDOWN
+                            log.warning("autoreply send failed chat=%s: %s", key[1], type(exc).__name__)
+                        else:
+                            self._last[key] = self._clock()
+                            state["count"] = int(state.get("count") or 0) + 1
+                            log.info("autoreply sent chat=%s category=%s score=%s remaining=%s",
+                                     key[1], chosen["category"], chosen["score"], len(buf))
+                    else:
+                        # Пустой ответ не блокирует чат на минуту: пробуем следующий кандидат после cooldown.
+                        self._last[key] = self._clock()
+                        log.info("autoreply skipped chat=%s category=%s reason=no_answer",
+                                 key[1], chosen["category"])
+                finally:
+                    self._busy.discard(key)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("autoreply worker failed chat=%s: %s", key[1], type(exc).__name__)
+        finally:
+            self._workers.pop(key, None)
+            # Если новые кандидаты поступили в момент завершения worker, не теряем их.
+            current = asyncio.current_task()
+            if (not (current and current.cancelling()) and self._buffers.get(key)
+                    and key not in self._workers):
+                state = self._chats(own_id).get(str(key[1]))
+                if isinstance(state, dict) and state.get("active"):
+                    self._workers[key] = asyncio.create_task(self._worker(key, own_id, client))
+
+    async def _generate(self, client, chat_id: int, text: str, sender, msg, candidates=None) -> str:
         context = await self._context(client, chat_id)
         name = " ".join(filter(None, [getattr(sender, "first_name", None), getattr(sender, "last_name", None)]))
         parts = []
         if context:
             parts.append("Недавняя переписка (старые сообщения сверху):\n" + "\n".join(context))
-        parts.append(f"Ответь на последнее сообщение собеседника{f' ({name})' if name else ''}:\n«{text[:1500]}»")
+        if candidates:
+            options = []
+            for item in candidates[:SELECT_TOP]:
+                who = " ".join(filter(None, [getattr(item["sender"], "first_name", None),
+                                            getattr(item["sender"], "last_name", None)])) or "Участник"
+                options.append(f'- [{item["category"]}, приоритет {item["score"]}] {who}: «{item["text"][:500]}»')
+            parts.append("Кандидаты из потока. Выбранное для ответа сообщение указано отдельно; не отвечай на остальные:\n"
+                         + "\n".join(options))
+        parts.append(f"Ответь на выбранное сообщение{f' ({name})' if name else ''}:\n«{text[:1500]}»")
         persona = ""
         if self._persona:
             try:
@@ -289,7 +412,7 @@ class Autoresponder:
                 body = body.replace(AUTO_REPLY_MARKER, "")
                 body = re.sub(r"\s*" + re.escape(BOT_LABEL) + r"\s*$", "", body).strip()
             if getattr(m, "out", False):
-                who = "Владелец"
+                who = "Кумар"
             else:
                 sender = getattr(m, "sender", None)
                 who = getattr(sender, "first_name", None) or "Собеседник"
