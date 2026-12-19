@@ -114,7 +114,8 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*(self.ar.on_incoming(7, self.client, Event(i, f"обычное сообщение {i}"))
                                for i in range(1, 1001)))
         self.assertLessEqual(len(self.ar._buffers[(7, -100)]), AR.MAX_CANDIDATES)
-        self.assertEqual(len(self.ar._workers), 1)
+        # Worker может уже закончить после того, как отправил единственный ответ на пачку.
+        self.assertLessEqual(len(self.ar._workers), 1)
         await asyncio.sleep(0.05)
         self.assertEqual(len(self.client.sent), 1)
         self.assertEqual(self.records["7"]["autoresponder"]["-100"]["count"], 1)
