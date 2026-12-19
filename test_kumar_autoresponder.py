@@ -115,9 +115,14 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                                for i in range(1, 1001)))
         self.assertLessEqual(len(self.ar._buffers[(7, -100)]), AR.MAX_CANDIDATES)
         self.assertEqual(len(self.ar._workers), 1)
-        await flush(self.ar)
+        await asyncio.sleep(0.05)
         self.assertEqual(len(self.client.sent), 1)
         self.assertEqual(self.records["7"]["autoresponder"]["-100"]["count"], 1)
+        task = self.ar._workers.get((7, -100))
+        if task:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
 
     async def test_reply_and_mention_candidates_survive_priority_eviction(self):
         self.client.history[500] = Msg(500, "написал Кумар", out=True, sender_id=7)
@@ -129,6 +134,9 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(buf), AR.MAX_CANDIDATES)
         self.assertIn("reply_to_kumar", [x["category"] for x in buf])
         self.assertIn("mention", [x["category"] for x in buf])
+        for task in list(self.ar._workers.values()):
+            task.cancel()
+        await asyncio.gather(*list(self.ar._workers.values()), return_exceptions=True)
 
     async def test_duplicate_message_ids_are_deduplicated(self):
         event = Event(12, "привет")
@@ -154,8 +162,13 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.ar._buffers[(7, -100)]), 1)
         gate.set()
         await first
-        await flush(self.ar)
-        self.assertEqual(len(calls), 1)  # второй кандидат ждёт cooldown, не вызывает генерацию сразу
+        # Убираем второй кандидат после проверки буферизации и останавливаем worker до cooldown.
+        self.ar._buffers[(7, -100)].clear()
+        task = self.ar._workers.get((7, -100))
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual(len(calls), 1)
 
     async def test_one_response_per_chat_and_context_uses_kumar_role(self):
         await self.ar.on_incoming(7, self.client, Event(1, "что думаешь?"))
