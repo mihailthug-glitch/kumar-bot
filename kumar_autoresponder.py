@@ -64,6 +64,7 @@ RULES = (
     "Не бойся звучать резко, но сохраняй чувство юмора и уместность.\n"
     "- Не выдумывай личные факты о владельце аккаунта, не обещай от его имени встречи, деньги, переводы или сделки. "
     "Если просят о личном решении владельца, скажи, что он ответит сам. Не раскрывай его личные данные.\n"
+    "- Никогда не отправляй ссылки: ни URL, ни домены, ни Telegram-адреса/@username, ни Markdown/HTML-ссылки. Если ссылка кажется уместной, объясни словами без неё.\n"
     "- Не пиши код и не создавай изображения. Выдай только текст ответа, без пояснений и кавычек."
 )
 
@@ -111,10 +112,18 @@ def clean_reply(text) -> str:
     t = str(text or "")
     # Модель иногда сама добавляет имя говорящего перед репликой.
     t = re.sub(r"^\s*Кумар\s*[:：]\s*", "", t, count=1, flags=re.I)
-    t = re.sub(r"```.*?```", " ", t, flags=re.S)
-    t = t.replace("**", "").replace("__", "").replace("`", "")
-    t = re.sub(r"https?://\S+", "", t)
+    t = re.sub(r"\x60{3}.*?\x60{3}", " ", t, flags=re.S)
+    t = t.replace("**", "").replace("__", "").replace("\x60", "")
+    # Убираем ссылки во всех распространённых формах, включая Markdown, HTML,
+    # короткие Telegram-ссылки, www и домены без протокола.
+    t = re.sub(r"<a\b[^>]*>(.*?)</a>", r"\1", t, flags=re.I | re.S)
+    t = re.sub(r"\[([^\]]+)\]\((?:https?://|www\.|(?:t\.me|telegram\.me|telegram\.dog)/)[^)]+\)", r"\1", t, flags=re.I)
+    t = re.sub(r"(?:https?://|www\.|tg://|(?:t\.me|telegram\.me|telegram\.dog)/)\S+", "", t, flags=re.I)
+    t = re.sub(r"\b(?:[a-z0-9-]+\.)+(?:[a-z]{2,24})(?:/\S*)?", "", t, flags=re.I)
+    t = re.sub(r"(?<!\w)@[a-z0-9_]{5,}", "", t, flags=re.I)
+    t = re.sub(r"<[^>]*>", "", t)
     t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\s+([,.;!?])", r"\1", t)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
     t = re.sub(r"\s*" + re.escape(BOT_LABEL) + r"\s*$", "", t, flags=re.I).strip()
     if t.lower().startswith(_ERROR_PREFIXES):
@@ -124,7 +133,6 @@ def clean_reply(text) -> str:
         end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
         t = cut[:end + 1] if end >= MAX_REPLY_CHARS // 2 else cut.rsplit(" ", 1)[0] + "…"
     return t.strip()
-
 
 def _is_broadcast_channel(event) -> bool:
     return bool(getattr(event, "is_channel", False)) and not getattr(event, "is_group", False)
