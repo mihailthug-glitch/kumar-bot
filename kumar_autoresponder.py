@@ -4,8 +4,8 @@
 1. Игрок пишет `.автоответчик` в любом чате или диалоге со своего подключённого аккаунта.
    Команда включает автоответы в ЭТОМ чате; повторная команда выключает.
 2. Пока автоответчик включён, аккаунт отвечает не чаще одного раза в COOLDOWN секунд.
-   В каждом цикле отвечает на последнее накопившееся сообщение, а более старые сообщения
-   из этой пачки отбрасываются. Во время генерации и паузы сохраняется только свежий поток.
+   В каждом цикле отвечает на последнее накопившееся сообщение, кроме ответов реплаем
+   на сообщения самого аккаунта: они имеют безусловный приоритет и ждут следующего цикла.
 3. Текст ответа делает тот же движок, которым Кумар отвечает в боте (ask_llm → generate_kumar_reply:
    Groq → Gemini → Requesty), с характером Кумара из BASE_SYSTEM_PROMPT.
 4. Ответ отправляется без видимой подписи. Для защиты от циклов используется невидимая метка.
@@ -261,8 +261,8 @@ class Autoresponder:
         buf = self._buffers.setdefault(key, [])
         buf.append(candidate)
         if len(buf) > MAX_CANDIDATES:
-            # Сохраняем последние сообщения по Telegram ID, даже если обработчики завершились не по порядку.
-            buf.sort(key=lambda x: (x["id"], x["created"]))
+            # При переполнении сохраняем reply-to-Kumar в первую очередь, затем самые свежие сообщения.
+            buf.sort(key=lambda x: (x["category"] == "reply_to_kumar", x["id"], x["created"]))
             del buf[:-MAX_CANDIDATES]
         log.info("autoreply candidate queued category=%s score=%s buffer=%s",
                  category, score, len(buf))
@@ -325,9 +325,11 @@ class Autoresponder:
                 if wait > 0:
                     await asyncio.sleep(wait)
                     continue
-                # В каждом цикле отвечаем только на последнее накопившееся сообщение.
-                # Старые сообщения этой пачки не должны превращаться в очередь ответов.
-                chosen = max(buf, key=lambda x: (x["id"], x["created"]))
+                # Ответы реплаем на собственные сообщения Кумара не теряем за обычной активностью.
+                # Если таких несколько, выбираем самый свежий; иначе берём последнее сообщение.
+                priority_replies = [x for x in buf if x["category"] == "reply_to_kumar"]
+                pool = priority_replies or buf
+                chosen = max(pool, key=lambda x: (x["id"], x["created"]))
                 buf.clear()
                 self._busy.add(key)
                 try:
