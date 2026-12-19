@@ -1,4 +1,4 @@
-name: Autoresponder tests
+name: Autoresponder and personal OS tests
 
 on:
   pull_request:
@@ -15,6 +15,10 @@ on:
     paths:
       - "kumar_autoresponder.py"
       - "test_kumar_autoresponder.py"
+      - "kumar_os_personal.py"
+      - "kumar_webapp.py"
+      - "kumar_app.html"
+      - "test_kumar_personal_dialogs.py"
       - ".github/workflows/autoresponder-tests.yml"
 
 permissions:
