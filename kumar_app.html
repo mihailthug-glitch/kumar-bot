@@ -1742,12 +1742,17 @@ document.addEventListener('click',async e=>{
   }
   if(d.pk){
     const pkVal=id=>document.getElementById(id)?.value||'';
-    const map={start:'v4_personal_start',stop:'v4_personal_stop',connect:'v4_personal_connect',reconnect:'v4_personal_reconnect',delete:'v4_personal_delete',cmd_create:'v4_personal_cmd_create',cmd_delete:'v4_personal_cmd_delete',cmd_toggle:'v4_personal_cmd_toggle',status:'v4_personal_status'};
+    const map={start:'v4_personal_start',stop:'v4_personal_stop',connect:'v4_personal_connect',reconnect:'v4_personal_reconnect',delete:'v4_personal_delete',cmd_create:'v4_personal_cmd_create',cmd_delete:'v4_personal_cmd_delete',cmd_toggle:'v4_personal_cmd_toggle',dlg_toggle:'v4_personal_dialog_toggle',dlg_delete:'v4_personal_dialog_delete',status:'v4_personal_status'};
     if(d.pk==='delete'&&!confirm('Удалить подключение и сохранённую сессию?'))return;
     const payload={action:map[d.pk]};
     if(d.pk==='cmd_create'){payload.name=pkVal('pk-name');payload.instruction=pkVal('pk-instruction')}
     if(d.pk==='cmd_delete'){payload.name=d.name}
     if(d.pk==='cmd_toggle'){payload.name=d.name;payload.enabled=d.enabled==='1'}
+    if(d.pk==='dlg_toggle'||d.pk==='dlg_delete'){
+      payload.kind=d.dkind;payload.key=d.dkey;
+      if(d.pk==='dlg_toggle')payload.enabled=d.enabled==='1';
+      if(d.pk==='dlg_delete'&&!confirm('Удалить «'+(d.dtitle||'запись')+'»? Автоответчик там перестанет работать.'))return;
+    }
     const r=await act('os',payload);
     if(r.ok&&r.personal)S.personal=r.personal;
     render();return;
@@ -4823,8 +4828,18 @@ function osV4Personal(o){
     ?`<div class="os-row"><span class="k">Аккаунт</span><b>${esc(p.phone)}</b></div><button class="os-btn" data-pk="${p.running?'stop':'start'}">${p.running?'⏹ Остановить':'▶️ Запустить'}</button><button class="os-btn alt" data-pk="reconnect">🔄 Переподключить</button><button class="os-btn danger" data-pk="delete">🗑 Удалить подключение</button>`
     :pkConnectBlock(p);
   const cmds=p.commands.length?p.commands.map(c=>`<div class="os-mod"><div class="grow"><b>.${esc(c.name)}</b><small>${esc(c.instruction)}</small></div><button class="btn alt sm" style="width:auto" data-pk="cmd_toggle" data-name="${esc(c.name)}" data-enabled="${c.enabled?'0':'1'}">${c.enabled?'Выкл':'Вкл'}</button><button class="btn alt sm" style="width:auto" data-pk="cmd_delete" data-name="${esc(c.name)}">×</button></div>`).join(''):'<p class="os-muted">Своих команд пока нет.</p>';
-  const ar=(p.autoreply||[]).length?`<p class="os-muted">🤖 Автоответчик включён в чатах: ${(p.autoreply||[]).map(a=>esc(a.title)+(a.count?' ('+a.count+')':'')).join(', ')}. Выключить: <b>.автоответчик</b> в этом чате.</p>`:'';
-  return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><div class="os-row"><span class="k">Статус</span>${badge}</div><p class="os-muted">Аккаунт реагирует на команды с точкой. Автоответчик включается командой <b>.автоответчик</b>, написанной в нужном чате или диалоге.</p>${ar}${conn}</div>
+  const kindLabel={chat:'💬 Чат',dialog:'🧑 Диалог из комментариев',comments:'📨 Комментарии канала'};
+  const dlgs=(p.dialogs||[]);
+  const dlgRow=x=>{
+    const stat=x.kind==='comments'?`написано: ${x.count}, ответили: ${x.replied||0}`:`ответов: ${x.count}`;
+    return `<div class="os-mod"><div class="grow"><b>${esc(x.title)}</b> ${x.active?'<span class="os-badge on">ВКЛ</span>':'<span class="os-badge off">ВЫКЛ</span>'}<small>${kindLabel[x.kind]||''} · ${stat}</small></div><button class="btn alt sm" style="width:auto" data-pk="dlg_toggle" data-dkind="${esc(x.kind)}" data-dkey="${esc(x.key)}" data-enabled="${x.active?'0':'1'}">${x.active?'Выкл':'Вкл'}</button><button class="btn alt sm" style="width:auto" data-pk="dlg_delete" data-dkind="${esc(x.kind)}" data-dkey="${esc(x.key)}" data-dtitle="${esc(x.title)}">×</button></div>`;
+  };
+  const activeCount=dlgs.filter(x=>x.active).length;
+  const ar=dlgs.length
+    ?`<div class="os-card"><h3>Автоответы · активных: ${activeCount}</h3><p class="os-muted">Чаты и диалоги, где аккаунт отвечает сам. Включить в новом чате: <b>.автоответчик</b>, в комментариях канала: <b>.автоответчикг</b>. Здесь их можно выключить, включить обратно или удалить.</p>${dlgs.map(dlgRow).join('')}</div>`
+    :`<div class="os-card"><h3>Автоответы</h3><p class="os-muted">Пока нигде не включены. Напиши <b>.автоответчик</b> в нужном чате или <b>.автоответчикг</b> в комментариях канала.</p></div>`;
+  return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><div class="os-row"><span class="k">Статус</span>${badge}</div><p class="os-muted">Аккаунт реагирует на команды с точкой. </p>${conn}</div>
+  ${ar}
   <div class="os-card"><h3>Мои команды с точкой</h3><p class="os-muted">Команда пишется в Telegram с точкой в начале. Ты задаёшь, что она делает, и Кумар выполняет эту инструкцию. Лимит — ${p.limit} команд.</p>${cmds}
   <h3 style="margin-top:14px">Новая команда</h3><input id="pk-name" maxlength="20" placeholder="Имя, например погода" style="margin-bottom:8px"><textarea id="pk-instruction" maxlength="1200" rows="3" placeholder="Что делает команда? Например: ответь коротким прогнозом погоды для Варшавы"></textarea><button class="os-btn" data-pk="cmd_create">Создать команду</button></div>
   <div class="os-card"><h3>Встроенные команды</h3>${p.builtin.map(x=>`<div class="os-row"><span>${esc(x)}</span></div>`).join('')}</div>`;

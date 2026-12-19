@@ -8,6 +8,8 @@ from kumar_os_local_account import linked, configured
 from kumar_os_roles import is_system_owner
 import kumar_personal_qr as QR
 import kumar_personal_sms as SMS
+from kumar_autoresponder import MAX_CHATS as AUTOREPLY_MAX_CHATS
+from kumar_autoresponder_outreach import MAX_THREADS as OUTREACH_MAX_THREADS
 
 MAX_COMMANDS = 20
 MAX_INSTRUCTION = 1200
@@ -18,9 +20,10 @@ BUILTIN = {"help", "помощь", "пинг", "ping", "майди", "айди",
            "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать",
            "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить",
            "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама",
-           "автоответчик"}
+           "автоответчик", "автоответчикг"}
 BUILTIN_HINT = [".помощь — список команд", ".голос текст — голосовое сообщение",
                 ".автоответчик — вкл/выкл автоответы Кумара в этом чате",
+                ".автоответчикг — в комментариях канала: ЛС комментаторам, потом автоответчик",
                 ".поиск запрос — поиск в интернете", ".статус — состояние аккаунта",
                 ".запомни факт — сохранить факт", ".поздравить @ник — RP-действие"]
 
@@ -32,6 +35,28 @@ def _mgr(B):
 
 def _record(mgr, uid):
     return mgr._records().get(str(uid)) or {}
+
+DIALOG_KINDS = {"chat": "autoresponder", "dialog": "autoresponder", "comments": "outreach"}
+
+
+def dialogs(rec):
+    """Всё, что личный аккаунт делает сам: чаты с автоответчиком (.автоответчик), диалоги, которые начались
+    с приветствия комментатору и перешли на автоответчик, и посты с режимом .автоответчикг.
+    Выключенные записи тоже показываются: их можно снова включить или удалить."""
+    out = []
+    for key, a in (rec.get("autoresponder") or {}).items():
+        if isinstance(a, dict):
+            out.append({"kind": "dialog" if a.get("outreach") else "chat", "key": str(key),
+                        "title": str(a.get("title") or "чат")[:60], "active": bool(a.get("active")),
+                        "count": int(a.get("count") or 0), "since": float(a.get("since") or 0)})
+    for key, a in (rec.get("outreach") or {}).items():
+        if isinstance(a, dict):
+            out.append({"kind": "comments", "key": str(key), "title": str(a.get("title") or "комментарии")[:60],
+                        "active": bool(a.get("active")), "count": int(a.get("sent") or 0),
+                        "replied": int(a.get("replied") or 0), "since": float(a.get("since") or 0)})
+    out.sort(key=lambda d: (not d["active"], -d["since"]))
+    return out
+
 
 def status(B, uid):
     mgr = _mgr(B)
@@ -47,7 +72,7 @@ def status(B, uid):
                 for k, v in (rec.get("custom_commands") or {}).items()]
     autoreply = [{"title": str(a.get("title") or "чат")[:60], "count": int(a.get("count") or 0)}
                  for a in (rec.get("autoresponder") or {}).values()
-                 if isinstance(a, dict) and a.get("active")]
+                 if isinstance(a, dict) and a.get("active") and not a.get("outreach")]
     owner = is_system_owner(uid)
     return {
         "connected": linked(rec),
@@ -60,6 +85,7 @@ def status(B, uid):
         "phone": phone,
         "commands": commands,
         "autoreply": autoreply,
+        "dialogs": dialogs(rec),
         "limit": MAX_COMMANDS,
         "builtin": BUILTIN_HINT,
     }
@@ -211,3 +237,42 @@ async def toggle_command(B, uid, name, enabled):
     rec["custom_off"] = off
     await B.save_memory_to_storage(force=True, reason="Вкл/выкл личной команды")
     return f"Команда .{name} {'включена' if enabled else 'выключена'}."
+
+
+def _dialog_entry(mgr, uid, kind, key):
+    store = DIALOG_KINDS.get(str(kind or ""))
+    if not store:
+        raise ValueError("Неизвестный тип записи.")
+    rec = mgr._records().get(str(uid)) or {}
+    items = rec.get(store)
+    entry = items.get(str(key)) if isinstance(items, dict) else None
+    wrong_kind = store == "autoresponder" and (kind == "dialog") != bool((entry or {}).get("outreach"))
+    if not isinstance(entry, dict) or wrong_kind:
+        raise ValueError("Такой записи уже нет. Обнови экран.")
+    return items, entry
+
+
+async def set_dialog(B, uid, kind, key, enabled):
+    """Включить или выключить автоответы в чате, диалоге или в комментариях под постом."""
+    mgr = _mgr(B)
+    items, entry = _dialog_entry(mgr, uid, kind, key)
+    enabled = bool(enabled)
+    if enabled and not entry.get("active"):
+        if kind == "chat" and sum(1 for a in items.values() if isinstance(a, dict) and a.get("active")
+                                  and not a.get("outreach")) >= AUTOREPLY_MAX_CHATS:
+            raise ValueError(f"Лимит — {AUTOREPLY_MAX_CHATS} чатов с автоответчиком. Сначала выключи один из них.")
+        if kind == "comments" and sum(1 for a in items.values() if isinstance(a, dict) and a.get("active")) >= OUTREACH_MAX_THREADS:
+            raise ValueError(f"Лимит — {OUTREACH_MAX_THREADS} постов с автоответчиком для комментариев. Сначала выключи один из них.")
+    entry["active"] = enabled
+    await B.save_memory_to_storage(force=True, reason="Вкл/выкл автоответов из KUMAR OS")
+    return f"{'Включено' if enabled else 'Выключено'}: {entry.get('title') or 'запись'}."
+
+
+async def delete_dialog(B, uid, kind, key):
+    """Убрать запись совсем: автоответчик там больше не работает."""
+    mgr = _mgr(B)
+    items, entry = _dialog_entry(mgr, uid, kind, key)
+    title = entry.get("title") or "запись"
+    items.pop(str(key), None)
+    await B.save_memory_to_storage(force=True, reason="Удаление автоответов из KUMAR OS")
+    return f"Удалено: {title}."
