@@ -112,17 +112,18 @@ def clean_reply(text) -> str:
     t = str(text or "")
     # Модель иногда сама добавляет имя говорящего перед репликой.
     t = re.sub(r"^\s*Кумар\s*[:：]\s*", "", t, count=1, flags=re.I)
-    t = re.sub(r"```.*?```", " ", t, flags=re.S)
-    t = t.replace("**", "").replace("__", "").replace("`", "")
+    t = re.sub(r"\`\`\`.*?\`\`\`", " ", t, flags=re.S)
+    t = t.replace("**", "").replace("__", "").replace("\`", "")
     # Убираем ссылки во всех распространённых формах, включая Markdown, HTML,
     # короткие Telegram-ссылки, www и домены без протокола.
     t = re.sub(r"<a\b[^>]*>(.*?)</a>", r"\1", t, flags=re.I | re.S)
-    t = re.sub(r"\[([^\]]+)\]\((?:https?://|www\.|(?:t\.me|telegram\.me|telegram\.dog)/)[^)]+\\)", r"\\1", t, flags=re.I)
+    t = re.sub(r"\[([^\]]+)\]\((?:https?://|www\.|(?:t\.me|telegram\.me|telegram\.dog)/)[^)]+\)", r"\1", t, flags=re.I)
     t = re.sub(r"(?:https?://|www\.|tg://|(?:t\.me|telegram\.me|telegram\.dog)/)\S+", "", t, flags=re.I)
     t = re.sub(r"\b(?:[a-z0-9-]+\.)+(?:[a-z]{2,24})(?:/\S*)?", "", t, flags=re.I)
     t = re.sub(r"(?<!\w)@[a-z0-9_]{5,}", "", t, flags=re.I)
     t = re.sub(r"<[^>]*>", "", t)
-    t = re.sub(r"\[([^\]]+)\]\((?:https?://|www\.|(?:t\.me|telegram\.me|telegram\.dog)/)[^)]+\)", r"\1", t, flags=re.I)
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\s+([,.;!?])", r"\1", t)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
     t = re.sub(r"\s*" + re.escape(BOT_LABEL) + r"\s*$", "", t, flags=re.I).strip()
     if t.lower().startswith(_ERROR_PREFIXES):
@@ -132,7 +133,6 @@ def clean_reply(text) -> str:
         end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
         t = cut[:end + 1] if end >= MAX_REPLY_CHARS // 2 else cut.rsplit(" ", 1)[0] + "…"
     return t.strip()
-
 
 def _is_broadcast_channel(event) -> bool:
     return bool(getattr(event, "is_channel", False)) and not getattr(event, "is_group", False)
