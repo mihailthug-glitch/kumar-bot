@@ -112,8 +112,8 @@ def clean_reply(text) -> str:
     t = str(text or "")
     # Модель иногда сама добавляет имя говорящего перед репликой.
     t = re.sub(r"^\s*Кумар\s*[:：]\s*", "", t, count=1, flags=re.I)
-    t = re.sub(r"\`\`\`.*?\`\`\`", " ", t, flags=re.S)
-    t = t.replace("**", "").replace("__", "").replace("\`", "")
+    t = re.sub(r"\x60{3}.*?\x60{3}", " ", t, flags=re.S)
+    t = t.replace("**", "").replace("__", "").replace("\x60", "")
     # Убираем ссылки во всех распространённых формах, включая Markdown, HTML,
     # короткие Telegram-ссылки, www и домены без протокола.
     t = re.sub(r"<a\b[^>]*>(.*?)</a>", r"\1", t, flags=re.I | re.S)
