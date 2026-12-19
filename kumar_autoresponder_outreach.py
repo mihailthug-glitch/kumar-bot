@@ -3,9 +3,9 @@
 Как работает:
 1. Игрок пишет `.автоответчикг` в комментариях под постом канала (это чат-обсуждение). Команда включает
    режим для этого поста; повторная команда выключает. В обычной группе режим включается на всю группу.
-2. Пока режим включён, на новые комментарии аккаунт пишет в ЛС их авторам короткое приветствие
-   («привет, как дела?» и т.п.). Получатели выбираются случайно: между рассылками держится пауза
-   с разбросом, а всё, что пришло в паузу, пропускается.
+2. Пока режим включён, фоновый цикл раз в TICK секунд берёт авторов комментариев под постом (и тех, кто
+   уже написал раньше, и новых), выбирает случайного, кому ещё не писали, и шлёт ему в ЛС короткое
+   приветствие («привет, как дела?» и т.п.). Между сообщениями держится пауза с разбросом.
 3. Как только человек ответил, диалог с ним включается в обычный `.автоответчик` (kumar_autoresponder):
    дальше отвечает Кумар реплаем, с подписью «Кумар Бот».
 
@@ -34,6 +34,8 @@ log = logging.getLogger("kumar.outreach")
 DAILY_CAP = 20            # первых сообщений в сутки на аккаунт
 MIN_GAP = 90.0            # минимальная пауза между первыми сообщениями, сек
 GAP_JITTER = 60.0         # к паузе добавляется случайное 0..GAP_JITTER сек
+TICK = 15.0               # как часто фоновый цикл проверяет, пора ли писать следующему
+SCAN_LIMIT = 300          # сколько последних комментариев просматриваем в поисках получателя
 MAX_CONTACTS = 2000       # сколько людей помним (старые забываются)
 MAX_DIALOGS = 100         # сколько диалогов одновременно может перейти в автоответчик
 MAX_THREADS = 10          # сколько постов/чатов с режимом одновременно
@@ -92,6 +94,7 @@ class Outreach:
         self._now = now
         self._next_at: dict[int, float] = {}
         self._busy: set[int] = set()
+        self._tasks: dict[int, asyncio.Task] = {}
 
     # ---------- состояние ----------
 
@@ -134,7 +137,7 @@ class Outreach:
 
     # ---------- команда .автоответчикг ----------
 
-    async def command(self, own_id: int, event, args: str) -> str:
+    async def command(self, own_id: int, event, args: str, client=None) -> str:
         own_id, chat_id = int(own_id), int(event.chat_id)
         action = (args or "").strip().lower()
         if getattr(event, "is_private", False) or chat_id == own_id:
@@ -153,8 +156,10 @@ class Outreach:
             return ("📨 <b>Автоответчик для комментариев включён.</b>\n"
                     f"Написано людям: <b>{int(current.get('sent') or 0)}</b>, сегодня: "
                     f"<b>{int(day.get('sent') or 0)}/{DAILY_CAP}</b>. Ответили и перешли на автоответчик: "
-                    f"<b>{int(current.get('replied') or 0)}</b>.\n"
-                    "Выключить: <code>.автоответчикг</code>")
+                    f"<b>{int(current.get('replied') or 0)}</b>. Не получилось написать: "
+                    f"<b>{int(current.get('failed') or 0)}</b>"
+                    + (f" (последняя ошибка: {current.get('last_error')})" if current.get("last_error") else "")
+                    + ".\nВыключить: <code>.автоответчикг</code>")
         if action in {"вкл", "on", "старт", "включить"}:
             want = True
         elif action in {"выкл", "off", "стоп", "stop", "выключить"}:
@@ -183,9 +188,11 @@ class Outreach:
         modes[key] = {"active": True, "title": await self._ar._chat_title(event), "thread": thread,
                       "since": self._now(), "sent": 0, "replied": 0}
         self._next_at[chat_id] = self._clock() + self._rng.uniform(0, GAP_JITTER)
+        if client is not None:
+            self.start(own_id, client)
         await self._ar._save("Автоответчик для комментариев включён")
         return ("📨 <b>Автоответчик для комментариев включён.</b>\n"
-                f"Буду писать в ЛС случайным авторам новых комментариев (до {DAILY_CAP} в сутки, "
+                f"Буду писать в ЛС случайным авторам комментариев под этим постом (до {DAILY_CAP} в сутки, "
                 "каждому один раз). Кто ответит, с тем дальше работает обычный автоответчик. "
                 "Выключить: <code>.автоответчикг</code>")
 
@@ -239,7 +246,58 @@ class Outreach:
         await self._ar._save("Диалог перешёл на автоответчик")
         return False                                  # это сообщение уже отвечает обычный автоответчик
 
+    def _ready(self, own_id: int, chat_id: int) -> bool:
+        """Можно ли сейчас писать очередному человеку: пауза, суточный лимит, пауза после PeerFlood."""
+        if chat_id in self._busy or self._clock() < self._next_at.get(chat_id, float("-inf")):
+            return False
+        day = self._day_log(own_id)
+        return day.get("sent", 0) < DAILY_CAP and self._now() >= float(day.get("paused_until") or 0)
+
+    def _eligible(self, own_id: int, sender) -> bool:
+        user_id = getattr(sender, "id", None)
+        if (sender is None or user_id is None or not hasattr(sender, "first_name")     # каналы и чаты — не люди
+                or getattr(sender, "bot", False) or getattr(sender, "is_self", False) or int(user_id) == own_id
+                or getattr(sender, "contact", False) or getattr(sender, "mutual_contact", False)
+                or getattr(sender, "deleted", False)):
+            return False
+        return str(user_id) not in self._contacts(own_id)
+
+    async def _greet(self, own_id: int, client, chat_id: int, mode: dict, sender) -> bool:
+        """Написать приветствие в ЛС. Вызывающий уже занял chat_id в self._busy."""
+        day = self._day_log(own_id)
+        entry = self._remember(own_id, int(sender.id), chat_id)   # помним до отправки: без повторных попыток
+        text = self._rng.choice(GREETINGS) + "\n\n" + signature_html()
+        try:
+            await client.send_message(sender, text, parse_mode="html", link_preview=False)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            name = type(exc).__name__
+            seconds = getattr(exc, "seconds", None)
+            if name == "PeerFloodError":
+                day["paused_until"] = self._now() + SPAM_PAUSE
+                log.warning("outreach paused for 24h: PeerFlood own=%s", own_id)
+            elif isinstance(seconds, (int, float)) and seconds > 0:
+                day["paused_until"] = self._now() + float(seconds)
+            elif name not in SKIP_ERRORS:
+                log.warning("outreach send failed own=%s: %s", own_id, name)
+                self._next_at[chat_id] = self._clock() + MIN_GAP
+            entry["failed"] = name
+            mode["failed"] = int(mode.get("failed") or 0) + 1
+            mode["last_error"] = name
+            return False
+        day["sent"] = int(day.get("sent") or 0) + 1
+        mode["sent"] = int(mode.get("sent") or 0) + 1
+        self._next_at[chat_id] = self._clock() + MIN_GAP + self._rng.uniform(0, GAP_JITTER)
+        await self._ar._save("Приветствие комментатору")
+        return True
+
+    def _thread_ok(self, mode: dict, msg) -> bool:
+        thread = mode.get("thread")
+        return not thread or thread in {_thread_of(msg), getattr(msg, "id", None)}
+
     async def _on_comment(self, own_id: int, client, event) -> None:
+        """Новый комментарий: если пора писать следующему, пишем его автору сразу."""
         chat_id = int(event.chat_id)
         mode = self._modes(own_id).get(str(chat_id))
         if not (isinstance(mode, dict) and mode.get("active")):
@@ -247,48 +305,81 @@ class Outreach:
         msg = getattr(event, "message", None) or event
         if getattr(msg, "action", None) or getattr(msg, "via_bot_id", None) or is_autoreply(msg):
             return
-        thread = mode.get("thread")
-        if thread and thread not in {_thread_of(msg), getattr(msg, "id", None)}:
-            return                                    # комментарий под другим постом
-        if chat_id in self._busy or self._clock() < self._next_at.get(chat_id, float("-inf")):
+        if not self._thread_ok(mode, msg) or not self._ready(own_id, chat_id):
             return
-        day = self._day_log(own_id)
-        if day.get("sent", 0) >= DAILY_CAP or self._now() < float(day.get("paused_until") or 0):
-            return
-
         self._busy.add(chat_id)
         try:
             sender = await event.get_sender()
-            user_id = getattr(sender, "id", None)
-            if (sender is None or user_id is None or getattr(sender, "bot", False)
-                    or getattr(sender, "is_self", False) or int(user_id) == own_id
-                    or getattr(sender, "contact", False) or getattr(sender, "mutual_contact", False)
-                    or getattr(sender, "deleted", False)):
-                return
-            if str(user_id) in self._contacts(own_id):
-                return
-            entry = self._remember(own_id, int(user_id), chat_id)   # помним до отправки: без повторных попыток
-            text = self._rng.choice(GREETINGS) + "\n\n" + signature_html()
+            if self._eligible(own_id, sender):
+                await self._greet(own_id, client, chat_id, mode, sender)
+        finally:
+            self._busy.discard(chat_id)
+
+    # ---------- фоновый цикл: авторы уже написанных комментариев ----------
+
+    async def _candidates(self, own_id: int, client, chat_id: int, mode: dict) -> list:
+        thread = mode.get("thread")
+        kwargs = {"limit": SCAN_LIMIT}
+        if thread:
+            kwargs["reply_to"] = thread
+        try:
+            messages = list(await client.get_messages(chat_id, **kwargs) or [])
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            mode["last_error"] = type(exc).__name__
+            log.warning("outreach scan failed own=%s: %s", own_id, type(exc).__name__)
+            return []
+        found: dict[int, object] = {}
+        for m in messages:
+            if getattr(m, "out", False) or getattr(m, "action", None) or is_autoreply(m):
+                continue
+            sender = getattr(m, "sender", None)
+            if self._eligible(own_id, sender):
+                found.setdefault(int(sender.id), sender)
+        return list(found.values())
+
+    async def tick(self, own_id: int, client) -> int:
+        """Один проход цикла: для каждого включённого режима пишет не больше одному человеку. Возвращает число ЛС."""
+        sent = 0
+        for key, mode in list(self._modes(own_id).items()):
+            if not (isinstance(mode, dict) and mode.get("active")):
+                continue
+            chat_id = int(key)
+            if not self._ready(own_id, chat_id):
+                continue
+            self._busy.add(chat_id)
             try:
-                await client.send_message(sender, text, parse_mode="html", link_preview=False)
+                people = await self._candidates(own_id, client, chat_id, mode)
+                if people and await self._greet(own_id, client, chat_id, mode, self._rng.choice(people)):
+                    sent += 1
+                elif not people:
+                    self._next_at[chat_id] = self._clock() + TICK * 4      # некому писать: смотрим снова через минуту
+            finally:
+                self._busy.discard(chat_id)
+        return sent
+
+    async def _run(self, own_id: int, client):
+        while True:
+            await asyncio.sleep(TICK)
+            try:
+                await self.tick(own_id, client)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                name = type(exc).__name__
-                seconds = getattr(exc, "seconds", None)
-                if name == "PeerFloodError":
-                    day["paused_until"] = self._now() + SPAM_PAUSE
-                    log.warning("outreach paused for 24h: PeerFlood own=%s", own_id)
-                elif isinstance(seconds, (int, float)) and seconds > 0:
-                    day["paused_until"] = self._now() + float(seconds)
-                elif name not in SKIP_ERRORS:
-                    log.warning("outreach send failed own=%s: %s", own_id, name)
-                    self._next_at[chat_id] = self._clock() + MIN_GAP
-                entry["failed"] = name
-                return
-            day["sent"] = int(day.get("sent") or 0) + 1
-            mode["sent"] = int(mode.get("sent") or 0) + 1
-            self._next_at[chat_id] = self._clock() + MIN_GAP + self._rng.uniform(0, GAP_JITTER)
-            await self._ar._save("Приветствие комментатору")
-        finally:
-            self._busy.discard(chat_id)
+                log.warning("outreach loop error own=%s: %s", own_id, type(exc).__name__)
+
+    def start(self, own_id: int, client):
+        task = self._tasks.get(int(own_id))
+        if task and not task.done():
+            return
+        self._tasks[int(own_id)] = asyncio.create_task(self._run(int(own_id), client))
+
+    async def stop(self, own_id: int):
+        task = self._tasks.pop(int(own_id), None)
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
