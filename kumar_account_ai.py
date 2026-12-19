@@ -1131,7 +1131,15 @@ class AccountAIManager:
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    print(f"[Account AI own command user={user_id}] {type(exc).__name__}")
+                    print(f"[Account AI own command user={user_id}] {type(exc).__name__}: {str(exc)[:200]}")
+                    # Команда не должна молчать: показываем ошибку прямо в чате.
+                    try:
+                        raw = (getattr(event, "raw_text", "") or "").strip()
+                        m = re.match(r"^\.\s*([^\s.]+)", raw)
+                        if m and m.group(1).lower() in KNOWN_COMMANDS:
+                            await event.edit(f"⚠️ Команда не выполнилась: {type(exc).__name__}. Подробности в логах бота.", parse_mode=None)
+                    except Exception:
+                        pass
 
             client.add_event_handler(on_own_command, events.NewMessage(outgoing=True))
 
@@ -1209,14 +1217,16 @@ class AccountAIManager:
                                 continue
                             await client.send_message(chat_id, ad.get("text", ""), parse_mode=None, link_preview=False)
                         ad["sent_count"] = int(ad.get("sent_count", 0)) + 1
+                        ad["last_error"] = ""
                         ad["next_at"] = time.time() + int(ad.get("interval_seconds", 1200))
                         changed = True
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
                         ad["next_at"] = time.time() + int(ad.get("interval_seconds", 1200))
+                        ad["last_error"] = f"{type(exc).__name__}: {str(exc)[:150]}"
                         changed = True
-                        print(f"[Account AI scheduled ad user={user_id} chat={chat_key}] {type(exc).__name__}")
+                        print(f"[Account AI scheduled ad user={user_id} chat={chat_key}] {ad['last_error']}")
                 if changed:
                     save_pending = True
                 if save_pending:
@@ -1256,7 +1266,7 @@ class AccountAIManager:
                 return
             state = "работает" if current.get("active") else "остановлена"
             media = "с фотографией" if current.get("media_message_id") else "только текст"
-            await edit(f"📣 <b>Реклама в этом чате</b>\nСтатус: <b>{state}</b>\nИнтервал: <b>{int(current.get('interval_seconds', 1200)) // 60} мин.</b>\nФормат: {media}\nОтправлено повторов: <b>{int(current.get('sent_count', 0))}</b>")
+            await edit(f"📣 <b>Реклама в этом чате</b>\nСтатус: <b>{state}</b>\nИнтервал: <b>{int(current.get('interval_seconds', 1200)) // 60} мин.</b>\nФормат: {media}\nОтправлено: <b>{int(current.get('sent_count', 0))}</b>" + (f"\n⚠️ Последняя ошибка: <code>{html.escape(str(current.get('last_error'))[:200])}</code>" if current.get("last_error") else ""))
             return
 
         match = re.match(r"^(\d+)(?:\s+([\s\S]*))?$", (args or "").strip())
@@ -1296,12 +1306,20 @@ class AccountAIManager:
             "media_message_id": media_message_id,
             "chat_title": str(title)[:100],
             "created_at": now,
-            "next_at": now + minutes * 60,
+            "next_at": now,  # первая публикация сразу, дальше раз в интервал
             "sent_count": 0,
+            "last_error": "",
         }
-        await self.app.save_memory_to_storage(force=True, reason="Настройка периодической рекламы личного Кумара")
+        warn = ""
+        try:
+            await self.app.save_memory_to_storage(force=True, reason="Настройка периодической рекламы личного Кумара")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[Account AI ads save user={own_id}] {type(exc).__name__}: {str(exc)[:200]}")
+            warn = "\n⚠️ Настройку не удалось сохранить: после перезапуска бота её придётся включить заново."
         self._start_ads_loop(own_id)
-        await edit(f"✅ Реклама настроена в <b>{html.escape(str(title)[:100])}</b>.\nИнтервал: <b>{minutes} минут</b>.\nПервая публикация через {minutes} мин.\nПовторяется бессрочно, пока не остановишь командой <code>.реклама стоп</code>.")
+        await edit(f"✅ Реклама настроена в <b>{html.escape(str(title)[:100])}</b>.\nИнтервал: <b>{minutes} минут</b>.\nПервая публикация уходит сразу, дальше каждые {minutes} мин.\nПовторяется бессрочно, пока не остановишь командой <code>.реклама стоп</code>.{warn}")
 
     async def _stop_account(self, user_id: int):
         await self._stop_ads_loop(user_id)
