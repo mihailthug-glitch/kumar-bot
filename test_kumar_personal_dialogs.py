@@ -14,8 +14,19 @@ class Mgr:
                 "500": {"active": True, "title": "Аня", "count": 2, "since": 200.0, "outreach": True},
             },
             "outreach": {"-9": {"active": True, "title": "Канал", "sent": 5, "replied": 2, "since": 400.0}},
+            "scheduled_ads": {
+                "-10": {"active": True, "chat_title": "Рынок", "text": "Купи слона", "interval_seconds": 1200,
+                        "sent_count": 4, "media_message_id": None, "created_at": 500.0, "next_at": 900.0},
+                "-11": {"active": False, "chat_title": "Новости", "text": "Фото", "interval_seconds": 3600,
+                        "sent_count": 2, "media_message_id": 77, "created_at": 600.0, "next_at": 1000.0,
+                        "last_error": "WriteForbidden"},
+            },
         }}
         self.clients = {}
+        self.ads_started = []
+
+    def _start_ads_loop(self, uid):
+        self.ads_started.append(uid)
 
     def _records(self):
         return self.recs
@@ -48,6 +59,35 @@ class DialogsTests(unittest.IsolatedAsyncioTestCase):
         st = OSP.status(B(), 9)
         self.assertEqual(len(st["dialogs"]), 4)
         self.assertEqual([a["title"] for a in st["autoreply"]], ["Друзья"])
+
+    def test_status_lists_scheduled_ads_active_first_with_metadata(self):
+        st = OSP.status(B(), 9)
+        self.assertEqual([(a["key"], a["active"]) for a in st["ads"]], [("-10", True), ("-11", False)])
+        self.assertEqual(st["ads"][0]["interval_minutes"], 20)
+        self.assertEqual(st["ads"][0]["sent_count"], 4)
+        self.assertTrue(st["ads"][1]["has_media"])
+        self.assertEqual(st["ads"][1]["last_error"], "WriteForbidden")
+
+    async def test_ad_toggle_persists_pause_and_resume_and_wakes_live_loop(self):
+        b = B()
+        b.ACCOUNT_AI.clients[9] = object()
+        row = b.ACCOUNT_AI.recs["9"]["scheduled_ads"]["-10"]
+        msg = await OSP.set_ad(b, 9, "-10", False)
+        self.assertIn("Приостановлена", msg)
+        self.assertFalse(row["active"])
+        self.assertEqual(b.ACCOUNT_AI.ads_started, [])
+        msg = await OSP.set_ad(b, 9, "-10", True)
+        self.assertIn("Включена", msg)
+        self.assertTrue(row["active"])
+        self.assertEqual(b.ACCOUNT_AI.ads_started, [9])
+        self.assertEqual(len(b.saves), 2)
+
+    async def test_ad_toggle_rejects_missing_or_foreign_schedule(self):
+        b = B()
+        with self.assertRaises(ValueError):
+            await OSP.set_ad(b, 9, "-999", False)
+        with self.assertRaises(ValueError):
+            await OSP.set_ad(b, 8, "-10", True)
 
     async def test_toggle_off_keeps_entry_and_on_restores_it(self):
         b = B()
@@ -117,10 +157,12 @@ class DialogsTests(unittest.IsolatedAsyncioTestCase):
     def test_mini_app_has_controls_and_handlers(self):
         html = open("kumar_app.html", encoding="utf-8").read()
         for needle in ("v4_personal_dialog_toggle", "v4_personal_dialog_delete", 'data-pk="dlg_toggle"',
-                       'data-pk="dlg_delete"', "payload.kind=d.dkind"):
+                       'data-pk="dlg_delete"', "payload.kind=d.dkind", "v4_personal_ad_toggle",
+                       'data-pk="ad_toggle"', "payload.key=d.dkey"):
             self.assertIn(needle, html)
         web = open("kumar_webapp.py", encoding="utf-8").read()
         self.assertIn("v4_personal_dialog_toggle", web)
+        self.assertIn("v4_personal_ad_toggle", web)
 
 
 if __name__ == "__main__":
