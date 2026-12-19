@@ -266,7 +266,7 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(AR.clean_reply("Смотри https://example.com/page и www.test.org"), "Смотри и")
         self.assertEqual(AR.clean_reply("Пиши сюда: t.me/kumar_news или telegram.me/channel"), "Пиши сюда: или")
         self.assertEqual(AR.clean_reply("Вот [полезная статья](https://example.com/a)"), "Вот полезная статья")
-        self.assertEqual(AR.clean_reply("Канал @some_channel, сайт example.org"), "Канал , сайт")
+        self.assertEqual(AR.clean_reply("Канал @some_channel, сайт example.org"), "Канал, сайт")
         self.assertEqual(AR.clean_reply('<a href="https://example.com">открой</a>'), "открой")
 
     def test_persona_is_local_to_autoresponder_rules(self):
