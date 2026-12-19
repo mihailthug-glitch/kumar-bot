@@ -102,6 +102,8 @@ def is_autoreply(msg) -> bool:
 def clean_reply(text) -> str:
     """Привести ответ ИИ к виду «одно короткое сообщение без кода, ссылок и разметки»."""
     t = str(text or "")
+    # Модель иногда сама добавляет имя говорящего перед репликой.
+    t = re.sub(r"^\s*Кумар\s*[:：]\s*", "", t, count=1, flags=re.I)
     t = re.sub(r"```.*?```", " ", t, flags=re.S)
     t = t.replace("**", "").replace("__", "").replace("`", "")
     t = re.sub(r"https?://\S+", "", t)
