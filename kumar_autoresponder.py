@@ -27,6 +27,7 @@ import time
 log = logging.getLogger("kumar.autoresponder")
 
 BOT_USERNAME = "KNapasovich_bot"
+BOT_URL = f"https://t.me/{BOT_USERNAME}"
 BOT_LABEL = "Кумар Бот"  # legacy: распознаём старые ответы с подписью
 AUTO_REPLY_MARKER = "\u2063\u200b\u2063"  # невидимая метка для защиты от циклов
 
@@ -64,6 +65,11 @@ USAGE = (
     "<code>.автоответчик вкл</code> / <code>.автоответчик выкл</code>\n"
     "<code>.автоответчик статус</code>"
 )
+
+
+def signature_html() -> str:
+    """Совместимость с модулем outreach: подпись используется только там."""
+    return f'<a href="{BOT_URL}">{BOT_LABEL}</a>'
 
 
 def _text_of(obj) -> str:
