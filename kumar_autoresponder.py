@@ -261,8 +261,9 @@ class Autoresponder:
         buf = self._buffers.setdefault(key, [])
         buf.append(candidate)
         if len(buf) > MAX_CANDIDATES:
-            # Очередь нужна только для последнего сообщения: старейшее удаляем первым.
-            del buf[:len(buf) - MAX_CANDIDATES]
+            # Сохраняем последние сообщения по Telegram ID, даже если обработчики завершились не по порядку.
+            buf.sort(key=lambda x: (x["id"], x["created"]))
+            del buf[:-MAX_CANDIDATES]
         log.info("autoreply candidate queued category=%s score=%s buffer=%s",
                  category, score, len(buf))
         task = self._workers.get(key)
@@ -326,7 +327,7 @@ class Autoresponder:
                     continue
                 # В каждом цикле отвечаем только на последнее накопившееся сообщение.
                 # Старые сообщения этой пачки не должны превращаться в очередь ответов.
-                chosen = buf[-1]
+                chosen = max(buf, key=lambda x: (x["id"], x["created"]))
                 buf.clear()
                 self._busy.add(key)
                 try:
