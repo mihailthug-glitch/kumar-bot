@@ -364,8 +364,8 @@ class CleanReplyTests(unittest.TestCase):
         self.assertEqual(AR.clean_reply("Не могу помочь с этой формулировкой."), "")
 
     def test_legacy_signature_is_still_removed_and_recognized(self):
-        self.assertTrue(AR.is_autoreply(Msg(1, "старый ответ\\n\\nКумар Бот")))
-        self.assertEqual(AR.clean_reply("Привет\\n\\nКумар Бот"), "Привет")
+        self.assertTrue(AR.is_autoreply(Msg(1, "старый ответ\n\nКумар Бот")))
+        self.assertEqual(AR.clean_reply("Привет\n\nКумар Бот"), "Привет")
         self.assertEqual(AR.COOLDOWN, 5.0)
 
 
