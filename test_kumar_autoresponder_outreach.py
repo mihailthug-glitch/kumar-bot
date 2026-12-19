@@ -54,7 +54,8 @@ class Client:
             raise self.error
         self.sent.append((target, text, kw))
 
-    async def get_messages(self, chat_id, limit=None):
+    async def get_messages(self, chat_id, limit=None, **kw):
+        self.scan_kwargs = dict(kw, limit=limit)
         return self.history
 
 
@@ -231,6 +232,102 @@ class OutreachTests(unittest.IsolatedAsyncioTestCase):
         pass_gap(s)
         await s.comment(500, top=77)
         self.assertEqual(len(s.client.sent), 1)
+
+
+class ScanLoopTests(unittest.IsolatedAsyncioTestCase):
+    """Фоновый цикл: пишет авторам комментариев, которые уже есть под постом."""
+
+    def history(self, *users, top=42):
+        out = []
+        for i, u in enumerate(users):
+            m = msg(100 + i, f"коммент {i}", top=top)
+            m.sender = u
+            m.out = False
+            out.append(m)
+        return out
+
+    async def asyncSetUp(self):
+        self.s = make()
+        await enable(self.s, top=42)
+        pass_gap(self.s)
+
+    async def test_writes_to_an_existing_commenter_without_any_new_comment(self):
+        self.s.client.history = self.history(User(501), User(502), User(503))
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 1)
+        target, text, _ = self.s.client.sent[0]
+        self.assertIn(target.id, {501, 502, 503})
+        self.assertEqual(self.s.client.scan_kwargs, {"limit": OUT.SCAN_LIMIT, "reply_to": 42})
+        self.assertEqual(self.s.records["7"]["outreach"]["-100"]["sent"], 1)
+
+    async def test_one_person_per_gap_and_nobody_twice(self):
+        self.s.client.history = self.history(User(501), User(502))
+        await self.s.out.tick(7, self.s.client)
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 0)      # пауза ещё не прошла
+        pass_gap(self.s)
+        await self.s.out.tick(7, self.s.client)
+        pass_gap(self.s)
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 0)      # все получили приветствие
+        self.assertEqual(sorted(t.id for t, _, _ in self.s.client.sent), [501, 502])
+
+    async def test_skips_bots_channels_contacts_and_own_messages(self):
+        channel = types.SimpleNamespace(id=-1001, title="Канал")           # у каналов нет first_name
+        mine = self.history(User(504))[0]
+        mine.out = True
+        self.s.client.history = self.history(User(600, bot=True), User(601, contact=True), channel, User(7)) + [mine]
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 0)
+        self.assertEqual(self.s.client.sent, [])
+
+    async def test_nothing_to_do_means_a_longer_pause_not_a_busy_loop(self):
+        self.s.client.history = []
+        await self.s.out.tick(7, self.s.client)
+        self.s.client.history = self.history(User(501))
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 0)      # ещё в паузе
+        self.s.clock.advance(OUT.TICK * 4 + 1)
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 1)
+
+    async def test_scan_without_thread_covers_the_whole_group(self):
+        s = make()
+        await enable(s)
+        pass_gap(s)
+        s.client.history = self.history(User(501))
+        await s.out.tick(7, s.client)
+        self.assertEqual(s.client.scan_kwargs, {"limit": OUT.SCAN_LIMIT})
+
+    async def test_scan_error_is_reported_in_status(self):
+        async def boom(chat_id, limit=None, **kw):
+            raise RuntimeError("x")
+
+        self.s.client.get_messages = boom
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 0)
+        self.assertIn("RuntimeError", await self.s.out.command(7, Ev(), "статус"))
+
+    async def test_failures_are_counted_and_shown(self):
+        self.s.client.history = self.history(User(501))
+        self.s.client.error = UserPrivacyRestrictedError()
+        await self.s.out.tick(7, self.s.client)
+        status = await self.s.out.command(7, Ev(), "статус")
+        self.assertIn("Не получилось написать: <b>1</b>", status)
+        self.assertIn("UserPrivacyRestrictedError", status)
+
+    async def test_respects_daily_cap_and_paused_state(self):
+        self.s.client.history = self.history(*[User(900 + i) for i in range(50)])
+        self.s.out._day_log(7)["sent"] = OUT.DAILY_CAP
+        self.assertEqual(await self.s.out.tick(7, self.s.client), 0)
+
+    async def test_background_task_starts_once_and_stops(self):
+        self.s.out.start(7, self.s.client)
+        task = self.s.out._tasks[7]
+        self.s.out.start(7, self.s.client)
+        self.assertIs(self.s.out._tasks[7], task)
+        await self.s.out.stop(7)
+        self.assertTrue(task.cancelled() or task.done())
+        self.assertNotIn(7, self.s.out._tasks)
+
+    async def test_command_starts_the_loop_when_client_is_given(self):
+        s = make()
+        await s.out.command(7, Ev(text=".автоответчикг"), "", s.client)
+        self.assertIn(7, s.out._tasks)
+        await s.out.stop(7)
 
 
 class ReplyFlowTests(unittest.IsolatedAsyncioTestCase):

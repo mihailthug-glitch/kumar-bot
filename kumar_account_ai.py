@@ -594,7 +594,7 @@ class AccountAIManager:
 
         if cmd == "автоответчикг":
             try:
-                await edit(await self.outreach.command(own_id, event, args))
+                await edit(await self.outreach.command(own_id, event, args, client))
             except Exception as exc:
                 print(f"[Account AI outreach user={own_id}] {type(exc).__name__}")
                 await edit("⚠️ Не удалось переключить автоответчик для комментариев. Попробуй ещё раз.")
@@ -1149,6 +1149,7 @@ class AccountAIManager:
             self.clients[user_id] = client
             self.started_at[user_id] = time.time()
             self._start_ads_loop(user_id)
+            self.outreach.start(own_id, client)
             rec["enabled"] = True
             rec["telegram_user_id"] = own_id
             rec.pop("history_enc", None)  # локальная история больше не нужна: .вспомнить ищет через Telegram
@@ -1304,6 +1305,7 @@ class AccountAIManager:
 
     async def _stop_account(self, user_id: int):
         await self._stop_ads_loop(user_id)
+        await self.outreach.stop(user_id)
         rec = self._records().get(str(user_id))
         client = self.clients.pop(user_id, None)
         if client:
@@ -1348,6 +1350,8 @@ class AccountAIManager:
         # чтобы активные аккаунты автоматически восстановились после рестарта Render.
         for uid in list(self.ads_tasks):
             await self._stop_ads_loop(uid)
+        for uid in list(self.outreach._tasks):
+            await self.outreach.stop(uid)
         for uid, client in list(self.clients.items()):
             try:
                 await client.disconnect()
