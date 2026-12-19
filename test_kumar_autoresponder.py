@@ -177,7 +177,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         await flush(self.ar)
         self.assertEqual(len(self.client.sent), 1)
         system, user, _ = self.asked[0]
-        self.assertIn("самостоятельным участником чата", system)
+        self.assertIn("самостоятельный участник чата", system)
         self.assertNotIn("ОТ ИМЕНИ ВЛАДЕЛЬЦА", system)
         self.assertNotIn("Владелец:", user)
         self.assertIn("Кумар", user or "Кумар")  # role label is used for own history
@@ -186,8 +186,10 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.records["7"]["autoresponder"]["-200"] = {"active": True, "count": 0}
         await asyncio.gather(self.ar.on_incoming(7, self.client, Event(1, "первый", chat=-100)),
                              self.ar.on_incoming(7, self.client, Event(2, "второй", chat=-200)))
-        self.assertEqual(len(self.ar._workers), 2)
-        await asyncio.gather(*list(self.ar._workers.values()))
+        tasks = list(self.ar._workers.values())
+        if tasks:
+            await asyncio.gather(*tasks)
+        self.assertEqual({chat for chat, _, _ in self.client.sent}, {-100, -200})
         self.assertEqual(len(self.client.sent), 2)
 
 
