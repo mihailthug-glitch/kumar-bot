@@ -138,6 +138,7 @@ class Autoresponder:
         self._workers: dict[tuple[int, int], asyncio.Task] = {}
         self._seen: dict[tuple[int, int], set[int]] = {}
         self._usernames: dict[int, str] = {}
+        self._username_locks: dict[int, asyncio.Lock] = {}
 
     # ---------- состояние ----------
 
@@ -274,14 +275,18 @@ class Autoresponder:
             except Exception:
                 pass
         username = self._usernames.get(own_id, "")
-        if not username:
-            try:
-                me = await client.get_me()
-                username = (getattr(me, "username", None) or "").lower()
-                if username:
-                    self._usernames[own_id] = username
-            except Exception:
-                username = ""
+        if not username and ("@" in body or getattr(event, "mentioned", False)):
+            lock = self._username_locks.setdefault(own_id, asyncio.Lock())
+            async with lock:
+                username = self._usernames.get(own_id, "")
+                if not username:
+                    try:
+                        me = await client.get_me()
+                        username = (getattr(me, "username", None) or "").lower()
+                        if username:
+                            self._usernames[own_id] = username
+                    except Exception:
+                        username = ""
         mentioned = bool(getattr(event, "mentioned", False))
         if username and re.search(r"(?<!\w)@" + re.escape(username) + r"(?!\w)", low):
             mentioned = True
@@ -314,8 +319,8 @@ class Autoresponder:
                 # Жёсткие обращения всегда выше остальных; внутри верхней группы выбор случайный.
                 ranked = sorted(buf, key=lambda x: x["score"], reverse=True)[:SELECT_TOP]
                 top_score = ranked[0]["score"]
-                pool = [x for x in ranked if x["score"] >= top_score - 20]
-                weights = [max(1, x["score"] - min(v["score"] for v in pool) + 10) for x in pool]
+                pool = [x for x in ranked if x["score"] == top_score]
+                weights = [1 for _ in pool]
                 import random
                 chosen = random.choices(pool, weights=weights, k=1)[0]
                 buf.remove(chosen)
