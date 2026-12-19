@@ -8,11 +8,9 @@
    поэтому отвечает он на «случайные» сообщения, а не на каждое.
 3. Текст ответа делает тот же движок, которым Кумар отвечает в боте (ask_llm → generate_kumar_reply:
    Groq → Gemini → Requesty), с характером Кумара из BASE_SYSTEM_PROMPT.
-4. Внизу каждого ответа стоит кликабельный текст «Кумар Бот» со ссылкой на @KNapasovich_bot.
-   Пользовательский (MTProto) аккаунт не умеет отправлять inline-кнопки, их могут только боты,
-   поэтому «кнопка» сделана гиперссылкой в самом сообщении.
+4. Ответ отправляется без видимой подписи. Для защиты от циклов используется невидимая метка.
 
-Защита от петель и спама: бот-ответы других автоответчиков (по ссылке на @KNapasovich_bot) и сообщения
+Защита от петель и спама: бот-ответы других автоответчиков (по невидимой метке или старой ссылке на @KNapasovich_bot) и сообщения
 от ботов игнорируются, при ошибке отправки включается пауза, активных чатов не больше MAX_CHATS.
 
 Модуль не импортирует Telethon: клиент и события приходят снаружи, поэтому логику можно проверить
@@ -29,8 +27,8 @@ import time
 log = logging.getLogger("kumar.autoresponder")
 
 BOT_USERNAME = "KNapasovich_bot"
-BOT_URL = f"https://t.me/{BOT_USERNAME}"
-BOT_LABEL = "Кумар Бот"
+BOT_LABEL = "Кумар Бот"  # legacy: распознаём старые ответы с подписью
+AUTO_REPLY_MARKER = "\u2063\u200b\u2063"  # невидимая метка для защиты от циклов
 
 COOLDOWN = 5.0            # сек между автоответами в одном чате
 FAIL_COOLDOWN = 60.0      # пауза после неудачной отправки (нельзя писать в чат и т.п.)
@@ -49,7 +47,7 @@ RULES = (
     "- Не давай обещаний, не назначай встречи, не соглашайся на деньги, переводы и сделки, не раскрывай личные "
     "данные владельца. На такие просьбы коротко скажи, что владелец ответит сам.\n"
     "- Не выдумывай факты о владельце и его жизни. Не пиши код и не создавай изображения.\n"
-    "- Подпись «Кумар Бот» со ссылкой добавится автоматически: сам её и ссылки не пиши.\n"
+
     "- Выдай только текст самого ответа, без пояснений и кавычек."
 )
 
@@ -68,10 +66,6 @@ USAGE = (
 )
 
 
-def signature_html() -> str:
-    return f'<a href="{BOT_URL}">{BOT_LABEL}</a>'
-
-
 def _text_of(obj) -> str:
     # У сообщения Telethon .message — текст, а у события .message — объект сообщения, поэтому берём только строки.
     for attr in ("raw_text", "message"):
@@ -87,7 +81,8 @@ def is_autoreply(msg) -> bool:
         url = getattr(ent, "url", None)
         if isinstance(url, str) and BOT_USERNAME.lower() in url.lower():
             return True
-    return _text_of(msg).endswith(BOT_LABEL)
+    text = _text_of(msg)
+    return AUTO_REPLY_MARKER in text or text.endswith(BOT_LABEL)
 
 
 def clean_reply(text) -> str:
@@ -234,7 +229,7 @@ class Autoresponder:
                 self._last[key] = self._clock()
                 return False
             try:
-                await client.send_message(chat_id, html.escape(answer) + "\n\n" + signature_html(),
+                await client.send_message(chat_id, html.escape(answer) + AUTO_REPLY_MARKER,
                                           reply_to=msg.id, parse_mode="html", link_preview=False)
             except asyncio.CancelledError:
                 raise
@@ -285,6 +280,7 @@ class Autoresponder:
             if not body:
                 continue
             if is_autoreply(m):
+                body = body.replace(AUTO_REPLY_MARKER, "")
                 body = re.sub(r"\s*" + re.escape(BOT_LABEL) + r"\s*$", "", body).strip()
             if getattr(m, "out", False):
                 who = "Владелец"
