@@ -186,8 +186,9 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.client.sent), 1)
         self.assertEqual(self.client.sent[0][2]["reply_to"], 1)
 
-        await self.ar.on_incoming(7, self.client, Event(2, "старое во время КД"))
+        # Даже если обработчики завершились не по порядку, побеждает последнее сообщение Telegram.
         await self.ar.on_incoming(7, self.client, Event(3, "самое последнее сообщение"))
+        await self.ar.on_incoming(7, self.client, Event(2, "старое во время КД"))
         for _ in range(100):
             if len(self.client.sent) >= 2:
                 break
