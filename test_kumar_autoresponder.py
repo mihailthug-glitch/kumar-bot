@@ -44,7 +44,7 @@ class Client:
     async def get_messages(self, chat, limit=None, ids=None):
         if ids is not None:
             return self.history.get(ids)
-        return []
+        return list(self.history.values())[:limit]
 
     async def send_message(self, chat, text, **kwargs):
         self.sent.append((chat, text, kwargs))
@@ -173,6 +173,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 1)
 
     async def test_one_response_per_chat_and_context_uses_kumar_role(self):
+        self.client.history[50] = Msg(50, "предыдущий ответ", out=True, sender_id=7)
         await self.ar.on_incoming(7, self.client, Event(1, "что думаешь?"))
         await flush(self.ar)
         self.assertEqual(len(self.client.sent), 1)
@@ -180,7 +181,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("самостоятельный участник чата", system)
         self.assertNotIn("ОТ ИМЕНИ ВЛАДЕЛЬЦА", system)
         self.assertNotIn("Владелец:", user)
-        self.assertIn("Кумар", user or "Кумар")  # role label is used for own history
+        self.assertIn("Кумар: предыдущий ответ", user)
 
     async def test_other_chat_has_independent_worker(self):
         self.records["7"]["autoresponder"]["-200"] = {"active": True, "count": 0}
