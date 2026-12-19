@@ -125,7 +125,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
 
-    async def test_reply_and_mention_candidates_survive_priority_eviction(self):
+    async def test_reply_and_mention_candidates_are_kept_when_they_are_latest(self):
         self.client.history[500] = Msg(500, "написал Кумар", out=True, sender_id=7)
         await asyncio.gather(*(self.ar.on_incoming(7, self.client, Event(i, f"обычное {i}"))
                                for i in range(1, 70)))
@@ -172,6 +172,35 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(task, return_exceptions=True)
         self.assertEqual(len(calls), 1)
 
+
+    async def test_each_cooldown_cycle_answers_only_the_latest_message(self):
+        old_cooldown = AR.COOLDOWN
+        AR.COOLDOWN = 0.04
+        self.addCleanup(setattr, AR, "COOLDOWN", old_cooldown)
+
+        await self.ar.on_incoming(7, self.client, Event(1, "первое сообщение"))
+        for _ in range(100):
+            if self.client.sent:
+                break
+            await asyncio.sleep(0.005)
+        self.assertEqual(len(self.client.sent), 1)
+        self.assertEqual(self.client.sent[0][2]["reply_to"], 1)
+
+        await self.ar.on_incoming(7, self.client, Event(2, "старое во время КД"))
+        await self.ar.on_incoming(7, self.client, Event(3, "самое последнее сообщение"))
+        for _ in range(100):
+            if len(self.client.sent) >= 2:
+                break
+            await asyncio.sleep(0.005)
+
+        self.assertEqual(len(self.client.sent), 2)
+        self.assertEqual(self.client.sent[1][2]["reply_to"], 3)
+        self.assertEqual(self.ar._buffers.get((7, -100), []), [])
+        task = self.ar._workers.get((7, -100))
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_one_response_per_chat_and_context_uses_kumar_role(self):
         self.client.history[50] = Msg(50, "предыдущий ответ", out=True, sender_id=7)
         await self.ar.on_incoming(7, self.client, Event(1, "что думаешь?"))
@@ -208,6 +237,10 @@ class CompatibilityTests(unittest.TestCase):
     def test_persona_is_local_to_autoresponder_rules(self):
         self.assertIn("самостоятельный участник чата", AR.RULES)
         self.assertIn("не владелец и не администратор", AR.RULES)
+        self.assertIn("можешь материться", AR.RULES)
+        self.assertIn("пошлые шутки", AR.RULES)
+        self.assertIn("шуточные, театральные угрозы", AR.RULES)
+        self.assertIn("никаких реальных обещаний насилия", AR.RULES)
 
 
 if __name__ == "__main__":
