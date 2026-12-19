@@ -150,7 +150,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         await enable(self.s)
         self.client = Client()
 
-    async def test_replies_as_reply_with_clickable_bot_link_at_the_bottom(self):
+    async def test_replies_without_visible_bot_signature_and_keeps_loop_marker(self):
         ev = Event(text="как дела?", mid=321)
         self.assertTrue(await self.s.ar.on_incoming(7, self.client, ev))
         chat_id, text, kw = self.client.sent[0]
@@ -159,7 +159,10 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kw["parse_mode"], "html")
         self.assertFalse(kw["link_preview"])
         self.assertTrue(text.startswith("Норм, а у тебя как?"))
-        self.assertTrue(text.endswith('<a href="https://t.me/KNapasovich_bot">Кумар Бот</a>'))
+        self.assertNotIn("Кумар Бот", text)
+        self.assertNotIn("KNapasovich_bot", text)
+        self.assertIn(AR.AUTO_REPLY_MARKER, text)
+        self.assertTrue(AR.is_autoreply(Msg(322, text)))
         self.assertEqual(self.s.records["7"]["autoresponder"]["-100"]["count"], 1)
 
     async def test_answer_text_is_html_escaped(self):
@@ -360,8 +363,9 @@ class CleanReplyTests(unittest.TestCase):
         self.assertEqual(AR.clean_reply("   "), "")
         self.assertEqual(AR.clean_reply("Не могу помочь с этой формулировкой."), "")
 
-    def test_signature_points_to_kumar_bot(self):
-        self.assertEqual(AR.signature_html(), '<a href="https://t.me/KNapasovich_bot">Кумар Бот</a>')
+    def test_legacy_signature_is_still_removed_and_recognized(self):
+        self.assertTrue(AR.is_autoreply(Msg(1, "старый ответ\\n\\nКумар Бот")))
+        self.assertEqual(AR.clean_reply("Привет\\n\\nКумар Бот"), "Привет")
         self.assertEqual(AR.COOLDOWN, 5.0)
 
 
