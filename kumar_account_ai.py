@@ -25,10 +25,11 @@ from kumar_account_tools import web_search, send_track, recall, ask_llm
 from kumar_os_roles import OWNER_TELEGRAM_ID as OWNER_ID
 from kumar_os_local_account import linked, configured, local_client
 from kumar_autoresponder import Autoresponder
+from kumar_autoresponder_outreach import Outreach
 import kumar_personal_qr as personal_qr
 KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
                   "вспомнить", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
-                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама", "автоответчик"}
+                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама", "автоответчик", "автоответчикг"}
 
 
 class AccountAIManager:
@@ -48,6 +49,7 @@ class AccountAIManager:
             save=lambda reason: app.save_memory_to_storage(force=True, reason=reason),
             persona=lambda: getattr(app, "BASE_SYSTEM_PROMPT", "") or "",
         )
+        self.outreach = Outreach(self.autoreply)    # .автоответчикг: ЛС комментаторам канала
         dp.message.register(self.cmd_accountai, Command("accountai"))
         dp.message.register(self.cmd_apiss, Command("apiss"))
         dp.callback_query.register(self.callback_handler, F.data.startswith("aai:"))
@@ -590,6 +592,14 @@ class AccountAIManager:
                 await edit("⚠️ Не удалось переключить автоответчик. Попробуй ещё раз.")
             return True
 
+        if cmd == "автоответчикг":
+            try:
+                await edit(await self.outreach.command(own_id, event, args))
+            except Exception as exc:
+                print(f"[Account AI outreach user={own_id}] {type(exc).__name__}")
+                await edit("⚠️ Не удалось переключить автоответчик для комментариев. Попробуй ещё раз.")
+            return True
+
         # RP-действия: команда редактируется в короткую сценку с автором и целью.
         rp_actions = {
             "набить": ("набил", "👊"),
@@ -675,6 +685,7 @@ class AccountAIManager:
                 "• <code>.кумар задача</code> — универсальный помощник с выбором инструмента\n"
                 "• <code>.статус</code> — состояние подключённого аккаунта\n"
                 "• <code>.автоответчик</code> — включить/выключить автоответы Кумара в этом чате (реплаем, раз в 5 сек.)\n"
+                "• <code>.автоответчикг</code> — в комментариях канала: писать в ЛС случайным комментаторам, после ответа включается автоответчик\n"
                 "• <code>.реклама 20 текст</code> — повторять текст в этой группе каждые 20 минут\n"
                 "• <code>.реклама 20</code> — прикрепи фото с командой в подписи или ответь командой на фото\n"
                 "• <code>.реклама стоп</code> / <code>.реклама статус</code> — управление рекламой\n\n"
@@ -1127,7 +1138,8 @@ class AccountAIManager:
             async def on_incoming(event):
                 # Автоответчик: на чатах без него это один быстрый поиск в словаре.
                 try:
-                    await self.autoreply.on_incoming(own_id, client, event)
+                    if not await self.outreach.on_incoming(own_id, client, event):
+                        await self.autoreply.on_incoming(own_id, client, event)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:

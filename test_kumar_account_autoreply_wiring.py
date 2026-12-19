@@ -210,6 +210,47 @@ class AutoreplyWiringTests(unittest.IsolatedAsyncioTestCase):
         await on_command(off)
         self.assertIn("выключен", off.edits[-1][0])
 
+    async def test_comments_outreach_flow_end_to_end(self):
+        import kumar_autoresponder_outreach as OUT
+        await self.mgr._start_account(7)
+        client = FakeTG.instances[0]
+        on_command = next(cb for cb, ev in client.handlers if ev.kwargs.get("outgoing"))
+        on_incoming = next(cb for cb, ev in client.handlers if ev.kwargs.get("incoming"))
+
+        cmd = CmdEvent(".автоответчикг")
+        cmd.is_private = False
+        cmd.message = types.SimpleNamespace(reply_to=types.SimpleNamespace(reply_to_top_id=None, reply_to_msg_id=42))
+        await on_command(cmd)
+        self.assertIn("для комментариев включён", cmd.edits[-1][0])
+        self.mgr.outreach._next_at.clear()
+
+        class Commenter(Sender):
+            id = 500
+            contact = mutual_contact = deleted = is_self = False
+
+        def incoming(text, chat_id, private, mid):
+            ev = InEvent(text, chat_id=chat_id, mid=mid)
+            ev.is_private = private
+            ev.is_group, ev.is_channel = not private, not private
+            ev.message.reply_to = types.SimpleNamespace(reply_to_top_id=None, reply_to_msg_id=42)
+            async def get_sender():
+                return Commenter()
+            ev.get_sender = get_sender
+            return ev
+
+        client.sent.clear()
+        await on_incoming(incoming("классный пост", -100, False, 60))
+        self.assertEqual(len(client.sent), 1)
+        self.assertIn(client.sent[0][1].split("\n\n")[0], OUT.GREETINGS)
+
+        client.sent.clear()
+        await on_incoming(incoming("привет, норм, сам как?", 500, True, 61))
+        self.assertEqual(len(client.sent), 1)
+        chat_id, text, kw = client.sent[0]
+        self.assertEqual((chat_id, kw["reply_to"]), (500, 61))
+        self.assertTrue(text.startswith("Да всё чётко, брат"))
+        self.assertTrue(text.endswith("Кумар Бот</a>"))
+
     async def test_other_chats_are_not_answered(self):
         await self.mgr._start_account(7)
         client = FakeTG.instances[0]

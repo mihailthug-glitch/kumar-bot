@@ -176,7 +176,7 @@ class Autoresponder:
             await self._save("Автоответчик выключен")
             return "⏹ Автоответчик в этом чате выключен."
 
-        if len(self.active_chats(own_id)) >= MAX_CHATS:
+        if sum(1 for a in self.active_chats(own_id) if not a.get("outreach")) >= MAX_CHATS:   # диалоги из .автоответчикг не в счёт
             return (f"⚠️ Лимит — {MAX_CHATS} чатов с автоответчиком. "
                     "Выключи его в ненужном чате командой <code>.автоответчик</code>.")
         rec = self._records().setdefault(str(own_id), {})
