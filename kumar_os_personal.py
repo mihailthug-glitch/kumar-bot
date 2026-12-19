@@ -303,8 +303,8 @@ async def set_ad(B, uid, key, enabled):
     enabled = bool(enabled)
     ad["active"] = enabled
     await B.save_memory_to_storage(force=True, reason="Вкл/выкл рекламу из KUMAR OS")
-    # Если личный аккаунт уже подключён, будим цикл рекламы. Иначе он запустится
-    # автоматически вместе с аккаунтом при следующем подключении.
+    # Если личный аккаунт уже подключён, запускаем цикл, если он ещё не запущен.
+    # Иначе расписание начнёт работать автоматически при следующем подключении.
     if enabled and int(uid) in getattr(mgr, "clients", {}):
         mgr._start_ads_loop(int(uid))
     return f"{'Включена' if enabled else 'Приостановлена'} реклама: {ad.get('chat_title') or key}."
