@@ -359,7 +359,9 @@ class Autoresponder:
         finally:
             self._workers.pop(key, None)
             # Если новые кандидаты поступили в момент завершения worker, не теряем их.
-            if self._buffers.get(key) and key not in self._workers:
+            current = asyncio.current_task()
+            if (not (current and current.cancelling()) and self._buffers.get(key)
+                    and key not in self._workers):
                 state = self._chats(own_id).get(str(key[1]))
                 if isinstance(state, dict) and state.get("active"):
                     self._workers[key] = asyncio.create_task(self._worker(key, own_id, client))
