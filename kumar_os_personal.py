@@ -58,6 +58,29 @@ def dialogs(rec):
     return out
 
 
+def scheduled_ads(rec):
+    """Рекламные расписания личного аккаунта для панели KUMAR OS."""
+    rows = []
+    for key, ad in (rec.get("scheduled_ads") or {}).items():
+        if not isinstance(ad, dict):
+            continue
+        interval = max(60, int(ad.get("interval_seconds") or 1200))
+        rows.append({
+            "key": str(key),
+            "title": str(ad.get("chat_title") or f"Чат {key}")[:100],
+            "active": bool(ad.get("active")),
+            "text": str(ad.get("text") or "")[:180],
+            "interval_minutes": max(1, interval // 60),
+            "sent_count": int(ad.get("sent_count") or 0),
+            "has_media": bool(ad.get("media_message_id")),
+            "created_at": float(ad.get("created_at") or 0),
+            "next_at": float(ad.get("next_at") or 0),
+            "last_error": str(ad.get("last_error") or "")[:180],
+        })
+    rows.sort(key=lambda row: (not row["active"], -row["created_at"]))
+    return rows
+
+
 def status(B, uid):
     mgr = _mgr(B)
     rec = _record(mgr, uid)
@@ -86,6 +109,7 @@ def status(B, uid):
         "commands": commands,
         "autoreply": autoreply,
         "dialogs": dialogs(rec),
+        "ads": scheduled_ads(rec),
         "limit": MAX_COMMANDS,
         "builtin": BUILTIN_HINT,
     }
@@ -266,6 +290,24 @@ async def set_dialog(B, uid, kind, key, enabled):
     entry["active"] = enabled
     await B.save_memory_to_storage(force=True, reason="Вкл/выкл автоответов из KUMAR OS")
     return f"{'Включено' if enabled else 'Выключено'}: {entry.get('title') or 'запись'}."
+
+
+async def set_ad(B, uid, key, enabled):
+    """Включить или приостановить одно расписание .реклама из KUMAR OS."""
+    mgr = _mgr(B)
+    rec = _record(mgr, uid)
+    ads = rec.get("scheduled_ads")
+    ad = ads.get(str(key)) if isinstance(ads, dict) else None
+    if not isinstance(ad, dict):
+        raise ValueError("Такой рекламы уже нет. Обнови экран.")
+    enabled = bool(enabled)
+    ad["active"] = enabled
+    await B.save_memory_to_storage(force=True, reason="Вкл/выкл рекламу из KUMAR OS")
+    # Если личный аккаунт уже подключён, запускаем цикл, если он ещё не запущен.
+    # Иначе расписание начнёт работать автоматически при следующем подключении.
+    if enabled and int(uid) in getattr(mgr, "clients", {}):
+        mgr._start_ads_loop(int(uid))
+    return f"{'Включена' if enabled else 'Приостановлена'} реклама: {ad.get('chat_title') or key}."
 
 
 async def delete_dialog(B, uid, kind, key):

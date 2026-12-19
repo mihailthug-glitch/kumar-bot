@@ -1,16 +1,24 @@
-name: Autoresponder tests
+name: Autoresponder and personal OS tests
 
 on:
   pull_request:
     paths:
       - "kumar_autoresponder.py"
       - "test_kumar_autoresponder.py"
+      - "kumar_os_personal.py"
+      - "kumar_webapp.py"
+      - "kumar_app.html"
+      - "test_kumar_personal_dialogs.py"
       - ".github/workflows/autoresponder-tests.yml"
   push:
     branches: [main]
     paths:
       - "kumar_autoresponder.py"
       - "test_kumar_autoresponder.py"
+      - "kumar_os_personal.py"
+      - "kumar_webapp.py"
+      - "kumar_app.html"
+      - "test_kumar_personal_dialogs.py"
       - ".github/workflows/autoresponder-tests.yml"
 
 permissions:
@@ -25,6 +33,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile changed Python files
-        run: python -m py_compile kumar_autoresponder.py test_kumar_autoresponder.py
+        run: python -m py_compile kumar_autoresponder.py test_kumar_autoresponder.py kumar_os_personal.py kumar_webapp.py test_kumar_personal_dialogs.py
       - name: Run autoresponder tests
-        run: python -m unittest -v test_kumar_autoresponder
+        run: python -m unittest -v test_kumar_autoresponder test_kumar_personal_dialogs
