@@ -572,8 +572,8 @@ body.reduce-motion .premium-frame{animation:none!important}
 
 
 /* Kumar World: отдельная сцена интерьера дома */
-.kw-room-backdrop{position:fixed;inset:0;z-index:1200;background:#05080ddd;display:grid;place-items:center;padding:16px;backdrop-filter:blur(8px)}
-.kw-room-card{width:min(560px,100%);background:var(--s1,#171b20);border:1px solid #d4ff7044;border-radius:20px;padding:14px;box-shadow:0 24px 80px #000b}
+.kw-room-backdrop{position:relative;inset:auto;z-index:1;background:rgba(5,8,13,.38);display:block;padding:12px 0 0;backdrop-filter:none}
+.kw-room-card{width:100%;max-width:560px;margin:0 auto;background:var(--s1,#171b20);border:1px solid #d4ff7044;border-radius:20px;padding:14px;box-shadow:0 12px 32px #0008}
 .kw-room-scene{position:relative;width:100%;aspect-ratio:1.45;border:8px solid #72553a;border-radius:12px;overflow:hidden;background:repeating-linear-gradient(0deg,#b99a70 0 24px,#ad8d65 24px 26px),linear-gradient(90deg,#d6bd91,#b99a70)}
 .kw-room-scene:before{content:"";position:absolute;inset:8px;border:2px solid #8b6948;pointer-events:none}
 .kw-room-door{position:absolute;left:8%;bottom:-2px;width:13%;height:28%;display:grid;place-items:center;background:#63432e;border:3px solid #3b291e;border-bottom:0;border-radius:8px 8px 0 0;font-size:20px}
