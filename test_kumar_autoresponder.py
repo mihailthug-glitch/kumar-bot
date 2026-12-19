@@ -118,6 +118,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         self.assertEqual(len(self.client.sent), 1)
         self.assertEqual(self.records["7"]["autoresponder"]["-100"]["count"], 1)
+        self.ar._buffers[(7, -100)].clear()
         task = self.ar._workers.get((7, -100))
         if task:
             task.cancel()
@@ -134,6 +135,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(buf), AR.MAX_CANDIDATES)
         self.assertIn("reply_to_kumar", [x["category"] for x in buf])
         self.assertIn("mention", [x["category"] for x in buf])
+        self.ar._buffers[(7, -100)].clear()
         for task in list(self.ar._workers.values()):
             task.cancel()
         await asyncio.gather(*list(self.ar._workers.values()), return_exceptions=True)
