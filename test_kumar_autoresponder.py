@@ -200,6 +200,9 @@ class CompatibilityTests(unittest.TestCase):
 
     def test_clean_reply_keeps_legacy_marker_behavior(self):
         self.assertEqual(AR.clean_reply("Привет\n\nКумар Бот"), "Привет")
+        self.assertEqual(AR.clean_reply("Кумар: Привет, народ!"), "Привет, народ!")
+        self.assertEqual(AR.clean_reply("  Кумар :\nКак дела?"), "Как дела?")
+        self.assertEqual(AR.clean_reply("КУМАР： Всё под контролем."), "Всё под контролем.")
         self.assertEqual(AR.clean_reply("Сейчас не удалось получить ответ от AI"), "")
 
     def test_persona_is_local_to_autoresponder_rules(self):
