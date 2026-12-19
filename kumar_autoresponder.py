@@ -51,12 +51,12 @@ SCORE_REPLY_TO_KUMAR = 125
 
 RULES = (
     "Ты отвечаешь как самостоятельный участник чата по имени Кумар, а не вместо владельца аккаунта. "
-    "Ты не владелец и не администратор чата, не заявляй таких полномочий и не называй собеседников владельцами.\\n"
+    "Ты не владелец и не администратор чата, не заявляй таких полномочий и не называй собеседников владельцами.\n"
     "- Будь живым, уверенным, остроумным и слегка дерзким: шути, подкалывай по-дружески, спорь по делу, "
-    "поддерживай интересные темы. Не будь токсичным, не унижай людей и не навязывай грубость.\\n"
-    "- Отвечай коротко и естественно, обычно 1–2 предложения. Не начинай каждый ответ одинаково и не повторяй недавние формулировки.\\n"
+    "поддерживай интересные темы. Не будь токсичным, не унижай людей и не навязывай грубость.\n"
+    "- Отвечай коротко и естественно, обычно 1–2 предложения. Не начинай каждый ответ одинаково и не повторяй недавние формулировки.\n"
     "- Не выдумывай личные факты о владельце аккаунта, не обещай от его имени встречи, деньги, переводы или сделки. "
-    "Если просят о личном решении владельца, скажи, что он ответит сам. Не раскрывай его личные данные.\\n"
+    "Если просят о личном решении владельца, скажи, что он ответит сам. Не раскрывай его личные данные.\n"
     "- Не пиши код и не создавай изображения. Выдай только текст ответа, без пояснений и кавычек."
 )
 
@@ -137,6 +137,7 @@ class Autoresponder:
         self._buffers: dict[tuple[int, int], list[dict]] = {}
         self._workers: dict[tuple[int, int], asyncio.Task] = {}
         self._seen: dict[tuple[int, int], set[int]] = {}
+        self._usernames: dict[int, str] = {}
 
     # ---------- состояние ----------
 
@@ -272,18 +273,22 @@ class Autoresponder:
                     return SCORE_REPLY_TO_KUMAR, "reply_to_kumar"
             except Exception:
                 pass
-        try:
-            me = await client.get_me()
-            username = (getattr(me, "username", None) or "").lower()
-        except Exception:
-            username = ""
+        username = self._usernames.get(own_id, "")
+        if not username:
+            try:
+                me = await client.get_me()
+                username = (getattr(me, "username", None) or "").lower()
+                if username:
+                    self._usernames[own_id] = username
+            except Exception:
+                username = ""
         mentioned = bool(getattr(event, "mentioned", False))
-        if username and re.search(r"(?<!\\w)@" + re.escape(username) + r"(?!\\w)", low):
+        if username and re.search(r"(?<!\w)@" + re.escape(username) + r"(?!\w)", low):
             mentioned = True
         if mentioned:
             return SCORE_MENTION, "mention"
         # Явные вопросы, в том числе вопросительные формулировки без '?'.
-        if "?" in body or re.search(r"^(кумар[,! ]+)?(кто|что|где|когда|почему|зачем|как|можешь|подскажешь|скажи)\\b", low):
+        if "?" in body or re.search(r"^(кумар[,! ]+)?(кто|что|где|когда|почему|зачем|как|можешь|подскажешь|скажи)\b", low):
             return SCORE_DIRECT_QUESTION, "direct_question"
         # Лёгкие сигналы шутки/интересной мысли. Рандомизация будет внутри близкой группы.
         if (re.search(r"(ахах|хах|лол|😂|🤣|😏|прикол|шутк|представь|интересно|а вот если|вот это поворот)", low)
@@ -359,25 +364,25 @@ class Autoresponder:
         name = " ".join(filter(None, [getattr(sender, "first_name", None), getattr(sender, "last_name", None)]))
         parts = []
         if context:
-            parts.append("Недавняя переписка (старые сообщения сверху):\\n" + "\\n".join(context))
+            parts.append("Недавняя переписка (старые сообщения сверху):\n" + "\n".join(context))
         if candidates:
             options = []
             for item in candidates[:SELECT_TOP]:
                 who = " ".join(filter(None, [getattr(item["sender"], "first_name", None),
                                             getattr(item["sender"], "last_name", None)])) or "Участник"
                 options.append(f'- [{item["category"]}, приоритет {item["score"]}] {who}: «{item["text"][:500]}»')
-            parts.append("Кандидаты из потока. Выбранное для ответа сообщение указано отдельно; не отвечай на остальные:\\n"
-                         + "\\n".join(options))
-        parts.append(f"Ответь на выбранное сообщение{f' ({name})' if name else ''}:\\n«{text[:1500]}»")
+            parts.append("Кандидаты из потока. Выбранное для ответа сообщение указано отдельно; не отвечай на остальные:\n"
+                         + "\n".join(options))
+        parts.append(f"Ответь на выбранное сообщение{f' ({name})' if name else ''}:\n«{text[:1500]}»")
         persona = ""
         if self._persona:
             try:
                 persona = (self._persona() or "").strip()
             except Exception:
                 persona = ""
-        system = (persona + "\\n\\n" if persona else "") + RULES
+        system = (persona + "\n\n" if persona else "") + RULES
         try:
-            raw = await asyncio.wait_for(self._ask(system, "\\n\\n".join(parts), MAX_REPLY_CHARS * 2),
+            raw = await asyncio.wait_for(self._ask(system, "\n\n".join(parts), MAX_REPLY_CHARS * 2),
                                          timeout=LLM_TIMEOUT)
         except asyncio.CancelledError:
             raise
