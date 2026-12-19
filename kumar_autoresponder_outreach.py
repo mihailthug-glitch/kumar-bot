@@ -172,7 +172,7 @@ class Outreach:
             await self._ar._save("Автоответчик для комментариев выключен")
             return "⏹ Автоответчик для комментариев выключен."
 
-        if len(self._modes(own_id)) >= MAX_THREADS:
+        if sum(1 for a in self._modes(own_id).values() if isinstance(a, dict) and a.get("active")) >= MAX_THREADS:
             return (f"⚠️ Лимит — {MAX_THREADS} мест с этим режимом. "
                     "Выключи его в ненужном месте командой <code>.автоответчикг</code>.")
         rec = self._rec(own_id, True)
