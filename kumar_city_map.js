@@ -399,12 +399,14 @@ function bindKeyboard(){
 function mount(d){
   host=document.getElementById('city-map');if(!host)return;
   data=d;noteLevels(d);bindKeyboard();
+  // Мини-апп перерисовывает экран целиком (тап по зданию, обновление данных): host каждый раз новый элемент.
+  // position:relative нужен именно ему, иначе absolute-canvas растягивается на весь экран и «пропадает».
+  host.style.position='relative';host.style.isolation='isolate';
   if(!cv){
-   host.style.position='relative';host.style.isolation='isolate';
    cv=document.createElement('canvas');cv.style.cssText='position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0;touch-action:none;cursor:pointer';
    host.appendChild(cv);ctx=cv.getContext('2d');bind();
-   try{ro=new ResizeObserver(()=>{resize();requestDraw()});ro.observe(host)}catch(_){}
   }else if(!host.contains(cv)){host.appendChild(cv)}
+  try{if(!ro)ro=new ResizeObserver(()=>{resize();requestDraw()});ro.disconnect();ro.observe(host)}catch(_){}
   bindJoystick();
   resize();
   if(!fitted){fit();fitted=true}else clampView();
