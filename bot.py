@@ -1049,6 +1049,81 @@ NIGHT_STREET_EVENT_TYPES = [
 ]
 
 
+def _street_event(event_id: str, title: str, desc: str, options: list, duration: int = 720) -> dict:
+    """Короткая сборка шаблона ивента: options = [(id, подпись, шанс успеха), ...].
+    Итоговые награды считает street_events_loop в процентах от стартового баланса."""
+    return {
+        "id": event_id, "title": title, "desc": desc, "duration": duration,
+        "options": [
+            {"id": oid, "label": label, "success": float(chance),
+             "win_n": (30, 120), "win_a": (5, 15), "lose_n": (10, 40), "lose_a": (0, 10)}
+            for oid, label, chance in options
+        ],
+    }
+
+
+# Новые дневные ивенты (добавляются к основному списку ниже по файлу)
+EXTRA_DAY_EVENT_TYPES = [
+    _street_event("street_guitar", "🎸 Гитарист собрал двор",
+                  "Парень с гитарой на лавке, вокруг уже толпа. Можно подпеть или пустить шапку по кругу.",
+                  [("sing", "Подпеть", 0.72), ("hat", "Пустить шапку по кругу", 0.5)]),
+    _street_event("flea_market", "🛍 Блошиный рынок у гаражей",
+                  "Дядя Саша разложил барахло на капоте. Среди хлама встречаются настоящие находки.",
+                  [("haggle", "Сторговаться до последнего", 0.58), ("rare", "Присмотреть редкость", 0.4)]),
+    _street_event("kebab_queue", "🥙 Очередь за кебабом до угла",
+                  "Из кебабной валит дым, очередь вьётся по двору. Терпение или наглость?",
+                  [("wait", "Отстоять очередь", 0.78), ("cut", "Влезть без очереди", 0.4)], 600),
+    _street_event("taxi_wallet", "🚕 Таксист потерял кошелёк",
+                  "На асфальте лежит пухлый кошелёк. Таксист уже сдал назад и озирается.",
+                  [("return", "Вернуть хозяину", 0.85), ("keep", "Оставить себе", 0.42)], 540),
+    _street_event("armwrestle", "💪 Армрестлинг у гаражей",
+                  "Чемпион района кладёт всех подряд. Кто-то уже собирает ставки.",
+                  [("challenge", "Бросить вызов", 0.45), ("bet", "Поставить на чемпиона", 0.68)], 780),
+    _street_event("chess_hustle", "♟ Шахматный хастл во дворе",
+                  "Дед за столиком обыгрывает всех на мелкие ставки. Выглядит безобидно. Выглядит.",
+                  [("play", "Сесть играть на ставку", 0.48), ("cheer", "Болеть за деда", 0.72)]),
+    _street_event("lost_dog", "🐕 Потерялся чей-то пёс",
+                  "Рыжий пёс в ошейнике бегает между подъездами. Хозяина пока не видно.",
+                  [("owner", "Найти хозяина", 0.7), ("adopt", "Забрать себе", 0.5)], 660),
+]
+
+# Новые ночные ивенты (23:00–05:00)
+EXTRA_NIGHT_EVENT_TYPES = [
+    _street_event("night_party", "🎧 Подпольная вечеринка в гараже",
+                  "Из-за ворот долбит бас. На входе фейс-контроль и подозрительные личности.",
+                  [("dance", "Зайти на танцпол", 0.62), ("door", "Встать на входе", 0.78)], 720),
+    _street_event("night_truck", "🚚 Ночная разгрузка фуры",
+                  "Фура без опознавательных знаков, водитель ищет помощников. Платит наличкой.",
+                  [("help", "Помочь разгружать", 0.7), ("grab", "Прихватить коробку", 0.38)], 660),
+    _street_event("night_quiz", "🍺 Ночной паб-квиз",
+                  "В баре у кебабной вопросы про район. Призовой фонд собрали всем столом.",
+                  [("team", "Играть командой", 0.6), ("hint", "Подсказывать из зала", 0.5)], 720),
+]
+
+# Новогодние ивенты: показываются с 15 декабря по 10 января
+NEW_YEAR_EVENT_TYPES = [
+    _street_event("ny_tree", "🎄 Ёлка во дворе",
+                  "Двор скинулся на ёлку, гирлянды никто не купил. Вечер обещает быть творческим.",
+                  [("decorate", "Нарядить ёлку", 0.8), ("steal", "Утащить гирлянду", 0.35)], 780),
+    _street_event("ny_santa", "🎅 Подозрительный Дед Мороз",
+                  "Борода сползает, мешок звенит бутылками. Но подарки он раздаёт щедро.",
+                  [("gift", "Попросить подарок", 0.62), ("expose", "Раскрыть, кто под бородой", 0.45)]),
+    _street_event("ny_snowfight", "❄️ Снежный бой двор на двор",
+                  "Соседний двор объявил войну. Снега по колено, времени мало.",
+                  [("team", "Встать в команду", 0.6), ("fort", "Построить снежную крепость", 0.72)], 720),
+    _street_event("ny_salute", "🎆 Салют с крыши",
+                  "Кто-то припас на крыше батарею залпов. Участковый, по слухам, ещё на смене.",
+                  [("launch", "Запускать", 0.5), ("film", "Снимать на видео", 0.82)], 600),
+    _street_event("ny_olivier", "🥗 Конкурс оливье у кебабной",
+                  "Каждый принёс свою миску, жюри собралось строгое и голодное.",
+                  [("bowl", "Выставить свой салат", 0.55), ("taste", "Быть дегустатором", 0.82)], 720),
+]
+
+
+def is_new_year_season(dt) -> bool:
+    return (dt.month == 12 and dt.day >= 15) or (dt.month == 1 and dt.day <= 10)
+
+
 def spawn_street_event() -> dict | None:
     g = get_global_data()
     # Не спавним если уже есть активный
@@ -1056,7 +1131,11 @@ def spawn_street_event() -> dict | None:
     if active:
         return None
 
-    pool = NIGHT_STREET_EVENT_TYPES if now_local().hour >= 23 or now_local().hour < 5 else STREET_EVENT_TYPES
+    now_dt = now_local()
+    is_night = now_dt.hour >= 23 or now_dt.hour < 5
+    pool = list(NIGHT_STREET_EVENT_TYPES + EXTRA_NIGHT_EVENT_TYPES) if is_night else list(STREET_EVENT_TYPES + EXTRA_DAY_EVENT_TYPES)
+    if is_new_year_season(now_dt) and random.random() < 0.6:
+        pool = list(NEW_YEAR_EVENT_TYPES)  # в сезон новогодние ивенты выпадают чаще обычных
     template = random.choice(pool)
     event_id = uuid.uuid4().hex[:8]
     now_ts = now_local().timestamp()
@@ -3029,7 +3108,7 @@ async def street_events_loop():
 
             g["active_events"] = still_active
 
-            # Ивенты 1–2 раза в сутки, с паузой минимум ~10 часов
+            # Ивенты до 3 раз в сутки, с паузой минимум ~6 часов
             today_str = now_local().strftime("%Y-%m-%d")
             g.setdefault("events_day", "")
             g.setdefault("events_today_count", 0)
@@ -3042,8 +3121,8 @@ async def street_events_loop():
 
             last_spawn = float(g.get("last_event_spawn_ts", 0) or 0)
             hours_since = (now_ts - last_spawn) / 3600.0 if last_spawn > 0 else 999
-            max_per_day = 2
-            min_gap_hours = 10
+            max_per_day = 3
+            min_gap_hours = 6
 
             can_spawn = (
                 not still_active
@@ -8320,7 +8399,9 @@ async def cmd_event(message: types.Message):
     if not active:
         await message.answer(
             "🏙 Сейчас на районе спокойно — активных уличных ивентов нет.\n"
-            "Они появляются сами каждые несколько часов. Как появится — придёт сообщение в ЛС или жми /event"
+            "Они появляются сами до трёх раз в сутки: днём, а после 23:00 — ночные.\n"
+            + ("🎄 Идёт новогодний сезон: ёлки, салюты и подозрительный Дед Мороз ждут своего часа.\n" if is_new_year_season(now_local()) else "")
+            + "Как появится — придёт сообщение в ЛС или жми /event"
         )
         return
 
