@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 
 from aiohttp import WSMsgType, web
 from aiogram import Dispatcher, types
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 
 POOL = None
 COOKIE_NAME = "kumar_web_session"
@@ -78,7 +78,7 @@ async def init(pool) -> None:
 def register_bot(dp: Dispatcher) -> None:
     """Register /login. The command is private-chat only and deleted before DB work."""
     @dp.message(Command("login"))
-    async def set_web_login(message: types.Message, command):
+    async def set_web_login(message: types.Message, command: CommandObject):
         user = message.from_user
         raw = str(command.args or "")
         if not user or message.chat.type != "private":
@@ -490,6 +490,10 @@ def register(app: web.Application, B) -> None:
             if dialog is None:
                 return _json({"ok": False, "msg": "Этот чат не принадлежит подключённому аккаунту."}, 404)
             entity = _dialog_entity(dialog)
+            try:
+                await client.send_read_acknowledge(entity)
+            except Exception:
+                pass
             history = await client.get_messages(entity, limit=60)
             packed = [_pack_message(item) for item in reversed(list(history or []))]
             return _json({"ok": True, "messages": packed, "chat": _pack_dialog(dialog)})
