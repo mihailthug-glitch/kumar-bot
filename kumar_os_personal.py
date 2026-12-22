@@ -110,6 +110,7 @@ def status(B, uid):
         "autoreply": autoreply,
         "dialogs": dialogs(rec),
         "ads": scheduled_ads(rec),
+        "web_messenger_enabled": bool(rec.get("web_messenger_enabled")),
         "limit": MAX_COMMANDS,
         "builtin": BUILTIN_HINT,
     }
@@ -290,6 +291,23 @@ async def set_dialog(B, uid, kind, key, enabled):
     entry["active"] = enabled
     await B.save_memory_to_storage(force=True, reason="Вкл/выкл автоответов из KUMAR OS")
     return f"{'Включено' if enabled else 'Выключено'}: {entry.get('title') or 'запись'}."
+
+
+async def set_web_messenger(B, uid, enabled):
+    """Enable/disable the user's browser access without stopping or deleting Telegram."""
+    mgr = _mgr(B)
+    rec = _record(mgr, uid)
+    if enabled and not linked(rec):
+        raise ValueError("Сначала подключи свой Telegram-аккаунт в Личном Kumar.")
+    rec["web_messenger_enabled"] = bool(enabled)
+    await B.save_memory_to_storage(force=True, reason="Переключение Kumar Web Messenger")
+    if not enabled:
+        try:
+            from kumar_web_messenger import revoke_user_sessions
+            await revoke_user_sessions(int(uid))
+        except Exception as exc:
+            print(f"[Kumar Web Messenger] session revoke failed uid={int(uid)}: {type(exc).__name__}")
+    return "Web Messenger включён." if enabled else "Web Messenger выключен. Браузерные сессии отозваны."
 
 
 async def set_ad(B, uid, key, enabled):
