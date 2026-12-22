@@ -74,6 +74,7 @@ class KumarWebMessengerTests(unittest.TestCase):
             id=5, raw_text="Привет", out=True,
             date=datetime(2026, 12, 22, tzinfo=timezone.utc),
             reply_to_msg_id=2, sender=None, media=None,
+            photo=None, voice=False,
         )
         packed = messenger._pack_message(msg)
         self.assertEqual(packed["text"], "Привет")

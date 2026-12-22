@@ -26,6 +26,7 @@ COOKIE_NAME = "kumar_web_session"
 SESSION_SECONDS = 30 * 24 * 3600
 MAX_BODY = 128 * 1024
 MAX_TEXT = 4096
+MAX_MEDIA_BYTES = 12 * 1024 * 1024
 USERNAME_RE = re.compile(r"^[a-z0-9_.-]{3,32}$")
 _DIALOG_CACHE: dict[int, tuple[float, list]] = {}
 _LISTENERS: dict[int, tuple[object, object]] = {}
@@ -300,6 +301,8 @@ def _pack_message(message) -> dict:
         "sender": str(sender_name)[:100],
         "has_media": bool(getattr(message, "media", None)),
         "media_type": type(getattr(message, "media", None)).__name__ if getattr(message, "media", None) else "",
+        "is_photo": bool(getattr(message, "photo", None)),
+        "is_voice": bool(getattr(message, "voice", False)),
     }
 
 
@@ -320,6 +323,7 @@ async def _ensure_listener(uid: int, client) -> None:
                 "t": "message",
                 "chat_id": int(getattr(event, "chat_id", 0) or 0),
                 "message_id": int(getattr(getattr(event, "message", None), "id", 0) or 0),
+                "out": bool(getattr(getattr(event, "message", None), "out", False)),
             })
         except Exception:
             pass
@@ -370,6 +374,7 @@ async def revoke_user_sessions(uid: int) -> None:
 
 
 def register(app: web.Application, B) -> None:
+    app._client_max_size = max(int(getattr(app, "_client_max_size", 1024 * 1024)), MAX_MEDIA_BYTES + 128 * 1024)
     async def site(request):
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_messenger_web.html")
         try:
@@ -598,6 +603,112 @@ def register(app: web.Application, B) -> None:
             print(f"[Kumar Web Messenger] edit uid={uid}: {type(exc).__name__}")
             return _json({"ok": False, "msg": "Не удалось изменить сообщение."}, 502)
 
+    async def media(request):
+        uid = await _session_user(request)
+        if uid is None:
+            return web.Response(status=401, text="Login required")
+        if not _api_rate_ok(uid, limit=90):
+            return web.Response(status=429, text="Too many requests")
+        reason = _account_access_problem(B, uid)
+        if reason:
+            return web.Response(status=403, text=reason)
+        try:
+            chat_id = int(request.query.get("chat_id") or 0)
+            message_id = int(request.query.get("message_id") or 0)
+        except (TypeError, ValueError):
+            return web.Response(status=400, text="Invalid media reference")
+        if not chat_id or not message_id:
+            return web.Response(status=400, text="Invalid media reference")
+        client = _client_for(B, uid)
+        try:
+            dialogs = await _dialogs_for(uid, client)
+            dialog = next((item for item in dialogs if _dialog_id(item) == chat_id), None)
+            if dialog is None:
+                return web.Response(status=404, text="Chat not found")
+            message = await client.get_messages(_dialog_entity(dialog), ids=message_id)
+            if not message or not getattr(message, "media", None):
+                return web.Response(status=404, text="Media not found")
+            media_bytes = await client.download_media(message, file=bytes)
+            if not media_bytes or len(media_bytes) > MAX_MEDIA_BYTES:
+                return web.Response(status=413, text="Media is unavailable or too large")
+            mime = "image/jpeg" if getattr(message, "photo", None) else ""
+            document = getattr(message, "document", None)
+            if document:
+                for attr in (getattr(document, "attributes", None) or []):
+                    if getattr(attr, "voice", False):
+                        mime = "audio/ogg"
+                        break
+                mime = mime or str(getattr(document, "mime_type", "") or "")
+            if not mime:
+                mime = "application/octet-stream"
+            filename = "voice.ogg" if mime.startswith("audio/") else ("photo.jpg" if mime.startswith("image/") else "telegram-media")
+            return web.Response(body=media_bytes, content_type=mime,
+                                headers={"Content-Disposition": f'inline; filename="{filename}"',
+                                         "Cache-Control": "private, no-store",
+                                         "X-Content-Type-Options": "nosniff"})
+        except Exception as exc:
+            print(f"[Kumar Web Messenger] media uid={uid}: {type(exc).__name__}")
+            return web.Response(status=502, text="Could not load Telegram media")
+
+    async def upload_media(request):
+        if not _same_origin(request):
+            return _json({"ok": False, "msg": "Недопустимый источник запроса."}, 403)
+        uid = await _session_user(request)
+        if uid is None:
+            return _json({"ok": False, "msg": "Войди в аккаунт."}, 401)
+        if not _api_rate_ok(uid, limit=12):
+            return _json({"ok": False, "msg": "Слишком много вложений. Подожди немного."}, 429)
+        reason = _account_access_problem(B, uid)
+        if reason:
+            return _json({"ok": False, "msg": reason}, 403)
+        if request.content_length and request.content_length > MAX_MEDIA_BYTES + 128 * 1024:
+            return _json({"ok": False, "msg": "Файл больше 12 МБ."}, 413)
+        try:
+            reader = await request.multipart()
+            fields = {}
+            payload = None
+            filename = "upload"
+            mime = ""
+            while field := await reader.next():
+                if field.name == "file":
+                    filename = str(field.filename or "upload")[:120]
+                    mime = str(field.headers.get("Content-Type") or "")[:100]
+                    payload = await field.read(decode=False)
+                    if len(payload) > MAX_MEDIA_BYTES:
+                        return _json({"ok": False, "msg": "Файл больше 12 МБ."}, 413)
+                elif field.name in ("chat_id", "reply_to"):
+                    fields[field.name] = (await field.text())[:30]
+            chat_id = int(fields.get("chat_id") or 0)
+            reply_to = int(fields.get("reply_to") or 0)
+            if not payload or not chat_id:
+                return _json({"ok": False, "msg": "Выбери чат и файл."}, 400)
+            is_voice = mime.startswith("audio/") or filename.lower().endswith((".ogg", ".opus", ".webm", ".m4a"))
+            if not is_voice and not mime.startswith("image/"):
+                return _json({"ok": False, "msg": "Можно отправлять только фотографии и голосовые."}, 415)
+            if mime.startswith("image/") and not mime.startswith(("image/jpeg", "image/png", "image/webp", "image/gif")):
+                return _json({"ok": False, "msg": "Поддерживаются JPG, PNG, WEBP и GIF."}, 415)
+            client = _client_for(B, uid)
+            dialogs = await _dialogs_for(uid, client)
+            dialog = next((item for item in dialogs if _dialog_id(item) == chat_id), None)
+            if dialog is None:
+                return _json({"ok": False, "msg": "Чат не найден в твоём Telegram-аккаунте."}, 404)
+            safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", filename)[:80] or ("voice.ogg" if is_voice else "photo.jpg")
+            sent = await client.send_file(
+                _dialog_entity(dialog), payload, file_name=safe_name,
+                voice_note=is_voice, reply_to=reply_to or None,
+                force_document=False,
+            )
+            if isinstance(sent, list):
+                sent = sent[0] if sent else None
+            _DIALOG_CACHE.pop(uid, None)
+            await _publish(uid, {"t": "message", "chat_id": chat_id,
+                                 "message_id": int(getattr(sent, "id", 0) or 0),
+                                 "out": True})
+            return _json({"ok": True, "message": _pack_message(sent) if sent else {}})
+        except Exception as exc:
+            print(f"[Kumar Web Messenger] media upload uid={uid}: {type(exc).__name__}")
+            return _json({"ok": False, "msg": "Не удалось отправить вложение в Telegram."}, 502)
+
     async def websocket(request):
         if not _same_origin(request):
             return web.Response(status=403, text="Invalid origin")
@@ -630,4 +741,6 @@ def register(app: web.Application, B) -> None:
     app.router.add_get("/messenger/api/messages", messages)
     app.router.add_post("/messenger/api/send", send)
     app.router.add_post("/messenger/api/edit", edit_message)
+    app.router.add_get("/messenger/api/media", media)
+    app.router.add_post("/messenger/api/upload", upload_media)
     app.router.add_get("/messenger/ws", websocket)
