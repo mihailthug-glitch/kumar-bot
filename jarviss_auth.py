@@ -69,9 +69,19 @@ async def init(database_url: str) -> None:
         print("[Jarviss auth] login/password accounts ready", flush=True)
     except Exception as exc:
         print(f"[Jarviss auth] login/password accounts DISABLED: {type(exc).__name__}: {exc}", flush=True)
+    # Отдельные веб-учётки связаны с реальными Telegram ID и не используют отрицательные ID Jarviss.
+    try:
+        import kumar_web_messenger
+        await kumar_web_messenger.init(POOL)
+        print("[Kumar Web Messenger] PostgreSQL auth ready", flush=True)
+    except Exception as exc:
+        print(f"[Kumar Web Messenger] auth DISABLED: {type(exc).__name__}", flush=True)
 
 
 def register(dp: Dispatcher, bot: Bot, is_owner) -> None:
+    import kumar_web_messenger
+    kumar_web_messenger.register_bot(dp)
+
     @dp.message(Command("jarviss_me"))
     async def my_jarviss_id(message: types.Message):
         user = message.from_user
