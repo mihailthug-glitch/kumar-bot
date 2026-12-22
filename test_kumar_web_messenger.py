@@ -96,5 +96,23 @@ class KumarWebMessengerTests(unittest.TestCase):
         self.assertEqual(packed["last_text"], "Последнее")
 
 
+
+class KumarWebMessengerAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_revoke_closes_websocket_even_without_database(self):
+        uid = 909090
+        socket = FakeSocket()
+        previous_pool = messenger.POOL
+        messenger.POOL = None
+        messenger._WS_CLIENTS[uid].add(socket)
+        try:
+            with self.assertRaises(RuntimeError):
+                await messenger.revoke_user_sessions(uid)
+            self.assertTrue(socket.closed)
+            self.assertNotIn(uid, messenger._WS_CLIENTS)
+        finally:
+            messenger.POOL = previous_pool
+            messenger._WS_CLIENTS.pop(uid, None)
+
+
 if __name__ == "__main__":
     unittest.main()
