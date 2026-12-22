@@ -374,6 +374,7 @@ async def revoke_user_sessions(uid: int) -> None:
 
 
 def register(app: web.Application, B) -> None:
+    app._client_max_size = max(int(getattr(app, "_client_max_size", 1024 * 1024)), MAX_MEDIA_BYTES + 128 * 1024)
     async def site(request):
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kumar_messenger_web.html")
         try:
