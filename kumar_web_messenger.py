@@ -106,14 +106,13 @@ def register_bot(dp: Dispatcher) -> None:
             return
         try:
             import jarviss_accounts
-            password_hash = await asyncio.to_thread(jarviss_accounts.hash_password, password)
-            async with POOL.acquire() as conn:
-                async with conn.transaction():
-                    import jarviss_accounts
             if not jarviss_accounts.rate_ok("kumar-web-command:" + str(user.id), 4, 600):
                 await message.answer("Слишком часто меняешь данные для сайта. Попробуй позже.")
                 return
-            owner = await conn.fetchval(
+            password_hash = await asyncio.to_thread(jarviss_accounts.hash_password, password)
+            async with POOL.acquire() as conn:
+                async with conn.transaction():
+                    owner = await conn.fetchval(
                         "SELECT telegram_id FROM kumar_web_accounts WHERE username=$1 AND telegram_id<>$2",
                         username, int(user.id),
                     )
