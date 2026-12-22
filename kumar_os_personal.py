@@ -299,6 +299,13 @@ async def set_web_messenger(B, uid, enabled):
     rec = _record(mgr, uid)
     if enabled and not linked(rec):
         raise ValueError("Сначала подключи свой Telegram-аккаунт в Личном Kumar.")
+    if enabled:
+        # Revoking first guarantees old cookies cannot become valid again after re-enable.
+        try:
+            from kumar_web_messenger import revoke_user_sessions
+            await revoke_user_sessions(int(uid))
+        except Exception as exc:
+            raise ValueError("Не удалось безопасно обновить веб-сессии. Попробуй позже.") from exc
     rec["web_messenger_enabled"] = bool(enabled)
     await B.save_memory_to_storage(force=True, reason="Переключение Kumar Web Messenger")
     if not enabled:
