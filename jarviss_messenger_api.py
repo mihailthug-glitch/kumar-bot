@@ -1393,3 +1393,7 @@ def register(app: web.Application, B) -> None:
     app.router.add_post("/jarvis/messenger/ws-ticket", ticket_handler)
     app.router.add_post("/jarvis/messenger/call", call_handler)
     app.router.add_get("/jarvis/messenger/ws", websocket_handler)
+
+    # Browser client uses the same already-authorized, per-user Telethon clients as Personal Kumar.
+    import kumar_web_messenger
+    kumar_web_messenger.register(app, B)
