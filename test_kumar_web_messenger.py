@@ -28,6 +28,14 @@ class FakeBot:
         self.ACCOUNT_AI = FakeManager()
 
 
+class FakeSocket:
+    def __init__(self):
+        self.closed = False
+
+    async def close(self, code, message):
+        self.closed = True
+
+
 class KumarWebMessengerTests(unittest.TestCase):
     def test_access_is_disabled_by_default(self):
         bot = FakeBot()
