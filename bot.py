@@ -352,6 +352,9 @@ SAFETY_RELAXED = [
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
+# Register /login before KUMAR OS installs its generic text handler (F.text).
+import kumar_web_messenger
+kumar_web_messenger.register_bot(dp)
 ACCOUNT_AI = kumar_account_ai.AccountAIManager(dp, sys.modules[__name__])
 import kumar_os
 KUMAR_OS = kumar_os.KumarOSManager(dp, sys.modules[__name__])
