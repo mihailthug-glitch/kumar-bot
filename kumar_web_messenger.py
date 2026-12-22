@@ -130,6 +130,10 @@ def register_bot(dp: Dispatcher) -> None:
                         SET username=EXCLUDED.username, password_hash=EXCLUDED.password_hash,
                             updated_at=now()
                     """, int(user.id), username, password_hash)
+                    await conn.execute(
+                        "UPDATE kumar_web_sessions SET revoked_at=now() "
+                        "WHERE telegram_id=$1 AND revoked_at IS NULL", int(user.id)
+                    )
             await message.answer(
                 "✅ Данные для Kumar Web Messenger сохранены.\n"
                 f"Логин: <code>{html.escape(username)}</code>\n"
@@ -339,12 +343,20 @@ async def _publish(uid: int, payload: dict) -> None:
 
 async def revoke_user_sessions(uid: int) -> None:
     """Revoke browser sessions and close every active web socket when access is disabled."""
-    if POOL is not None:
-        async with POOL.acquire() as conn:
-            await conn.execute(
-                "UPDATE kumar_web_sessions SET revoked_at=now() "
-                "WHERE telegram_id=$1 AND revoked_at IS NULL", int(uid)
-            )
+    db_error = None
+    if POOL is None:
+        db_error = RuntimeError("Kumar Web Messenger database is not initialized")
+    else:
+        try:
+            async with POOL.acquire() as conn:
+                await conn.execute(
+                    "UPDATE kumar_web_sessions SET revoked_at=now() "
+                    "WHERE telegram_id=$1 AND revoked_at IS NULL", int(uid)
+                )
+        except Exception as exc:
+            db_error = exc
+    # Close live sockets even if PostgreSQL is temporarily unavailable. The Personal
+    # Kumar flag is checked on every new request, and re-enabling requires a DB revoke.
     sockets = tuple(_WS_CLIENTS.get(int(uid), ()))
     for ws in sockets:
         try:
@@ -353,6 +365,8 @@ async def revoke_user_sessions(uid: int) -> None:
             pass
     _WS_CLIENTS.pop(int(uid), None)
     _DIALOG_CACHE.pop(int(uid), None)
+    if db_error is not None:
+        raise db_error
 
 
 def register(app: web.Application, B) -> None:
@@ -375,6 +389,8 @@ def register(app: web.Application, B) -> None:
             if request.content_length and request.content_length > 8192:
                 return _json({"ok": False, "msg": "Слишком большой запрос."}, 413)
             data = await request.json()
+            if not isinstance(data, dict):
+                return _json({"ok": False, "msg": "Некорректный запрос."}, 400)
         except Exception:
             return _json({"ok": False, "msg": "Некорректный запрос."}, 400)
         username = str(data.get("username") or "").strip().lower()[:32]
@@ -392,9 +408,11 @@ def register(app: web.Application, B) -> None:
                     "SELECT telegram_id, password_hash FROM kumar_web_accounts WHERE username=$1",
                     username,
                 )
-            if row is None or not await asyncio.to_thread(
-                jarviss_accounts.check_password, password, str(row["password_hash"])
-            ):
+            stored_hash = str(row["password_hash"]) if row else jarviss_accounts._DUMMY_HASH
+            valid_password = await asyncio.to_thread(
+                jarviss_accounts.check_password, password, stored_hash
+            )
+            if row is None or not valid_password:
                 return _json({"ok": False, "msg": "Неверный логин или пароль."}, 401)
             uid = int(row["telegram_id"])
             reason = _account_access_problem(B, uid)
