@@ -59,12 +59,12 @@
 const $=id=>document.getElementById(id);
 const state={user:null,chats:[],selected:null,messages:[],replyTo:null,editing:null,ws:null,wsRetry:null,refreshTimer:null,busy:false,unreadTitle:0,recorder:null,recordStream:null};
 const BASE_TITLE='Kumar Messenger';
-function updateTabTitle(){document.title=state.unreadTitle>0?state.unreadTitle+' новое сообщение · '+BASE_TITLE:BASE_TITLE}
+function updateTabTitle(){const n=state.unreadTitle;const label=n===1?'новое сообщение':(n>=2&&n<=4?'новых сообщения':'новых сообщений');document.title=n>0?n+' '+label+' · '+BASE_TITLE:BASE_TITLE}
 function clearTabUnread(){state.unreadTitle=0;updateTabTitle()}
 function noteIncomingMessage(v){if(v.out)return;const active=state.selected&&String(v.chat_id)===String(state.selected)&&document.visibilityState==='visible'&&!document.hidden;if(active)return;state.unreadTitle=Math.min(99,state.unreadTitle+1);updateTabTitle();if('Notification'in window&&Notification.permission==='granted'&&document.hidden){try{new Notification('Kumar Messenger',{body:'Новое сообщение в Telegram'})}catch(e){}}}
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function showToast(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>$('toast').style.display='none',2800)}
-async function request(path,opts){opts=opts||{};const headers=Object.assign({},opts.body?{'Content-Type':'application/json'}:{},opts.headers||{});const res=await fetch(path,Object.assign({credentials:'same-origin'},opts,{headers}));let data={};try{data=await res.json()}catch(e){}if(!res.ok){const err=new Error(data.msg||'Ошибка запроса');err.status=res.status;throw err}return data}
+async function request(path,opts){opts=opts||{};const headers=Object.assign({},opts.body&&!(opts.body instanceof FormData)?{'Content-Type':'application/json'}:{},opts.headers||{});const res=await fetch(path,Object.assign({credentials:'same-origin'},opts,{headers}));let data={};try{data=await res.json()}catch(e){}if(!res.ok){const err=new Error(data.msg||'Ошибка запроса');err.status=res.status;throw err}return data}
 function showLogin(msg){document.body.classList.remove('mobile-open');$('app').style.display='none';$('login-view').style.display='grid';$('login-error').textContent=msg||'';state.chats=[];state.messages=[];state.selected=null;disconnectWs()}
 function showApp(){$('login-view').style.display='none';$('app').style.display='grid'}
 function dateLabel(ts){if(!ts)return '';const d=new Date(ts*1000),now=new Date();return d.toDateString()===now.toDateString()?d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})}
