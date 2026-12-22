@@ -826,7 +826,8 @@ class KumarWebApi:
                           "v4_personal_qr_poll", "v4_personal_qr_password", "v4_personal_qr_cancel",
                           "v4_personal_phone_start", "v4_personal_phone_code",
                           "v4_personal_phone_password", "v4_personal_phone_cancel",
-                          "v4_personal_dialog_toggle", "v4_personal_dialog_delete", "v4_personal_ad_toggle"):
+                          "v4_personal_dialog_toggle", "v4_personal_dialog_delete", "v4_personal_ad_toggle",
+                          "v4_personal_web_toggle"):
                 from kumar_os_personal import (status as pk_status, start as pk_start, stop as pk_stop, connect as pk_connect,
                                                reconnect as pk_reconnect, delete as pk_delete, create_command, delete_command, toggle_command)
                 if "personal_kumar" not in econ.get("os_installed_apps", []): raise ApiError("Личный Kumar не установлен.")
@@ -866,6 +867,13 @@ class KumarWebApi:
                     from kumar_os_personal import set_ad
                     try:
                         msg = await set_ad(self.B, uid, body.get("key"), bool(body.get("enabled")))
+                    except ValueError as e:
+                        raise ApiError(str(e)) from e
+                    return {"msg": msg, "personal": pk_status(self.B, uid)}
+                if action == "v4_personal_web_toggle":
+                    from kumar_os_personal import set_web_messenger
+                    try:
+                        msg = await set_web_messenger(self.B, uid, bool(body.get("enabled")))
                     except ValueError as e:
                         raise ApiError(str(e)) from e
                     return {"msg": msg, "personal": pk_status(self.B, uid)}

@@ -11,6 +11,9 @@ on:
       - "jarviss_accounts.py"
       - "test_jarviss_accounts.py"
       - "jarviss_messenger_api.py"
+      - "kumar_web_messenger.py"
+      - "test_kumar_web_messenger.py"
+      - "kumar_messenger_web.html"
       - "kumar_fcm.py"
       - "test_kumar_fcm_lightweight.py"
       - "kumar_messenger.py"
@@ -45,6 +48,9 @@ on:
       - "jarviss_auth.py"
       - "jarviss_accounts.py"
       - "jarviss_messenger_api.py"
+      - "kumar_web_messenger.py"
+      - "test_kumar_web_messenger.py"
+      - "kumar_messenger_web.html"
       - "kumar_messenger.py"
       - "kumar_social.py"
       - "kumar_social_util.py"
@@ -67,8 +73,8 @@ jobs:
       - name: Install API test dependency
         run: python -m pip install aiohttp asyncpg aiogram
       - name: Compile Python sources
-        run: python -m py_compile bot.py test_kumar_fcm_lightweight.py kumar_account_tools.py kumar_account_ai.py jarviss_auth.py jarviss_accounts.py jarviss_messenger_api.py kumar_fcm.py kumar_messenger.py kumar_social.py kumar_social_util.py test_kumar_social_util.py test_jarviss_social_graph_api.py test_kumar_global_chat.py test_kumar_messenger_realtime.py kumar_core/*.py score_kumar_ru_benchmark.py compare_kumar_ru_benchmarks.py test_kumar_core.py test_kumar_core_fallback.py test_jarviss_web_search.py test_kumar_chat_quality.py test_kumar_memory_retrieval.py test_kumar_ru_benchmark.py test_kumar_live_benchmark.py run_kumar_ru_benchmark.py
+        run: python -m py_compile bot.py test_kumar_fcm_lightweight.py kumar_account_tools.py kumar_account_ai.py jarviss_auth.py jarviss_accounts.py jarviss_messenger_api.py kumar_web_messenger.py test_kumar_web_messenger.py kumar_fcm.py kumar_messenger.py kumar_social.py kumar_social_util.py test_kumar_social_util.py test_jarviss_social_graph_api.py test_kumar_global_chat.py test_kumar_messenger_realtime.py kumar_core/*.py score_kumar_ru_benchmark.py compare_kumar_ru_benchmarks.py test_kumar_core.py test_kumar_core_fallback.py test_jarviss_web_search.py test_kumar_chat_quality.py test_kumar_memory_retrieval.py test_kumar_ru_benchmark.py test_kumar_live_benchmark.py run_kumar_ru_benchmark.py
       - name: Compile music room sources
         run: python -m py_compile kumar_music_rooms.py test_kumar_music_rooms.py
       - name: Test login/password accounts, shared Christmas tree, push announcements, music rooms, and Kumar Core
-        run: python -m unittest test_kumar_fcm_lightweight test_jarviss_social_graph_api test_jarviss_accounts test_kumar_music_rooms test_kumar_core test_kumar_core_fallback test_jarviss_web_search test_kumar_chat_quality test_kumar_memory_retrieval test_kumar_ru_benchmark test_kumar_live_benchmark test_kumar_benchmark_compare test_kumar_social_util test_jarviss_social_graph_api test_kumar_global_chat test_kumar_messenger_realtime -v
+        run: python -m unittest test_kumar_fcm_lightweight test_jarviss_social_graph_api test_jarviss_accounts test_kumar_web_messenger test_kumar_music_rooms test_kumar_core test_kumar_core_fallback test_jarviss_web_search test_kumar_chat_quality test_kumar_memory_retrieval test_kumar_ru_benchmark test_kumar_live_benchmark test_kumar_benchmark_compare test_kumar_social_util test_jarviss_social_graph_api test_kumar_global_chat test_kumar_messenger_realtime -v

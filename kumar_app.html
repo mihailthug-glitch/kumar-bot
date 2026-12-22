@@ -1655,13 +1655,14 @@ document.addEventListener('click',async e=>{
   }
   if(d.pk){
     const pkVal=id=>document.getElementById(id)?.value||'';
-    const map={start:'v4_personal_start',stop:'v4_personal_stop',connect:'v4_personal_connect',reconnect:'v4_personal_reconnect',delete:'v4_personal_delete',cmd_create:'v4_personal_cmd_create',cmd_delete:'v4_personal_cmd_delete',cmd_toggle:'v4_personal_cmd_toggle',dlg_toggle:'v4_personal_dialog_toggle',dlg_delete:'v4_personal_dialog_delete',ad_toggle:'v4_personal_ad_toggle',status:'v4_personal_status'};
+    const map={start:'v4_personal_start',stop:'v4_personal_stop',connect:'v4_personal_connect',reconnect:'v4_personal_reconnect',delete:'v4_personal_delete',cmd_create:'v4_personal_cmd_create',cmd_delete:'v4_personal_cmd_delete',cmd_toggle:'v4_personal_cmd_toggle',dlg_toggle:'v4_personal_dialog_toggle',dlg_delete:'v4_personal_dialog_delete',ad_toggle:'v4_personal_ad_toggle',web_toggle:'v4_personal_web_toggle',status:'v4_personal_status'};
     if(d.pk==='delete'&&!confirm('Удалить подключение и сохранённую сессию?'))return;
     const payload={action:map[d.pk]};
     if(d.pk==='cmd_create'){payload.name=pkVal('pk-name');payload.instruction=pkVal('pk-instruction')}
     if(d.pk==='cmd_delete'){payload.name=d.name}
     if(d.pk==='cmd_toggle'){payload.name=d.name;payload.enabled=d.enabled==='1'}
     if(d.pk==='ad_toggle'){payload.key=d.dkey;payload.enabled=d.enabled==='1'}
+    if(d.pk==='web_toggle')payload.enabled=d.enabled==='1'
     if(d.pk==='dlg_toggle'||d.pk==='dlg_delete'){
       payload.kind=d.dkind;payload.key=d.dkey;
       if(d.pk==='dlg_toggle')payload.enabled=d.enabled==='1';
@@ -4051,7 +4052,14 @@ function osV4Personal(o){
   const ar=dlgs.length
     ?`<div class="os-card"><h3>Автоответы · активных: ${activeCount}</h3><p class="os-muted">Чаты и диалоги, где аккаунт отвечает сам. Включить в новом чате: <b>.автоответчик</b>, в комментариях канала: <b>.автоответчикг</b>. Здесь их можно выключить, включить обратно или удалить.</p>${dlgs.map(dlgRow).join('')}</div>`
     :`<div class="os-card"><h3>Автоответы</h3><p class="os-muted">Пока нигде не включены. Напиши <b>.автоответчик</b> в нужном чате или <b>.автоответчикг</b> в комментариях канала.</p></div>`;
+  const webEnabled=!!p.web_messenger_enabled;
+  const webBox=`<div class="os-card"><div class="os-row"><div class="grow"><h3 style="margin:0">🌐 KUMAR WEB MESSENGER</h3><small class="os-muted">Telegram в браузере · только твой аккаунт</small></div>${webEnabled?'<span class="os-badge on">ВКЛЮЧЁН</span>':'<span class="os-badge off">ВЫКЛЮЧЕН</span>'}</div>
+    <p class="os-muted">Вход по логину и паролю, которые задаются командой <b>/login логин пароль</b> в личке с Кумаром. Сайт использует уже подключённый Telegram-клиент, повторный код входа не нужен.</p>
+    ${p.connected?`<button class="os-btn ${webEnabled?'alt':''}" data-pk="web_toggle" data-enabled="${webEnabled?'0':'1'}">${webEnabled?'Выключить Web Messenger':'Включить Web Messenger'}</button>`:'<p class="os-muted">Сначала подключи свой Telegram-аккаунт выше.</p>'}
+    ${webEnabled?`<a class="os-btn alt" href="https://kumar-os.duckdns.org/messenger" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none">Открыть Kumar Messenger ↗</a>${p.running?'':'<p class="os-muted">Чтобы открыть чаты, запусти Личный Kumar выше.</p>'}`:''}
+    <p class="os-muted">При выключении сайта все браузерные сессии отзываются. Telegram-подключение и сам Личный Kumar не удаляются.</p></div>`;
   return `${osV4Back()}<div class="os-card"><h3>🤖 ЛИЧНЫЙ KUMAR</h3><div class="os-row"><span class="k">Статус</span>${badge}</div><p class="os-muted">Аккаунт реагирует на команды с точкой. </p>${conn}</div>
+  ${webBox}
   ${ar}
   ${adBox}
   <div class="os-card"><h3>Мои команды с точкой</h3><p class="os-muted">Команда пишется в Telegram с точкой в начале. Ты задаёшь, что она делает, и Кумар выполняет эту инструкцию. Лимит — ${p.limit} команд.</p>${cmds}
