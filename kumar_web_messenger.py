@@ -86,7 +86,11 @@ def register_bot(dp: Dispatcher) -> None:
         try:
             await message.delete()
         except Exception:
-            pass
+            await message.answer(
+                "Не удалось удалить сообщение с паролем, поэтому данные не сохранены. "
+                "Попробуй ещё раз в личке с Кумаром."
+            )
+            return
         if POOL is None:
             await message.answer("Авторизация веб-мессенджера сейчас недоступна. Попробуй позже.")
             return
@@ -379,8 +383,9 @@ def register(app: web.Application, B) -> None:
             return _json({"ok": False, "msg": "Проверь логин и пароль."}, 400)
         try:
             import jarviss_accounts
-            ip = request.remote or "unknown"
-            if not jarviss_accounts.rate_ok("kumar-web-login:" + ip, 12, 600):
+            ip = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote or "unknown"
+            if (not jarviss_accounts.rate_ok("kumar-web-login-ip:" + ip, 60, 600)
+                    or not jarviss_accounts.rate_ok("kumar-web-login-user:" + username, 12, 600)):
                 return _json({"ok": False, "msg": "Слишком много попыток. Подожди несколько минут."}, 429)
             async with POOL.acquire() as conn:
                 row = await conn.fetchrow(
