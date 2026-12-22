@@ -109,7 +109,11 @@ def register_bot(dp: Dispatcher) -> None:
             password_hash = await asyncio.to_thread(jarviss_accounts.hash_password, password)
             async with POOL.acquire() as conn:
                 async with conn.transaction():
-                    owner = await conn.fetchval(
+                    import jarviss_accounts
+            if not jarviss_accounts.rate_ok("kumar-web-command:" + str(user.id), 4, 600):
+                await message.answer("Слишком часто меняешь данные для сайта. Попробуй позже.")
+                return
+            owner = await conn.fetchval(
                         "SELECT telegram_id FROM kumar_web_accounts WHERE username=$1 AND telegram_id<>$2",
                         username, int(user.id),
                     )
@@ -220,8 +224,20 @@ def _dialog_entity(dialog):
 
 
 def _dialog_id(dialog) -> int:
+    # Telethon Dialog.id is a marked peer ID (negative for groups/channels), so
+    # a private user and a group with the same raw Telegram ID cannot collide.
+    try:
+        value = int(getattr(dialog, "id", 0) or 0)
+        if value:
+            return value
+    except (TypeError, ValueError):
+        pass
     entity = _dialog_entity(dialog)
-    return int(getattr(entity, "id", 0) or getattr(dialog, "id", 0) or 0)
+    try:
+        from telethon.utils import get_peer_id
+        return int(get_peer_id(entity))
+    except Exception:
+        return int(getattr(entity, "id", 0) or 0)
 
 
 def _pack_dialog(dialog) -> dict:
