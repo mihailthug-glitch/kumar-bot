@@ -79,9 +79,6 @@ async def init(database_url: str) -> None:
 
 
 def register(dp: Dispatcher, bot: Bot, is_owner) -> None:
-    import kumar_web_messenger
-    kumar_web_messenger.register_bot(dp)
-
     @dp.message(Command("jarviss_me"))
     async def my_jarviss_id(message: types.Message):
         user = message.from_user
