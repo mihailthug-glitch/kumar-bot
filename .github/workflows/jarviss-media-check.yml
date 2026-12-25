@@ -20,3 +20,6 @@ jobs:
       - name: Compile feed and media API
         run: |
           python -m py_compile jarviss_media_store.py jarviss_social_feed.py jarviss_messenger_api.py jarviss_remote_config.py
+      - name: Test feed post deletion permissions
+        run: |
+          python -m unittest -v test_jarviss_social_feed_moderation.py
