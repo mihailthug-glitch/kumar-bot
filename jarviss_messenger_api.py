@@ -497,17 +497,22 @@ def register(app: web.Application, B) -> None:
                         "sent": 0,
                     }, 503)
 
-                title = "Новогоднее обновление"
-                message_text = "Рекомендуем обновиться до последней версии"
+                # Always broadcast the newest published signed APK, never a stale hard-coded build.
+                import jarviss_updates
+                latest_build, apk_url, page_url = await jarviss_updates._latest_build()
+                if not latest_build or not apk_url:
+                    return reply({"ok": False, "msg": "Не удалось получить последнюю опубликованную сборку Jarviss."}, 503)
+                title = "Вышло обновление Kumar"
+                message_text = f"Доступна актуальная версия build {latest_build}. Нажми, чтобы скачать APK."
                 from kumar_fcm import send_app_announcement
                 sent = send_app_announcement(
                     tokens,
-                    build=574,
+                    build=latest_build,
                     title=title,
                     body=message_text,
-                    apk_url="https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-574/Jarviss.apk",
-                    page_url="https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-574",
-                    campaign_id="christmas-build-574",
+                    apk_url=apk_url,
+                    page_url=page_url,
+                    campaign_id=f"admin-build-{latest_build}-{int(time.time())}",
                 )
                 if sent <= 0:
                     return reply({
