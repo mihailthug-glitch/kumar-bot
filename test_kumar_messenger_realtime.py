@@ -186,5 +186,63 @@ class MessengerRealtimeTests(unittest.TestCase):
         self.assertTrue(all(event.get("t") == "invalidate" for _cid, event in events))
 
 
+    def test_e2ee_payload_is_accepted_only_for_direct_messages(self):
+        backend = FakeBackend()
+        root = kumar_messenger.root(backend)
+        root["conversations"]["dm-1"] = {"id": "dm-1", "type": "dm"}
+        root["members"]["dm-1"] = {
+            "1": {"role": "member", "left": False},
+            "2": {"role": "member", "left": False},
+        }
+        root["messages"]["dm-1"] = []
+        root["user_index"]["1"].append("dm-1")
+        envelope = "e2e1:" + __import__("base64").b64encode(b"n" * 12 + b"t" * 16).decode("ascii")
+
+        with patch.object(kumar_messenger, "can_social", return_value=True), \
+             patch.object(kumar_messenger, "_rate_check"), \
+             patch.object(kumar_messenger, "_pack_message", side_effect=lambda _b, msg, *_a: {"id": msg["id"]}):
+            result = kumar_messenger.send_message(
+                backend, 1, "dm-1",
+                {"type": "e2e", "text": envelope, "idempotency_key": "e2ee-test"},
+            )
+        self.assertTrue(result["ok"])
+        self.assertEqual(root["messages"]["dm-1"][-1]["type"], "e2e")
+        self.assertEqual(root["messages"]["dm-1"][-1]["text"], envelope)
+
+        with self.assertRaises(kumar_messenger.RuleError):
+            kumar_messenger.send_message(
+                backend, 1, "group-1",
+                {"type": "e2e", "text": envelope, "idempotency_key": "e2ee-group"},
+            )
+
+    def test_e2ee_payload_rejects_malformed_ciphertext(self):
+        backend = FakeBackend()
+        root = kumar_messenger.root(backend)
+        root["conversations"]["dm-1"] = {"id": "dm-1", "type": "dm"}
+        root["members"]["dm-1"] = {
+            "1": {"role": "member", "left": False},
+            "2": {"role": "member", "left": False},
+        }
+        root["messages"]["dm-1"] = []
+        with patch.object(kumar_messenger, "can_social", return_value=True), \
+             patch.object(kumar_messenger, "_rate_check"):
+            with self.assertRaises(kumar_messenger.RuleError):
+                kumar_messenger.send_message(
+                    backend, 1, "dm-1",
+                    {"type": "e2e", "text": "e2e1:not-base64"},
+                )
+
+    def test_server_search_never_indexes_e2ee_ciphertext(self):
+        backend = FakeBackend()
+        root = kumar_messenger.root(backend)
+        root["messages"]["group-1"].append({
+            "id": "secret-1", "conv_id": "group-1", "author": 1,
+            "type": "e2e", "text": "e2e1:c2VjcmV0LXRleHQ=", "created": 3,
+            "deleted": False, "pinned": False,
+        })
+        result = kumar_messenger.search_messages(backend, 1, "c2VjcmV0")
+        self.assertEqual(result["total"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
