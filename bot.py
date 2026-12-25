@@ -58,6 +58,7 @@ from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 from kumar_gameplay import Gameplay, RuleError, pet_defaults, pet_bonus, pet_xp, BREEDS
+from kumar_antirepeat import has_banned, is_repetitive, overused_words, purge_memory, strip_banned
 from kumar_gangster import should_interject, maybe_extort, OPENERS, TAUNTS
 
 try:
@@ -374,7 +375,7 @@ KUMAR_OS = kumar_os.KumarOSManager(dp, sys.modules[__name__])
 ai_client = genai.Client(api_key=GEMINI_API_KEY)
 
 chat_history = defaultdict(lambda: deque(maxlen=MAX_SHORT_HISTORY))
-recent_bot_replies = defaultdict(lambda: deque(maxlen=10))
+recent_bot_replies = defaultdict(lambda: deque(maxlen=40))
 unsaved_msg_counter = defaultdict(int)
 memory_locks = defaultdict(asyncio.Lock)
 memory_last_analyzed = {}
@@ -1774,8 +1775,17 @@ async def load_memory_from_storage():
     accrue_kebab_shops()
 
     for cid, mem in LONG_TERM_MEMORY.items():
+        purge_memory(mem.get("learned_brain") if cid == "_global" else mem)
         if cid == "_global":
+            purge_memory(mem.get("person_profiles"))
             continue
+        if isinstance(mem, dict) and isinstance(mem.get("msg_log"), list):
+            try:
+                own = [line.split("Кумар Напасович: ", 1)[1] for line in mem["msg_log"]
+                       if isinstance(line, str) and "] Кумар Напасович: " in line]
+                recent_bot_replies[int(cid)].extend(own[-40:])
+            except ValueError:
+                pass
         if isinstance(mem, dict) and mem.get("recent_msgs"):
             try:
                 chat_id_int = int(cid)
@@ -2105,6 +2115,23 @@ def format_person_profile_for_prompt(uid: str, *, exclude_facts: Iterable[str] =
     if prof.get("inside_jokes"):
         parts.append("общие приколы с ним(ней): " + "; ".join(prof["inside_jokes"][-4:]))
     return "; ".join(parts)
+
+
+async def unique_reply(prompt: str, chat_id: int, **kwargs) -> str:
+    """Генерирует ответ; повтор или запрещённые слова — переписывает, в крайнем случае вырезает."""
+    reply = await generate_kumar_reply(prompt, **kwargs)
+    previous = list(recent_bot_replies[chat_id])
+    for _ in range(2):
+        repeated = len(reply) < 500 and is_repetitive(reply, previous)
+        if not has_banned(reply) and not repeated:
+            return reply
+        reply = await generate_kumar_reply(
+            prompt + "\n\nТвой черновик отклонён: он повторяет прошлые ответы или содержит "
+            "запрещённые слова. Напиши совсем по-другому: другое начало, другая мысль, другие слова. "
+            f"Черновик: {strip_banned(reply)[:300]}",
+            **kwargs,
+        )
+    return strip_banned(reply) or "Тут мне добавить нечего, рассказывай дальше."
 
 
 async def background_learn_and_memorize(chat_id: int):
@@ -3219,7 +3246,7 @@ async def proactive_group_banter_loop():
                 )
                 fallback = random.choice(PROACTIVE_GROUP_OPENERS + PROACTIVE_GROUP_BITS)
                 try:
-                    text = await generate_kumar_reply(prompt, fallback_text=fallback, fast_mode=True,
+                    text = await unique_reply(prompt, chat_id, fallback_text=fallback, fast_mode=True,
                                                       request_text="напиши в чат")
                 except Exception as llm_err:
                     print(f"[proactive_group_banter_loop] LLM failed: {llm_err}")
@@ -3543,7 +3570,7 @@ async def resolve_sushnyak_attack(mission: dict):
         s_econ["balance"] = int(s_econ.get("balance", 0)) + cost
         sender_msg = (
             f"🏋️ <b>Нападение спортсменов!</b>\n\n"
-            f"Тебя пытались отжать по заказу <b>{t_name}</b>, но ты отбился (51%)!\n"
+            f"Тебя пытались ограбить по заказу <b>{t_name}</b>, но ты отбился (51%)!\n"
             f"➕ Ты забрал их оплату: <b>+{cost}</b> напасов.\n"
             f"Баланс: <b>{s_econ['balance']}</b>"
         )
@@ -9434,41 +9461,11 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
     last_replies = list(recent_bot_replies[message.chat.id])
     anti_repeat_block = ""
     if last_replies:
-        # Detect phrases that have genuinely become repetitive across recent Kumar replies.
-        phrase_counts = {}
-        for reply in last_replies[-10:]:
-            words = re.findall(r"[а-яёa-z0-9]+", reply.lower())
-            seen_in_reply = set()
-            for size in (2, 3):
-                for idx in range(max(0, len(words) - size + 1)):
-                    phrase_words = words[idx:idx + size]
-                    if any(len(w) < 3 or w in STOP_WORDS for w in phrase_words):
-                        continue
-                    seen_in_reply.add(" ".join(phrase_words))
-            for phrase in seen_in_reply:
-                phrase_counts[phrase] = phrase_counts.get(phrase, 0) + 1
-        repeated_phrases = [
-            phrase for phrase, count in sorted(
-                phrase_counts.items(), key=lambda item: (-item[1], len(item[0]))
-            )
-            if count >= 2
-        ][:8]
-
+        overused = overused_words(last_replies)
+        openings = [" ".join(reply.split()[:3]) for reply in last_replies[-10:]]
         anti_repeat_block = (
-            "\nАНТИ-ПОВТОР: это последние твои реплики в этом чате. Не копируй из них "
-            "начала, концовки, шутки, сравнения, любимые словечки и одинаковый ритм. "
-            "Меняй длину и построение фраз: иногда ответь одной короткой строкой, иногда "
-            "спокойно и прямо, иногда с неожиданным наблюдением. Не вставляй обращение "
-            "или фирменную приговорку автоматически. Если повторяющаяся фраза не нужна "
-            "по смыслу, выбери другие слова.\n"
-            + (
-                "Особенно избегай уже заезженных сочетаний: "
-                + "; ".join(repeated_phrases)
-                + ".\n"
-                if repeated_phrases else ""
-            )
-            + "Недавние ответы для сравнения:\n- "
-            + "\n- ".join(last_replies[-8:])
+            "\nАНТИ-ПОВТОР: каждый ответ строй заново. Не начинай так: " + "; ".join(openings) + "."
+            + (" Заезженные слова, не используй их: " + ", ".join(overused) + "." if overused else "")
         )
 
     gangster_event = None
@@ -9477,7 +9474,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         gangster_event = maybe_extort(sys.modules[__name__], sender_id, now_local().timestamp())
         if gangster_event and gangster_event.get("success"):
             gangster_line = (
-                f"\nСЮЖЕТНОЕ ИГРОВОЕ СОБЫТИЕ: Кумар только что отжал у собеседника "
+                f"\nСЮЖЕТНОЕ ИГРОВОЕ СОБЫТИЕ: Кумар только что забрал у собеседника "
                 f"{gangster_event['amount']} ИГРОВЫХ напасов и положил их в свою игровую казну. "
                 "Объяви это нагло, коротко и смешно. Это внутриигровая валюта, не реальные деньги.\n"
             )
@@ -9529,8 +9526,9 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         dates_part = f" (брал: {', '.join(str(d) for d in urlops)})" if urlops else ""
         fallback_reply = f"Братан, по базе у тебя {econ['balance']} напасов, {econ['authority']} авторитета, {econ['kebabs']} кебабов и {len(urlops)} урлоп(ов){dates_part}."
 
-    reply_text = await generate_kumar_reply(
+    reply_text = await unique_reply(
         prompt,
+        message.chat.id,
         fallback_text=fallback_reply,
         system_override=KUMAR_ASSISTANT_SYSTEM_PROMPT if message.chat.type == "private" else None,
         user_id=sender_id,
