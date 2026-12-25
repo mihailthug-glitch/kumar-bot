@@ -102,5 +102,11 @@ def _ledger(econ: dict, now: float, reason: str, money: int, authority: int) -> 
         econ.setdefault("authority", 0)
         prepare(econ)
         entry(econ, now, reason, money, authority)
+        # credit/debit already wrote this balance delta to the ledger. Move only
+        # the money checkpoint forward so the next progression sync does not
+        # append the same credit/debit a second time as a generic activity row.
+        checkpoint = econ.get("ledger_checkpoint")
+        if isinstance(checkpoint, list) and checkpoint:
+            checkpoint[0] = _int(econ.get("balance"))
     except Exception:
         log.exception("Не удалось записать финансовую запись в progression ledger")
