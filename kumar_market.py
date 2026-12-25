@@ -178,18 +178,29 @@ class Market:
         econ = self._econ(uid)
         orders = self._state()["orders"]
         out = []
+        seen_entries: set[tuple[float, int, int, int]] = set()
         for e in reversed(list(econ.get("ledger") or [])):
             money = _int(e.get("money"))
             if money == 0:
                 continue
+            ts = float(e.get("ts") or 0)
+            balance_after = _int(e.get("balance"))
+            # A single credit can be recorded once by tx.credit and again by
+            # progression.sync with the same timestamp and resulting balance.
+            # Collapse only exact ledger fingerprints; separate transactions
+            # naturally have different balance_after values.
+            fingerprint = (round(ts, 6), money, balance_after, _int(e.get("authority")))
+            if fingerprint in seen_entries:
+                continue
+            seen_entries.add(fingerprint)
             k = self._classify(e)
             if kind != "all" and k != kind:
                 continue
             reason = str(e.get("reason") or "")
             m = ORDER_RE.search(reason)
             order = orders.get(m.group(1)) if m else None
-            out.append({"ts": float(e.get("ts") or 0), "title": ORDER_RE.sub("", reason).strip(), "amount": money,
-                        "kind": k, "balance_after": _int(e.get("balance")),
+            out.append({"ts": ts, "title": ORDER_RE.sub("", reason).strip(), "amount": money,
+                        "kind": k, "balance_after": balance_after,
                         "status": (order or {}).get("status", "completed"),
                         "order_id": m.group(1) if m else ""})
             if len(out) >= max(1, min(100, limit)):
