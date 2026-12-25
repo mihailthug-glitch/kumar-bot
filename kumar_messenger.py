@@ -26,6 +26,7 @@ MAX_E2E_LEN = 900_000          # opaque ciphertext blob of an end-to-end encrypt
 ALLOWED_TTL = (0, 30, 300, 3600, 86400, 604800)  # disappearing-message timers, seconds
 MAX_POLL_OPTIONS = 8
 MAX_GROUP_MEMBERS = 50
+MAX_COMMUNITY_MEMBERS = 500
 PAGE_SIZE = 40
 TYPING_TTL = 6.0
 RATE_MSG_PER_MIN = 40
@@ -263,6 +264,8 @@ def _pack_conv(B, m: dict, cid: str, viewer: int, user_cache: dict[int, dict] | 
     return {
         "id": cid,
         "type": conv.get("type") or "dm",
+        "is_community": bool(conv.get("is_community")),
+        "community_public": bool(conv.get("community_public")),
         "title": conv.get("title") or (peer.get("name") if peer else "Чат"),
         "description": str(conv.get("description") or ""),
         "avatar": conv.get("avatar"),
@@ -399,6 +402,84 @@ def create_group(B, viewer: int, title: str, member_ids: list | None = None, ava
         }
         _add_to_index(m, u, cid)
     return _pack_conv(B, m, cid, viewer)
+
+
+def create_community(B, viewer: int, title: str, description: str = "", avatar: Any = None) -> dict:
+    """Create a discoverable public community backed by the existing group-chat engine."""
+    if not can_social(viewer, "message", econ=B.get_user_economy(viewer), app=B):
+        raise RuleError("Недостаточно прав.")
+    rate_limit(B, viewer, "create_community", 3, 3600)
+    conv = create_group(B, viewer, title, [], avatar)
+    cid = str(conv.get("id") or "")
+    raw = (root(B).get("conversations") or {}).get(cid)
+    if not isinstance(raw, dict):
+        raise RuleError("Не удалось создать сообщество.")
+    raw["is_community"] = True
+    raw["community_public"] = True
+    raw["description"] = clean_text(description, 500, multiline=True)
+    raw["community_created_ts"] = _now()
+    raw["updated_ts"] = _now()
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid, "reason": "community_created"})
+    return _pack_conv(B, root(B), cid, viewer)
+
+
+def list_communities(B, viewer: int, query: str = "", limit: int = 50) -> dict:
+    """Return only explicitly public communities; never expose private group metadata."""
+    m = root(B)
+    needle = clean_text(query, 64).casefold()
+    rows = []
+    for cid, conv in (m.get("conversations") or {}).items():
+        if not isinstance(conv, dict) or conv.get("type") != "group":
+            continue
+        if not conv.get("is_community") or not conv.get("community_public", True):
+            continue
+        title = str(conv.get("title") or "Сообщество")
+        description = str(conv.get("description") or "")
+        if needle and needle not in title.casefold() and needle not in description.casefold():
+            continue
+        members = (m.get("members") or {}).get(str(cid)) or {}
+        active = [info for info in members.values() if not (info or {}).get("left")]
+        my_info = members.get(_uid(viewer)) or {}
+        owner_id = int(conv.get("created_by") or 0)
+        owner = public_user(B, owner_id, viewer_id=viewer) if owner_id else None
+        rows.append({
+            "id": str(cid), "title": title, "description": description,
+            "avatar": conv.get("avatar"), "members_count": len(active),
+            "joined": bool(my_info and not my_info.get("left")),
+            "owner": owner, "updated_ts": float(conv.get("updated_ts") or conv.get("created_ts") or 0),
+        })
+    rows.sort(key=lambda row: (not row["joined"], -row["members_count"], -row["updated_ts"]))
+    return {"ok": True, "communities": rows[:safe_int(limit, 50, 1, 100)]}
+
+
+def join_community(B, viewer: int, cid: str) -> dict:
+    m = root(B)
+    conv = _get_conv(m, cid)
+    if conv.get("type") != "group" or not conv.get("is_community") or not conv.get("community_public", True):
+        raise RuleError("Публичное сообщество не найдено.")
+    members = m.setdefault("members", {}).setdefault(cid, {})
+    existing = members.get(_uid(viewer)) or {}
+    if existing and not existing.get("left"):
+        return {"ok": True, "joined": True, "already_joined": True,
+                "conversation": _pack_conv(B, m, cid, viewer)}
+    owner_id = int(conv.get("created_by") or 0)
+    if owner_id and is_blocked(B, viewer, owner_id):
+        raise RuleError("Сообщество недоступно.")
+    if owner_id and not _accepts_group_invite(B, owner_id, viewer):
+        raise RuleError("Настройки приватности не позволяют вступить в это сообщество.")
+    active = sum(1 for info in members.values() if not (info or {}).get("left"))
+    if active >= MAX_COMMUNITY_MEMBERS:
+        raise RuleError("В сообществе достигнут лимит участников.")
+    now = _now()
+    members[_uid(viewer)] = {
+        "role": "member", "joined_ts": now, "last_read_ts": now,
+        "last_read_id": "", "muted": False, "archived": False, "left": False,
+    }
+    _add_to_index(m, viewer, cid)
+    conv["updated_ts"] = now
+    _emit_event(B, cid, {"t": "conversation", "conv_id": cid, "reason": "community_join"})
+    return {"ok": True, "joined": True, "already_joined": False,
+            "conversation": _pack_conv(B, m, cid, viewer)}
 
 
 def ensure_global_chat(B, user_ids: list[int] | None = None) -> dict:
@@ -1091,6 +1172,9 @@ class KumarMessenger:
         section = str(body.get("section") or "list")
         cid = str(body.get("conv_id") or body.get("id") or "")
 
+        if section == "communities":
+            return list_communities(self.B, uid, str(body.get("q") or ""),
+                                    safe_int(body.get("limit"), 50, 1, 100))
         if section == "pinned":
             m = root(self.B)
             _require_member(m, cid, uid)
@@ -1149,6 +1233,12 @@ class KumarMessenger:
             return {"conversation": open_dm(self.B, uid, target_uid), "ok": True}
         if action == "create_group":
             return {"conversation": create_group(self.B, uid, body.get("title") or "", body.get("members") or [], body.get("avatar")), "ok": True}
+        if action == "create_community":
+            return {"conversation": create_community(
+                self.B, uid, body.get("title") or "", body.get("description") or "", body.get("avatar")
+            ), "ok": True}
+        if action == "join_community":
+            return join_community(self.B, uid, cid)
         if action == "send":
             return send_message(self.B, uid, cid, body)
         if action == "edit":
