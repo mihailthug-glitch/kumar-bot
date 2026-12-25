@@ -284,6 +284,10 @@ def register(app, B, authenticate, reply) -> None:
                     WHERE p.author_id=$1 AND p.is_official=FALSE AND p.deleted_at IS NULL
                     ORDER BY p.id DESC LIMIT $3
                 """, target_uid, int(uid), limit)
+                total_count = await conn.fetchval(
+                    "SELECT count(*) FROM jarviss_feed_posts WHERE author_id=$1 AND is_official=FALSE AND deleted_at IS NULL",
+                    target_uid,
+                )
                 verified_rows = await conn.fetch("SELECT user_id FROM jarviss_feed_verified")
             verified = {int(r["user_id"]) for r in verified_rows}
             posts = [{
@@ -293,7 +297,7 @@ def register(app, B, authenticate, reply) -> None:
                 "likes": int(row["likes"]), "comments": int(row["comments"]),
                 "liked": bool(row["liked"]),
             } for row in rows]
-            return reply({"ok": True, "posts": posts})
+            return reply({"ok": True, "posts": posts, "total_count": int(total_count or 0)})
 
         if action == "feed":
             try:
