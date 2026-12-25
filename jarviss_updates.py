@@ -187,10 +187,33 @@ async def check_once(B, save) -> int:
     return push_sent + telegram_sent
 
 
+# Last signed release that existed before this watcher was activated.
+# Bootstrap from it once so the first post-deploy check announces the current latest APK.
+INITIAL_LAST_BUILD = 705
+
+
+async def ensure_initial_baseline(B, save) -> dict:
+    """Seed the watcher from the last known release without suppressing the current release."""
+    state = B.get_global_data().setdefault("jarviss_update", {})
+    try:
+        last = int(state.get("last_build") or 0)
+    except (TypeError, ValueError):
+        last = 0
+    if last > 0:
+        return state
+    state["last_build"] = INITIAL_LAST_BUILD
+    await save()
+    print(f"[Jarviss Update] initialized migration baseline at build {INITIAL_LAST_BUILD}")
+    return state
+
+
 async def watch(B, save) -> None:
     await asyncio.sleep(30)
     while True:
         try:
+            # This migration is idempotent and ensures the first live release is not
+            # mistaken for a historical baseline when the worker is first deployed.
+            await ensure_initial_baseline(B, save)
             await check_once(B, save)
         except Exception as exc:  # never let the watcher die
             print(f"[Jarviss Update] check failed: {type(exc).__name__}")
