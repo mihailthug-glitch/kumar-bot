@@ -189,13 +189,13 @@ class Market:
             # progression.sync with the same timestamp and resulting balance.
             # Collapse only exact ledger fingerprints; separate transactions
             # naturally have different balance_after values.
+            k = self._classify(e)
+            if kind != "all" and k != kind:
+                continue
             fingerprint = (round(ts, 6), money, balance_after, _int(e.get("authority")))
             if fingerprint in seen_entries:
                 continue
             seen_entries.add(fingerprint)
-            k = self._classify(e)
-            if kind != "all" and k != kind:
-                continue
             reason = str(e.get("reason") or "")
             m = ORDER_RE.search(reason)
             order = orders.get(m.group(1)) if m else None
