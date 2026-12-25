@@ -207,6 +207,16 @@ class MarketTests(unittest.TestCase):
         self.assertEqual([(r["amount"], r["balance_after"]) for r in rows],
                          [(8232, 17464), (8232, 9232)])
 
+    def test_duplicate_fingerprint_does_not_hide_specific_transaction_filter(self):
+        econ = self.B.get_user_economy(1)
+        econ["ledger"] = [
+            {"ts": 124.0, "money": -1800, "balance": 8200, "authority": 0, "reason": "Kumar Market: покупка #order-001"},
+            {"ts": 124.0, "money": -1800, "balance": 8200, "authority": 0, "reason": "Игровое действие"},
+        ]
+        rows = self.M.history(1, "purchase")["items"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["kind"], "purchase")
+
     def test_history_filters(self):
         self.M.purchase(1, "co_rose", "op-hist-00001")
         e = self.B.get_user_economy(1)
