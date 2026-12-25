@@ -38,8 +38,8 @@ def credit(econ: dict, amount: int, *, reason: str = "", now: float | None = Non
     checkpoint = _checkpoint_before_ledger(econ) if reason and now is not None and actual else None
     econ["balance"] = bal
     if reason and now is not None and actual:
-        _ledger(econ, now, reason, actual, 0)
-        _advance_balance_checkpoint(econ, checkpoint, actual)
+        if _ledger(econ, now, reason, actual, 0):
+            _advance_balance_checkpoint(econ, checkpoint, actual)
     return bal
 
 
@@ -59,8 +59,8 @@ def debit(econ: dict, amount: int, *, reason: str = "", now: float | None = None
     checkpoint = _checkpoint_before_ledger(econ) if reason and now is not None and amount else None
     econ["balance"] = bal - amount
     if reason and now is not None and amount:
-        _ledger(econ, now, reason, -amount, 0)
-        _advance_balance_checkpoint(econ, checkpoint, -amount)
+        if _ledger(econ, now, reason, -amount, 0):
+            _advance_balance_checkpoint(econ, checkpoint, -amount)
     return amount
 
 
@@ -124,12 +124,14 @@ def _advance_balance_checkpoint(econ: dict, checkpoint: list[int] | None, delta:
     econ["ledger_checkpoint"] = checkpoint
 
 
-def _ledger(econ: dict, now: float, reason: str, money: int, authority: int) -> None:
+def _ledger(econ: dict, now: float, reason: str, money: int, authority: int) -> bool:
     try:
         from kumar_progression import entry, prepare
         econ.setdefault("balance", 0)
         econ.setdefault("authority", 0)
         prepare(econ)
         entry(econ, now, reason, money, authority)
+        return True
     except Exception:
         log.exception("Не удалось записать финансовую запись в progression ledger")
+        return False
