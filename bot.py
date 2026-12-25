@@ -53,6 +53,7 @@ import jarviss_auth
 import jarviss_accounts
 import jarviss_messenger_api
 import jarviss_market_api
+import jarviss_remote_config
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -10863,6 +10864,7 @@ async def start_web_server():
     jarviss_messenger_api.register(app, sys.modules[__name__])
     jarviss_market_api.register(app, sys.modules[__name__])
     jarviss_accounts.register_routes(app)
+    jarviss_remote_config.register(app)
     app.router.add_post("/jarvis", jarvis_handler)
     app.router.add_post("/jarvis_stream", jarvis_stream_handler)
     app.router.add_post("/jarvis_tts", jarvis_tts_handler)
