@@ -35,6 +35,18 @@ def _pool():
     return pool
 
 
+async def count_user_posts(user_id: int) -> int:
+    """Return the live, non-deleted user publication count from the feed source of truth."""
+    pool = _pool()
+    async with pool.acquire() as conn:
+        value = await conn.fetchval(
+            "SELECT count(*) FROM jarviss_feed_posts "
+            "WHERE author_id=$1 AND is_official=FALSE AND deleted_at IS NULL",
+            int(user_id),
+        )
+    return max(0, int(value or 0))
+
+
 async def init() -> None:
     # Some lightweight API tests inject a sentinel auth pool. Leave unrelated routes
     # testable, while feed requests still fail closed until a real PostgreSQL pool exists.

@@ -711,7 +711,8 @@ def resolve_user_display_name(uid_str: str, with_prefix: bool = False) -> str:
         uinfo = mem.get("users", {}).get(str(uid_str))
         if isinstance(uinfo, dict) and uinfo.get("name"):
             return str(uinfo["name"])
-    return f"Пацан #{str(uid_str)[-4:]}"
+    short_id = str(uid_str).strip().lstrip("-")[-4:] or "0"
+    return f"Пацан #{short_id}"
 
 
 def find_user_id_by_name_query(query: str, chat_id: int) -> int | None:

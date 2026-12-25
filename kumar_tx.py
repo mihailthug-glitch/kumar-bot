@@ -35,9 +35,11 @@ def credit(econ: dict, amount: int, *, reason: str = "", now: float | None = Non
     old_balance = max(0, _int(econ.get("balance")))
     bal = min(MAX_BALANCE, old_balance + amount)
     actual = bal - old_balance
+    checkpoint = _checkpoint_before_ledger(econ) if reason and now is not None and actual else None
     econ["balance"] = bal
     if reason and now is not None and actual:
-        _ledger(econ, now, reason, actual, 0)
+        if _ledger(econ, now, reason, actual, 0):
+            _advance_balance_checkpoint(econ, checkpoint, actual)
     return bal
 
 
@@ -54,9 +56,11 @@ def debit(econ: dict, amount: int, *, reason: str = "", now: float | None = None
         if not allow_partial:
             raise TxError(f"Не хватает напасов (нужно {amount}, есть {bal}).")
         amount = bal
+    checkpoint = _checkpoint_before_ledger(econ) if reason and now is not None and amount else None
     econ["balance"] = bal - amount
     if reason and now is not None and amount:
-        _ledger(econ, now, reason, -amount, 0)
+        if _ledger(econ, now, reason, -amount, 0):
+            _advance_balance_checkpoint(econ, checkpoint, -amount)
     return amount
 
 
@@ -95,12 +99,39 @@ def transfer(from_e: dict, to_e: dict, amount: int, *, fee: int = 0, reason: str
     return amount, fee
 
 
-def _ledger(econ: dict, now: float, reason: str, money: int, authority: int) -> None:
+def _checkpoint_before_ledger(econ: dict) -> list[int] | None:
+    """Prepare and snapshot the balance checkpoint before a ledgered mutation."""
+    try:
+        from kumar_progression import prepare
+        prepare(econ)
+        checkpoint = econ.get("ledger_checkpoint")
+        if isinstance(checkpoint, (list, tuple)) and len(checkpoint) >= 2:
+            return [_int(checkpoint[0]), _int(checkpoint[1])]
+    except Exception:
+        log.exception("Не удалось подготовить ledger checkpoint")
+    return None
+
+
+def _advance_balance_checkpoint(econ: dict, checkpoint: list[int] | None, delta: int) -> None:
+    """Mark an explicitly ledgered balance delta so progression.sync won't log it twice.
+
+    Preserve any earlier, unrecorded balance delta by advancing from the checkpoint
+    snapshot rather than overwriting it with the current balance.
+    """
+    if checkpoint is None:
+        return
+    checkpoint[0] = max(0, checkpoint[0] + _int(delta))
+    econ["ledger_checkpoint"] = checkpoint
+
+
+def _ledger(econ: dict, now: float, reason: str, money: int, authority: int) -> bool:
     try:
         from kumar_progression import entry, prepare
         econ.setdefault("balance", 0)
         econ.setdefault("authority", 0)
         prepare(econ)
         entry(econ, now, reason, money, authority)
+        return True
     except Exception:
         log.exception("Не удалось записать финансовую запись в progression ledger")
+        return False
