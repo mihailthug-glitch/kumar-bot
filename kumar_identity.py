@@ -164,9 +164,17 @@ def display_name(B, uid: int | str, econ: dict | None = None, with_prefix: bool 
         uid_s = str(int(uid))
     except (TypeError, ValueError):
         return "Игрок"
+    def clean_numeric_fallback(value: Any) -> str:
+        name = str(value or "Игрок")
+        # Jarviss accounts use negative internal IDs. Never expose the sign as
+        # part of a human-readable fallback nickname (for example, #-5).
+        if int(uid_s) < 0:
+            name = name.replace(f"#{uid_s}", f"#{abs(int(uid_s))}")
+        return name[:40]
+
     if hasattr(B, "resolve_user_display_name"):
         try:
-            return str(B.resolve_user_display_name(uid_s, with_prefix=with_prefix) or "Игрок")[:40]
+            return clean_numeric_fallback(B.resolve_user_display_name(uid_s, with_prefix=with_prefix))
         except Exception:
             pass
     if econ is None:
@@ -175,7 +183,7 @@ def display_name(B, uid: int | str, econ: dict | None = None, with_prefix: bool 
         except Exception:
             econ = {}
     nick = str((econ or {}).get("nickname") or (econ or {}).get("name") or "").strip()
-    return (nick or f"#{uid_s}")[:40]
+    return clean_numeric_fallback(nick or f"#{abs(int(uid_s))}")
 
 
 def _photo_payload(raw: Any, max_len: int = 0, *, max_bytes: int | None = None) -> dict | None:
