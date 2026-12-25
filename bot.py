@@ -9494,6 +9494,19 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
     persona_context = f"{group_style}{gangster_line}\n" if is_group_chat else ""
     stats_context = f"{sender_stats}\n\n" if is_personal_stat_ask else ""
     recent_history = list(history)[-14:]
+    quoted = message.reply_to_message
+    quoted_text = (quoted.text or quoted.caption or "") if quoted else ""
+    reply_context = ""
+    if quoted_text:
+        author = quoted.from_user
+        if BOT_INFO and author and author.id == BOT_INFO.id:
+            author_name = "твоё собственное сообщение"
+        else:
+            author_name = "сообщение от " + (get_player_name(author) if author else "участника чата")
+        reply_context = (
+            f"\n\nПоследнее сообщение — это ответ на {author_name}: «{quoted_text[:700]}». "
+            "Реагируй именно с учётом этой связки."
+        )
 
     prompt = (
         f"{persona_context}"
@@ -9503,11 +9516,17 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         f"{anti_repeat_block}\n\n"
         "Последние сообщения в чате:\n"
         + "\n".join(recent_history)
+        + reply_context
         + f"\n\nОтветь на последнее сообщение от {sender_name} [id:{sender_id}]. "
-        "Сначала реши задачу или ответь на вопрос по существу. Для непринуждённой беседы "
-        "сохраняй живой характер Кумара, но не выдумывай детали и не делай каждую реплику "
-        "шуткой. Для просьбы о подробном объяснении, сравнении, инструкции или анализе "
-        "дай полный ответ и не урезай полезные детали:"
+        + (
+            "Отвечай коротко: обычно 1–2 предложения, на реплику из пары слов — одна короткая фраза. "
+            "Подробно расписывай, только если прямо просят объяснить, сравнить, дать инструкцию или анализ:"
+            if is_group_chat else
+            "Сначала реши задачу или ответь на вопрос по существу. Для непринуждённой беседы "
+            "сохраняй живой характер Кумара, но не выдумывай детали и не делай каждую реплику "
+            "шуткой. Для просьбы о подробном объяснении, сравнении, инструкции или анализе "
+            "дай полный ответ и не урезай полезные детали:"
+        )
     )
 
     # Search only fires for explicit internet requests and likely time-sensitive facts.
