@@ -188,3 +188,67 @@ class MessengerRealtimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeCommunityBackend:
+    def __init__(self):
+        self.data = {"social": {}}
+        self.users = {}
+
+    def get_global_data(self):
+        return self.data
+
+    def get_user_economy(self, uid):
+        return self.users.setdefault(str(int(uid)), {})
+
+    def is_admin(self, _uid):
+        return False
+
+
+class MessengerCommunityTests(unittest.TestCase):
+    def setUp(self):
+        self.backend = FakeCommunityBackend()
+        self.can_social = patch.object(kumar_messenger, "can_social", return_value=True)
+        self.can_social.start()
+        self.addCleanup(self.can_social.stop)
+
+    def test_create_and_list_public_community(self):
+        with patch.object(kumar_messenger, "public_user", return_value={"id": 1, "name": "Founder"}):
+            created = kumar_messenger.KumarMessenger(self.backend).act(1, {
+                "action": "create_community", "title": "Kumar Creators",
+                "description": "Общение разработчиков",
+            })
+            cid = created["conversation"]["id"]
+            self.assertTrue(created["conversation"]["is_community"])
+            self.assertEqual(created["conversation"]["description"], "Общение разработчиков")
+            listed = kumar_messenger.KumarMessenger(self.backend).view(1, {
+                "section": "communities", "q": "creators",
+            })
+        self.assertEqual(len(listed["communities"]), 1)
+        self.assertEqual(listed["communities"][0]["id"], cid)
+        self.assertTrue(listed["communities"][0]["joined"])
+
+    def test_public_community_join_is_member_scoped_and_idempotent(self):
+        with patch.object(kumar_messenger, "public_user", return_value={"id": 1, "name": "Founder"}):
+            created = kumar_messenger.create_community(self.backend, 1, "Open Group", "For everyone")
+            cid = created["id"]
+            with patch.object(kumar_messenger, "is_blocked", return_value=False):
+                joined = kumar_messenger.KumarMessenger(self.backend).act(
+                    2, {"action": "join_community", "conv_id": cid}
+                )
+                repeated = kumar_messenger.KumarMessenger(self.backend).act(
+                    2, {"action": "join_community", "conv_id": cid}
+                )
+        self.assertTrue(joined["joined"])
+        self.assertFalse(joined["already_joined"])
+        self.assertTrue(repeated["already_joined"])
+        self.assertIn(cid, kumar_messenger.root(self.backend)["user_index"]["2"])
+        self.assertEqual(joined["conversation"]["members_count"], 2)
+
+    def test_private_group_is_not_discoverable_or_joinable_as_community(self):
+        private_group = kumar_messenger.create_group(self.backend, 1, "Private", [])
+        cid = private_group["id"]
+        listed = kumar_messenger.list_communities(self.backend, 2)
+        self.assertEqual(listed["communities"], [])
+        with self.assertRaises(kumar_messenger.RuleError):
+            kumar_messenger.join_community(self.backend, 2, cid)
