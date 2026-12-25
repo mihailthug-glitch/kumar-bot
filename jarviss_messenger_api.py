@@ -738,7 +738,7 @@ def register(app: web.Application, B) -> None:
                 except Exception as push_exc:
                     print(f"[Kumar FCM] message notification error: {type(push_exc).__name__}")
 
-            if action in ("open_dm", "create_group", "add_members", "manage_member"):
+            if action in ("open_dm", "create_group", "add_members", "manage_member", "create_community", "join_community"):
                 conv = result.get("conversation") if isinstance(result, dict) else None
                 changed_cid = str((conv or {}).get("id") or body.get("conv_id") or "")
                 if changed_cid:
