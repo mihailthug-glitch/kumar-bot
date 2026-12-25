@@ -315,6 +315,10 @@ def register(app, B, authenticate, reply) -> None:
                         "UPDATE jarviss_feed_posts SET deleted_at=now() WHERE id=$1 AND deleted_at IS NULL",
                         post_id,
                     )
+                    await conn.execute(
+                        "UPDATE jarviss_feed_comments SET deleted_at=now() WHERE post_id=$1 AND deleted_at IS NULL",
+                        post_id,
+                    )
             return reply({"ok": True, "deleted": True, "post_id": post_id})
 
         if action == "profile_posts":
