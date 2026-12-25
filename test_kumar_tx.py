@@ -72,3 +72,14 @@ if __name__ == "__main__":
     test_transfer_with_fee()
     test_no_negative_credit()
     print("tx tests ok")
+
+
+def test_direct_credits_are_not_repeated_by_progression_sync():
+    from kumar_progression import prepare, sync
+    e = {"balance": 100, "authority": 0}
+    prepare(e)
+    credit(e, 8232, reason="Kebab income", now=123.0)
+    sync(e, [], now=123.0, reason="Игровое действие")
+    rows = [row for row in e["ledger"] if row.get("money") == 8232]
+    assert len(rows) == 1
+    assert e["balance"] == 8332
