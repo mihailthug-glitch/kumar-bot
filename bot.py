@@ -53,6 +53,7 @@ import jarviss_auth
 import jarviss_accounts
 import jarviss_messenger_api
 import jarviss_market_api
+import jarviss_remote_config
 from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
@@ -714,7 +715,8 @@ def resolve_user_display_name(uid_str: str, with_prefix: bool = False) -> str:
         uinfo = mem.get("users", {}).get(str(uid_str))
         if isinstance(uinfo, dict) and uinfo.get("name"):
             return str(uinfo["name"])
-    return f"Пацан #{str(uid_str)[-4:]}"
+    short_id = str(uid_str).strip().lstrip("-")[-4:] or "0"
+    return f"Пацан #{short_id}"
 
 
 def find_user_id_by_name_query(query: str, chat_id: int) -> int | None:
@@ -11063,6 +11065,7 @@ async def start_web_server():
     jarviss_messenger_api.register(app, sys.modules[__name__])
     jarviss_market_api.register(app, sys.modules[__name__])
     jarviss_accounts.register_routes(app)
+    jarviss_remote_config.register(app)
     app.router.add_post("/jarvis", jarvis_handler)
     app.router.add_post("/jarvis_stream", jarvis_stream_handler)
     app.router.add_post("/jarvis_tts", jarvis_tts_handler)
@@ -11279,6 +11282,9 @@ async def main():
     asyncio.create_task(sushnyak_watcher_loop())
     asyncio.create_task(kumar_territory_watcher_loop())
     asyncio.create_task(kumreddit_loop(sys.modules[__name__]))
+    # Announce the newest signed Jarviss APK to registered FCM devices and Telegram users.
+    import jarviss_updates
+    asyncio.create_task(jarviss_updates.watch(sys.modules[__name__], save_memory_to_storage))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если

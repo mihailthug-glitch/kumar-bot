@@ -19,4 +19,10 @@ jobs:
           python-version: "3.12"
       - name: Compile feed and media API
         run: |
-          python -m py_compile jarviss_media_store.py jarviss_social_feed.py jarviss_messenger_api.py
+          python -m py_compile jarviss_media_store.py jarviss_social_feed.py jarviss_messenger_api.py jarviss_remote_config.py
+      - name: Install runtime dependencies for feed permission tests
+        run: |
+          python -m pip install --disable-pip-version-check aiohttp asyncpg aiogram
+      - name: Test feed post deletion permissions
+        run: |
+          python -m unittest -v test_jarviss_social_feed_moderation.py

@@ -195,6 +195,28 @@ class MarketTests(unittest.TestCase):
         with self.assertRaises(MarketError):
             self.M.admin_upsert(9, {"id": "co_rose", "price": -5})
 
+    def test_history_collapses_duplicate_ledger_rows_but_keeps_real_same_amount_credits(self):
+        econ = self.B.get_user_economy(1)
+        econ["ledger"] = [
+            {"ts": 123.456, "money": 8232, "balance": 9232, "authority": 0, "reason": "Награда"},
+            {"ts": 123.456, "money": 8232, "balance": 9232, "authority": 0, "reason": "Игровое действие"},
+            {"ts": 123.456, "money": 8232, "balance": 17464, "authority": 0, "reason": "Другая награда"},
+        ]
+        rows = self.M.history(1, "topup")["items"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([(r["amount"], r["balance_after"]) for r in rows],
+                         [(8232, 17464), (8232, 9232)])
+
+    def test_duplicate_fingerprint_does_not_hide_specific_transaction_filter(self):
+        econ = self.B.get_user_economy(1)
+        econ["ledger"] = [
+            {"ts": 124.0, "money": -1800, "balance": 8200, "authority": 0, "reason": "Kumar Market: покупка #order-001"},
+            {"ts": 124.0, "money": -1800, "balance": 8200, "authority": 0, "reason": "Игровое действие"},
+        ]
+        rows = self.M.history(1, "purchase")["items"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["kind"], "purchase")
+
     def test_history_filters(self):
         self.M.purchase(1, "co_rose", "op-hist-00001")
         e = self.B.get_user_economy(1)

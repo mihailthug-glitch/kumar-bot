@@ -19,7 +19,7 @@ import jarviss_accounts
 import jarviss_updates
 import kumar_music_rooms
 import kumar_messenger
-from kumar_communities import KumarDiscover
+from kumar_communities import KumarCommunities, KumarDiscover
 from kumar_gameplay import RuleError
 from kumar_identity import public_user, display_name
 from kumar_messenger import KumarMessenger, root as messenger_root
@@ -265,6 +265,10 @@ def register(app: web.Application, B) -> None:
                             "created_ts": float(item.get("created_ts") or 0),
                         })
                     result = {"ok": True, "ornaments": packed, "mine_slot": mine_slot, "slots_total": 10}
+                elif section in ("communities", "community"):
+                    community_body = dict(body)
+                    community_body["section"] = str(body.get("community_section") or ("get" if section == "community" else "mine"))
+                    result = KumarCommunities(B).view(uid, community_body)
                 elif section == "e2ee_key":
                     try:
                         target = int(body.get("user_id"))
@@ -309,6 +313,10 @@ def register(app: web.Application, B) -> None:
                                 "duration_ms": 5000,
                                 "enabled": bool(target_econ.get("social_intro_music_enabled", True)),
                             }
+                    try:
+                        card["posts_count"] = await jarviss_social_feed.count_user_posts(target_uid)
+                    except Exception as exc:
+                        print(f"[Jarviss Profile] post count fallback: {type(exc).__name__}")
                     result = {"user": card, "ok": True}
                 else:
                     result = KumarMessenger(B).view(uid, body)
@@ -317,6 +325,13 @@ def register(app: web.Application, B) -> None:
                 return reply(result)
 
             action = str(body.get("action") or "").strip().lower()
+            if action.startswith("community_"):
+                community_action = action[len("community_"):]
+                community_body = dict(body)
+                community_body["action"] = community_action
+                result = KumarCommunities(B).act(uid, community_body)
+                await api._save()
+                return reply(result)
             if action == "admin_login":
                 password = str(body.get("password") or "")
                 expected = os.environ.get("JARVISS_ADMIN_PASSWORD", "").strip()
@@ -482,17 +497,22 @@ def register(app: web.Application, B) -> None:
                         "sent": 0,
                     }, 503)
 
-                title = "Новогоднее обновление"
-                message_text = "Рекомендуем обновиться до последней версии"
+                # Always broadcast the newest published signed APK, never a stale hard-coded build.
+                import jarviss_updates
+                latest_build, apk_url, page_url = await jarviss_updates._latest_build()
+                if not latest_build or not apk_url:
+                    return reply({"ok": False, "msg": "Не удалось получить последнюю опубликованную сборку Jarviss."}, 503)
+                title = "Вышло обновление Kumar"
+                message_text = f"Доступна актуальная версия build {latest_build}. Нажми, чтобы скачать APK."
                 from kumar_fcm import send_app_announcement
                 sent = send_app_announcement(
                     tokens,
-                    build=574,
+                    build=latest_build,
                     title=title,
                     body=message_text,
-                    apk_url="https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-574/Jarviss.apk",
-                    page_url="https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-574",
-                    campaign_id="christmas-build-574",
+                    apk_url=apk_url,
+                    page_url=page_url,
+                    campaign_id=f"admin-build-{latest_build}-{int(time.time())}",
                 )
                 if sent <= 0:
                     return reply({

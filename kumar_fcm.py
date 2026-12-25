@@ -147,7 +147,7 @@ def send_app_update(tokens: list[str], *, build: int, apk_url: str, page_url: st
             "apk_url": str(apk_url)[:400],
             "page_url": str(page_url)[:400],
         },
-        android={"priority": "NORMAL", "ttl": "604800s"},
+        android={"priority": "HIGH", "ttl": "604800s"},
     )
 
 

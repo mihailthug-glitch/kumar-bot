@@ -149,16 +149,25 @@ class SocialGraphApiTests(unittest.TestCase):
             import os
             backend = FakeB()
             backend.get_user_economy(77)["fcm_tokens"] = ["device-token-1", "device-token-2"]
+            import jarviss_updates
             old_auth = jarviss_auth.authenticate_request
             old_send = kumar_fcm.send_app_announcement
+            old_latest = jarviss_updates._latest_build
             old_password = os.environ.get("JARVISS_ADMIN_PASSWORD")
             calls = []
             async def auth(request):
                 return 77
+            async def fake_latest():
+                return (
+                    1708,
+                    "https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-1708/Jarviss.apk",
+                    "https://github.com/mihailthug-glitch/Jarviss/releases/tag/build-signed-1708",
+                )
             def fake_send(tokens, **kwargs):
                 calls.append((list(tokens), kwargs))
                 return len(tokens)
             jarviss_auth.authenticate_request = auth
+            jarviss_updates._latest_build = fake_latest
             kumar_fcm.send_app_announcement = fake_send
             os.environ["JARVISS_ADMIN_PASSWORD"] = "123456"
             try:
@@ -179,12 +188,18 @@ class SocialGraphApiTests(unittest.TestCase):
                     self.assertEqual(result["sent"], 2)
                     self.assertEqual(len(calls), 1)
                     self.assertEqual(calls[0][0], ["device-token-1", "device-token-2"])
-                    self.assertEqual(calls[0][1]["build"], 574)
-                    self.assertEqual(calls[0][1]["title"], "Новогоднее обновление")
-                    self.assertEqual(calls[0][1]["body"], "Рекомендуем обновиться до последней версии")
+                    self.assertEqual(calls[0][1]["build"], 1708)
+                    self.assertEqual(calls[0][1]["title"], "Вышло обновление Kumar")
+                    self.assertEqual(calls[0][1]["body"], "Доступна актуальная версия build 1708. Нажми, чтобы скачать APK.")
+                    self.assertEqual(
+                        calls[0][1]["apk_url"],
+                        "https://github.com/mihailthug-glitch/Jarviss/releases/download/build-signed-1708/Jarviss.apk",
+                    )
+                    self.assertTrue(calls[0][1]["campaign_id"].startswith("admin-build-1708-"))
             finally:
                 jarviss_auth.authenticate_request = old_auth
                 kumar_fcm.send_app_announcement = old_send
+                jarviss_updates._latest_build = old_latest
                 if old_password is None:
                     os.environ.pop("JARVISS_ADMIN_PASSWORD", None)
                 else:

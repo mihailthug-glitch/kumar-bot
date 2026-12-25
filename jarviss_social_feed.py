@@ -35,6 +35,18 @@ def _pool():
     return pool
 
 
+async def count_user_posts(user_id: int) -> int:
+    """Return the live, non-deleted user publication count from the feed source of truth."""
+    pool = _pool()
+    async with pool.acquire() as conn:
+        value = await conn.fetchval(
+            "SELECT count(*) FROM jarviss_feed_posts "
+            "WHERE author_id=$1 AND is_official=FALSE AND deleted_at IS NULL",
+            int(user_id),
+        )
+    return max(0, int(value or 0))
+
+
 async def init() -> None:
     # Some lightweight API tests inject a sentinel auth pool. Leave unrelated routes
     # testable, while feed requests still fail closed until a real PostgreSQL pool exists.
@@ -126,9 +138,22 @@ def _is_admin(B, uid: int) -> bool:
     if not tg_id:
         return False
     try:
-        return bool(B.is_admin(tg_id) or B.is_owner(tg_id))
+        if B.is_admin(tg_id) or B.is_owner(tg_id):
+            return True
+    except Exception:
+        pass
+    # Kumar OS ADMIN grants are stored in the unified OS role system.
+    # Read that role as a fallback so the feed follows admin-panel changes immediately.
+    try:
+        from kumar_os_roles import resolve_os_role, ROLE_ADMIN, ROLE_OWNER
+        economy = B.get_user_economy(tg_id)
+        return resolve_os_role(tg_id, economy, app=None) in (ROLE_ADMIN, ROLE_OWNER)
     except Exception:
         return False
+
+
+def can_delete_post(B, requester_id: int, author_id: int) -> bool:
+    return int(requester_id) == int(author_id) or _is_admin(B, int(requester_id))
 
 
 def _user_card(B, uid: int, verified: set[int] | None = None) -> dict[str, Any]:
@@ -264,8 +289,33 @@ def register(app, B, authenticate, reply) -> None:
                 "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
                 "likes": int(row["likes"]), "comments": int(row["comments"]),
                 "liked": bool(row["liked"]),
+                "can_delete": can_delete_post(B, int(uid), author_id),
             }
             return reply({"ok": True, "post": post})
+
+        if action == "delete":
+            try:
+                post_id = int(body.get("post_id") or 0)
+            except (TypeError, ValueError):
+                post_id = 0
+            if post_id <= 0:
+                return reply({"ok": False, "msg": "Публикация не найдена."}, 404)
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "SELECT author_id FROM jarviss_feed_posts WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
+                        post_id,
+                    )
+                    if row is None:
+                        return reply({"ok": False, "msg": "Публикация уже удалена или не найдена."}, 404)
+                    author_id = int(row["author_id"])
+                    if not can_delete_post(B, int(uid), author_id):
+                        return reply({"ok": False, "msg": "Удалять можно только свои публикации."}, 403)
+                    await conn.execute(
+                        "UPDATE jarviss_feed_posts SET deleted_at=now() WHERE id=$1 AND deleted_at IS NULL",
+                        post_id,
+                    )
+            return reply({"ok": True, "deleted": True, "post_id": post_id})
 
         if action == "profile_posts":
             try:
@@ -292,6 +342,7 @@ def register(app, B, authenticate, reply) -> None:
                 "official": bool(row["is_official"]), "created_ts": int(row["created_ts"]),
                 "likes": int(row["likes"]), "comments": int(row["comments"]),
                 "liked": bool(row["liked"]),
+                "can_delete": can_delete_post(B, int(uid), int(row["author_id"])),
             } for row in rows]
             return reply({"ok": True, "posts": posts})
 
@@ -323,6 +374,7 @@ def register(app, B, authenticate, reply) -> None:
                     "official": bool(row["is_official"]),
                     "created_ts": int(row["created_ts"]), "likes": int(row["likes"]),
                     "comments": int(row["comments"]), "liked": bool(row["liked"]),
+                    "can_delete": can_delete_post(B, int(uid), author_id),
                 })
             return reply({"ok": True, "posts": posts, "next_before": int(rows[-1]["id"]) if rows else 0})
 
