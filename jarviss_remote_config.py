@@ -7,14 +7,14 @@ from aiohttp import web
 
 REMOTE_CONFIG = {
     "schema": 1,
-    "revision": 24,
+    "revision": 25,
     "theme": {
-        "background": "#09090D",
-        "surface": "#111116",
-        "card": "#17131B",
-        "divider": "#29232D",
-        "primary": "#B5122B",
-        "accent": "#FF354F",
+        "background": "#08080C",
+        "surface": "#101015",
+        "card": "#15121A",
+        "divider": "#28222B",
+        "primary": "#A9102B",
+        "accent": "#FF405A",
     },
     "features": {
         "text_commands": True,
