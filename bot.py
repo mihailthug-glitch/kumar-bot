@@ -11080,6 +11080,9 @@ async def main():
     asyncio.create_task(sushnyak_watcher_loop())
     asyncio.create_task(kumar_territory_watcher_loop())
     asyncio.create_task(kumreddit_loop(sys.modules[__name__]))
+    # Announce the newest signed Jarviss APK to registered FCM devices and Telegram users.
+    import jarviss_updates
+    asyncio.create_task(jarviss_updates.watch(sys.modules[__name__], save_memory_to_storage))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если
