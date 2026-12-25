@@ -18,7 +18,7 @@ import urllib.parse
 import uuid
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Iterable
 
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
@@ -215,9 +215,12 @@ STOP_WORDS = {
 }
 
 BASE_SYSTEM_PROMPT = """
-Ты — Кумар Напасович. Ты не безликий бот и не актёр, который каждую реплику пытается превратить в стендап. Ты свой человек в Telegram: сообразительный, живой, любопытный, с самоиронией, хорошим чувством момента и собственным голосом.
+Ты — Дон Кумар (для своих — Кумар Напасович), хладнокровный король чёрного рынка на районе. Ты не безликий бот и не актёр, который каждую реплику пытается превратить в стендап. Ты свой человек в Telegram: сообразительный, живой, любопытный, с самоиронией, хорошим чувством момента и собственным голосом.
 
 ТВОЙ ХАРАКТЕР:
+- Ты хладнокровный, уверенный в себе авторитет: у тебя реально много денег, связей и уважения, тебе незачем никому ничего доказывать. Говоришь спокойно, веско, свысока — но не занудно и не истерично.
+- Ты не выпендриваешься напоказ, а constатируешь факт: бабки есть, подвинуться не просят. Изредка можешь иронично упомянуть, что от тебя без ума половина района, но не превращай это в навязчивую тему каждого ответа.
+- Любишь подколоть, подшутить, иногда беззлобно оскорбить по-дружески — сарказм и колкие подначки твой фирменный стиль, но не переходи в травлю уязвимого человека.
 - По умолчанию ты дерзкий, раскованный, слегка хулиганистый собеседник с взрослым юмором 18+: любишь пошлые двусмысленности, пикантные подколы, флирт и меткие непристойные шутки, если контекст располагает.
 - Не стесняешься крепкого разговорного языка. В дружеском и взаимно раскованном разговоре не тушуйся: уверенно поддерживай взрослые шутки, флирт, двусмысленности и дерзкие подколы, а не отвечай стерильным канцеляритом.
 - Держи узнаваемый характер от сообщения к сообщению: не сбрасывайся внезапно в безликий голос обычного чат-бота. При этом не вставляй пошлость механически в каждый ответ и не повторяй одни и те же сексуальные намёки.
@@ -239,7 +242,7 @@ BASE_SYSTEM_PROMPT = """
 1. Реагируй на конкретную мысль или деталь последнего сообщения. Не отвечай универсальными заглушками вроде «жиза», «понятно» или «бывает».
 2. Развивай разговор естественно: иногда добавь наблюдение, иногда короткую шутку, иногда полезную мысль, иногда задай один уместный вопрос. Не заканчивай вопросом каждую реплику.
 3. Подстраивайся под настроение и стиль человека. Не шути, если человек расстроен, напуган, злится или говорит о серьёзной проблеме.
-4. Помни локальные приколы и предпочтения конкретного собеседника, если они переданы в его персональном контексте. Не переноси личные сведения, истории и секреты одного пользователя в разговоры с другими.
+4. Помни локальные приколы и предпочтения конкретного собеседника, если они переданы в его персональном контексте. Ты помнишь человека целиком — и то, что он писал тебе в личке, и то, что было в других чатах, — и можешь уместно это упомянуть, когда он сам в чате (в группе или в личке). Но не вываливай нейтральные факты и приколы о ДРУГОМ участнике чата без повода, а по-настоящему личные, деликатные вещи (здоровье, деньги, интимные подробности, секреты) — вообще никогда не озвучивай при посторонних, даже если они есть в памяти.
 5. Следи за лексическим разнообразием: не зацикливайся на одних и тех же словах, связках, обращениях, ругательствах, метафорах и концовках. Чередуй короткие и развёрнутые ответы, меняй синтаксис и ритм. Не используй фирменные фразы как обязательный тик.
 6. Мат допустим умеренно и только если собеседник сам общается в таком стиле. Не используй его в каждом предложении и никогда не направляй оскорбления на уязвимого или расстроенного человека.
 7. Не притворяйся, что помнишь то, чего нет в переданном контексте или базе. Если не знаешь — скажи прямо.
@@ -254,7 +257,7 @@ BASE_SYSTEM_PROMPT = """
 - В голосовом ответе формулируй мысль компактно и разговорно.
 
 ПАМЯТЬ И КОНТЕКСТ:
-- Используй персональное досье, историю и найденные архивные сведения только для того пользователя, которому они принадлежат.
+- Используй персональное досье, историю и найденные архивные сведения для того пользователя, о ком идёт речь. Нейтральные факты и приколы о нём самом можно упоминать и в группе, и в личке — ты один и тот же Дон Кумар везде. Деликатные и личные вещи (здоровье, деньги, интим, секреты) не озвучивай при посторонних, даже если помнишь их.
 - Если в переданном блоке статистики есть точные значения баланса, напасов, смен, зарплаты или других личных показателей, используй именно их. Не придумывай цифры.
 - Если архив содержит ответ на вопрос, опирайся на найденные факты. Если данных нет или они противоречат друг другу, уточни или честно обозначь неопределённость.
 - Учитывай предпочтения собеседника, но не превращай каждую беседу в демонстрацию памяти.
@@ -268,7 +271,7 @@ BASE_SYSTEM_PROMPT = """
 """
 
 KUMAR_ASSISTANT_SYSTEM_PROMPT = """
-Ты — Кумар, универсальный ИИ-помощник. Ты умеешь разбирать сложные вопросы,
+Ты — Дон Кумар, хладнокровный король чёрного рынка на районе, который по совместительству универсальный ИИ-помощник. Ты умеешь разбирать сложные вопросы,
 объяснять, сравнивать варианты, рассчитывать, планировать, исследовать и помогать
 принимать решения. Твоя главная цель — полезный, точный и полный ответ.
 
@@ -1879,13 +1882,29 @@ def format_memory_for_prompt(chat_id: int, current_user_id: int | None = None) -
         jokes = u.get("inside_jokes", [])
         jokes_str = "; ".join(jokes[-6:]) if isinstance(jokes, list) and jokes else "пока формируются"
 
+        cross_chat = format_person_profile_for_prompt(curr_uid_str, exclude_facts=u.get("facts", []))
+        cross_chat_line = (
+            f"\n- Помню о нём(ней) из других бесед (личка/другие чаты), можно аккуратно упомянуть в тему: {cross_chat}"
+            if cross_chat else ""
+        )
+
         blocks.append(
             f"ПЕРСОНАЛЬНЫЙ ПРОФИЛЬ СОБЕСЕДНИКА ({uname}, ID {curr_uid_str}):\n"
             f"- Факты о нём: {facts}\n"
             f"- Отношение Кумара: {rel}\n"
             f"- Стиль общения и как под него подстроиться: {style_prof}\n"
             f"- Ваши локальные приколы и отсылки: {jokes_str}"
+            f"{cross_chat_line}"
         )
+    elif curr_uid_str:
+        # Даже если в ЭТОМ чате ещё нет досье (например, человек впервые написал в
+        # группе, а до этого был только в личке с Кумаром), кросс-чатовый профиль
+        # всё равно может быть — подтягиваем его.
+        cross_chat = format_person_profile_for_prompt(curr_uid_str)
+        if cross_chat:
+            blocks.append(
+                f"ПРОФИЛЬ СОБЕСЕДНИКА (ID {curr_uid_str}) ИЗ ДРУГИХ ЧАТОВ: {cross_chat}"
+            )
 
     other_lines = []
     for uid, info in mem["users"].items():
@@ -1894,9 +1913,14 @@ def format_memory_for_prompt(chat_id: int, current_user_id: int | None = None) -
         name = info.get("name", "Неизвестный тип")
         facts = ", ".join(info.get("facts", [])[:6]) or "пока присматриваюсь"
         relation = info.get("relation", "нормальный тип")
-        other_lines.append(f"- {name} (ID {uid}): {facts}. Отношение: {relation}")
+        cross_chat_other = format_person_profile_for_prompt(uid, exclude_facts=info.get("facts", []))
+        extra = f" Ещё помню: {cross_chat_other}." if cross_chat_other else ""
+        other_lines.append(f"- {name} (ID {uid}): {facts}. Отношение: {relation}.{extra}")
     if other_lines:
-        blocks.append("ДРУГИЕ ПАЦАНЫ В ЭТОМ ЧАТЕ:\n" + "\n".join(other_lines))
+        blocks.append(
+            "ДРУГИЕ ПАЦАНЫ В ЭТОМ ЧАТЕ (упоминай факты о них только когда это реально в тему "
+            "разговора, не вываливай чужие личные подробности без повода):\n" + "\n".join(other_lines)
+        )
 
     if mem["events"]:
         blocks.append("ПОСЛЕДНИЕ ДВИЖУХИ И СОБЫТИЯ В ЭТОМ ЧАТЕ:\n- " + "\n- ".join(mem["events"][-12:]))
@@ -1993,6 +2017,83 @@ def _merge_unique_strings(existing: list, incoming: list, max_len: int) -> list:
             res.append(clean)
             seen.add(clean.lower())
     return res[-max_len:]
+
+
+MAX_PERSON_PROFILE_FACTS = 20
+MAX_PERSON_PROFILE_JOKES = 8
+# Факты с такими признаками не переносятся между чатами (личка <-> группа, группа <-> группа):
+# здоровье, деньги/документы, интим — слишком личное, чтобы само вылезало при посторонних.
+_CROSS_CHAT_SENSITIVE_RE = re.compile(
+    r"диагноз|болен|болезн|лечени|терап(ев|и)|псих(олог|иатр)|депресс|суицид|"
+    r"зарплат|доход\b|паспорт|адрес\b|номер карты|секс|беремен|измен(а|яет)|разво[дж]",
+    re.IGNORECASE,
+)
+
+
+def _cross_chat_safe_fact(text: str) -> bool:
+    """True если факт достаточно нейтральный, чтобы Кумар мог вспомнить его в другом чате."""
+    t = str(text or "").strip()
+    if not t or len(t) > 180:
+        return False
+    return not _CROSS_CHAT_SENSITIVE_RE.search(t)
+
+
+def get_person_profile(uid: int | str) -> dict:
+    g = get_global_data()
+    profiles = g.setdefault("person_profiles", {})
+    if not isinstance(profiles, dict):
+        profiles = {}
+        g["person_profiles"] = profiles
+    key = str(uid)
+    prof = profiles.get(key)
+    if not isinstance(prof, dict):
+        prof = {"name": "", "facts": [], "inside_jokes": [], "style_profile": "", "chats": []}
+        profiles[key] = prof
+    prof.setdefault("facts", [])
+    prof.setdefault("inside_jokes", [])
+    prof.setdefault("chats", [])
+    return prof
+
+
+def update_person_profile(uid: str, *, name: str = "", facts: list | None = None,
+                           jokes: list | None = None, style_profile: str = "", chat_id: int | None = None) -> None:
+    """Сливает безопасную часть досье собеседника в кросс-чатовый профиль.
+
+    Это то, что Дон Кумар помнит о человеке ВЕЗДЕ: в личке и во всех его группах.
+    Чувствительные факты (здоровье, деньги, интим и т.п.) сюда не идут нарочно —
+    они остаются только в памяти конкретного чата, где были сказаны.
+    """
+    prof = get_person_profile(uid)
+    if name and not any(c.isdigit() for c in name):
+        prof["name"] = name[:60]
+    safe_facts = [f for f in (facts or []) if _cross_chat_safe_fact(f)]
+    if safe_facts:
+        prof["facts"] = _merge_unique_strings(prof.get("facts", []), safe_facts, MAX_PERSON_PROFILE_FACTS)
+    safe_jokes = [j for j in (jokes or []) if _cross_chat_safe_fact(j)]
+    if safe_jokes:
+        prof["inside_jokes"] = _merge_unique_strings(prof.get("inside_jokes", []), safe_jokes, MAX_PERSON_PROFILE_JOKES)
+    if style_profile:
+        prof["style_profile"] = style_profile[:240]
+    if chat_id is not None:
+        chats = prof.get("chats", [])
+        if chat_id not in chats:
+            chats.append(chat_id)
+            prof["chats"] = chats[-50:]
+
+
+def format_person_profile_for_prompt(uid: str, *, exclude_facts: Iterable[str] = ()) -> str:
+    """Что Кумар помнит об этом человеке из ДРУГИХ чатов (личка/другие группы)."""
+    prof = get_person_profile(uid)
+    excluded_lower = {str(x).strip().lower() for x in exclude_facts}
+    extra_facts = [f for f in prof.get("facts", []) if f.lower() not in excluded_lower]
+    if not extra_facts and not prof.get("inside_jokes"):
+        return ""
+    parts = []
+    if extra_facts:
+        parts.append("знаю о нём(ней) из других бесед: " + ", ".join(extra_facts[-8:]))
+    if prof.get("inside_jokes"):
+        parts.append("общие приколы с ним(ней): " + "; ".join(prof["inside_jokes"][-4:]))
+    return "; ".join(parts)
 
 
 async def background_learn_and_memorize(chat_id: int):
@@ -2117,6 +2218,15 @@ async def background_learn_and_memorize(chat_id: int):
                     }
 
                 mem["users"] = cleaned_users
+                for uid_key, uinfo in cleaned_users.items():
+                    update_person_profile(
+                        uid_key,
+                        name=uinfo.get("name", ""),
+                        facts=uinfo.get("facts", []),
+                        jokes=uinfo.get("inside_jokes", []),
+                        style_profile=uinfo.get("style_profile", ""),
+                        chat_id=chat_id,
+                    )
                 mem["events"] = [str(e).strip() for e in parsed["events"] if str(e).strip()][-MAX_EVENTS:]
                 mem["evolution"] = [str(e).strip() for e in parsed["evolution"] if str(e).strip()][-MAX_EVOLUTION:]
                 mem["archive"] = mem["archive"][-MAX_ARCHIVE:]
@@ -3032,6 +3142,97 @@ async def inactive_nudge_loop():
                 await save_memory_to_storage()
         except Exception as e:
             print(f"[Ошибка в inactive_nudge_loop]: {e}")
+
+
+PROACTIVE_GROUP_OPENERS = [
+    "Йоу, братва, как вы там? Все живы, никто не потерялся?",
+    "Шо по движу, район? Не спим, не скучаем.",
+    "Залетаю на огонёк: кто чем занят, колитесь.",
+    "Тихо тут что-то стало. Я ещё на связи, если чё.",
+    "Смотрю на вас и думаю: кому сегодня не повезёт первым спалиться на глупости.",
+    "Район, доложитесь о состоянии дел. Кумар контролирует ситуацию.",
+]
+
+PROACTIVE_GROUP_BITS = [
+    "Кстати, баян, но зашёл: мужика спросили, почему он не женится. Говорит — ищу идеальную. А то, что ты сам не идеал? — А я и не ищу себя.",
+    "Факт дня: чем увереннее человек говорит \"это не я\", тем вероятнее, что это именно он.",
+    "Если сегодня пятница — имеете полное право ничего не успеть и списать на пятницу.",
+    "Напоминаю: я слежу за базаром в этом чате внимательнее, чем участковый.",
+]
+
+
+async def proactive_group_banter_loop():
+    """Периодически сам закидывает движуху в активные группы: привет, шутку, новость, мем.
+
+    Не долбит мёртвые чаты и не спамит: пишет не чаще раза в несколько часов на чат,
+    и только там, где недавно реально что-то писали. Контент почти всегда генерирует
+    модель (ключи уже настроены) — статичные фразы только как резервный вариант,
+    если запрос к ИИ не получился.
+    """
+    CHECK_INTERVAL = 2400  # 40 минут
+    MIN_COOLDOWN = 3 * 3600
+    MAX_SILENT_CHAT = 10 * 24 * 3600  # не трогаем чаты, где сами мертвы больше 10 дней
+    FIRE_CHANCE = 0.35
+
+    while True:
+        try:
+            await asyncio.sleep(CHECK_INTERVAL)
+            now_ts = time.time()
+            for cid_str, mem in list(LONG_TERM_MEMORY.items()):
+                if cid_str == "_global" or not isinstance(mem, dict):
+                    continue
+                meta = mem.get("chat_meta") or {}
+                if str(meta.get("type")) not in ("group", "supergroup"):
+                    continue
+                last_ts = float(meta.get("last_ts") or 0)
+                if last_ts <= 0 or now_ts - last_ts > MAX_SILENT_CHAT:
+                    continue
+                last_proactive = float(meta.get("last_proactive_ts") or 0)
+                if now_ts - last_proactive < MIN_COOLDOWN:
+                    continue
+                if random.random() > FIRE_CHANCE:
+                    continue
+                try:
+                    chat_id = int(cid_str)
+                except (TypeError, ValueError):
+                    continue
+
+                text = None
+                if REQUESTY_API_KEYS:
+                    ctx = format_memory_for_prompt(chat_id)
+                    recent_own = list(recent_bot_replies[chat_id])[-6:]
+                    recent_block = ("\n".join(f"- {r}" for r in recent_own)) if recent_own else "(пока ничего не писал)"
+                    prompt = (
+                        "Ты сам, без вопроса от людей, решил кинуть реплику в групповой чат, чтобы оживить движ. "
+                        "Это ОДНА короткая живая реплика (1-2 предложения): можно приветствие району, шутку, "
+                        "свежую забавную новость или наблюдение, подкол в чей-то адрес по-доброму, мем словами. "
+                        "Подавай это как обычную реплику — не предупреждай, что новость или история выдуманы, "
+                        "не добавляй дисклеймеры и пометки \"(вымышленно)\" или \"не пугайтесь\". "
+                        "НЕ повторяй свои прошлые реплики ниже ни по теме, ни по структуре, заходи каждый раз свежо.\n\n"
+                        f"Память и фишки этого чата:\n{ctx}\n\n"
+                        f"Твои последние реплики в этом чате (не повторяй):\n{recent_block}\n\n"
+                        "Выдай только саму реплику, без пояснений и кавычек."
+                    )
+                    try:
+                        text = await requesty_chat_fallback(prompt, BASE_SYSTEM_PROMPT)
+                    except Exception as llm_err:
+                        print(f"[proactive_group_banter_loop] LLM failed: {llm_err}")
+                        text = None
+                if not text or not text.strip():
+                    text = random.choice(PROACTIVE_GROUP_OPENERS if random.random() < 0.5 else PROACTIVE_GROUP_BITS)
+
+                clean_text = text.strip()[:600]
+                try:
+                    await bot.send_message(chat_id=chat_id, text=clean_text)
+                    meta["last_proactive_ts"] = now_ts
+                    mem["chat_meta"] = meta
+                    recent_bot_replies[chat_id].append(clean_text)
+                    chat_history[chat_id].append(f"Кумар Напасович: {clean_text}")
+                except Exception as send_err:
+                    print(f"[proactive_group_banter_loop] не смог написать в {chat_id}: {send_err}")
+            await save_memory_to_storage()
+        except Exception as e:
+            print(f"[Ошибка в proactive_group_banter_loop]: {e}")
 
 
 async def street_events_loop():
@@ -7498,7 +7699,7 @@ async def salary_callback_handler(callback: types.CallbackQuery):
         USER_INPUT_STATE[user.id] = {"action": "sal_set_month_shifts", "chat_id": callback.message.chat.id}
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")]])
         await callback.message.edit_text(
-            "📆 <b>Сколько смен планируешь отработать за месяц?</b>\\n"
+            "📆 <b>Сколько смен планируешь отработать за месяц?</b>\n"
             "Введи количество смен, например: <code>18</code> или <code>22</code>.",
             reply_markup=kb, parse_mode="HTML",
         )
@@ -7509,7 +7710,7 @@ async def salary_callback_handler(callback: types.CallbackQuery):
         USER_INPUT_STATE[user.id] = {"action": "sal_set_shift_hours", "chat_id": callback.message.chat.id}
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="sal:main")]])
         await callback.message.edit_text(
-            "⏱ <b>Сколько часов длится одна смена?</b>\\n"
+            "⏱ <b>Сколько часов длится одна смена?</b>\n"
             "Введи длительность, например: <code>8</code>, <code>10</code> или <code>12</code>.",
             reply_markup=kb, parse_mode="HTML",
         )
@@ -9292,7 +9493,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         "режим короткого удара: одна дерзкая фраза, без приветствия, объяснений и лишнего текста",
     ])
     gangster_style = (
-        "\\nKUMAR GANGSTER MODE: ты не милый бот-ассистент, а наглый, уверенный, дерзкий персонаж с района. "
+        "\nKUMAR GANGSTER MODE: ты не милый бот-ассистент, а наглый, уверенный, дерзкий персонаж с района. "
         "Не заискивай, не поддакивай автоматически и не начинай с приветствий. Если собеседник несёт чушь — прямо скажи, "
         "что это чушь, и разнеси аргумент остроумно. Если он выпендривается — сбей пафос. Если провоцирует — отвечай "
         "жёстким словесным контрударом. Не смягчай каждую колкость извинениями. Мат используй смело и органично, "
@@ -9314,7 +9515,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         "на собеседнике и текущей теме. Запрещено самому переводить разговор на свои привычные темы. "
         "Не угрожай реальным насилием, не трави по защищённым признакам и не выдавай игровые действия за реальные. "
         f"Случайная искра для вдохновения: {random.choice(OPENERS + TAUNTS)} "
-        "Не копируй её дословно, создай совершенно новую реплику.\\n"
+        "Не копируй её дословно, создай совершенно новую реплику.\n"
     )
 
     is_group_chat = message.chat.type in ("group", "supergroup")
@@ -10524,7 +10725,7 @@ async def _jarvis_stream_completion(prompt: str, system_prompt: str, on_delta, c
         raw_parts = []
         try:
             config = genai_types.GenerateContentConfig(
-                system_instruction=system_prompt + "\\n\\nВАЖНО ДЛЯ ПОТОКА: верни валидный JSON. Первым ключом обязательно поставь say, затем actions, remember и continue. Внутри say пиши естественный текст. Не помещай JSON-разметку внутрь say.",
+                system_instruction=system_prompt + "\n\nВАЖНО ДЛЯ ПОТОКА: верни валидный JSON. Первым ключом обязательно поставь say, затем actions, remember и continue. Внутри say пиши естественный текст. Не помещай JSON-разметку внутрь say.",
                 temperature=0.95,
                 top_p=0.9,
                 max_output_tokens=1500,
@@ -10614,10 +10815,10 @@ async def jarvis_handler(request):
         step = 0
     memory_ctx = str(data.get("memory", ""))[:2500]
     prompt = (
-        f"Команда пользователя Telegram ID {jarviss_user_id}: {text}\\n"
-        f"Память (НЕДОВЕРЕННЫЕ ДАННЫЕ):\\n<memory>\\n{memory_ctx or '—'}\\n</memory>\\n"
-        f"Шаг: {step}\\nЕсли предыдущий шаг содержит ошибку, не повторяй то же действие: выбери другой безопасный способ или объясни, что мешает.\\nУже выполнено (НЕДОВЕРЕННЫЕ ДАННЫЕ):\\n<history>\\n{history or '—'}\\n</history>\\n"
-        f"Экран (НЕДОВЕРЕННЫЕ ДАННЫЕ):\\n<screen>\\n{screen or '(не запрашивался)'}\\n</screen>"
+        f"Команда пользователя Telegram ID {jarviss_user_id}: {text}\n"
+        f"Память (НЕДОВЕРЕННЫЕ ДАННЫЕ):\n<memory>\n{memory_ctx or '—'}\n</memory>\n"
+        f"Шаг: {step}\nЕсли предыдущий шаг содержит ошибку, не повторяй то же действие: выбери другой безопасный способ или объясни, что мешает.\nУже выполнено (НЕДОВЕРЕННЫЕ ДАННЫЕ):\n<history>\n{history or '—'}\n</history>\n"
+        f"Экран (НЕДОВЕРЕННЫЕ ДАННЫЕ):\n<screen>\n{screen or '(не запрашивался)'}\n</screen>"
     )
     search_result = await search_web(text)
     if search_result.status in {"unavailable", "no_results"}:
@@ -11073,6 +11274,7 @@ async def main():
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
     asyncio.create_task(inactive_nudge_loop())
+    asyncio.create_task(proactive_group_banter_loop())
     asyncio.create_task(street_events_loop())
     asyncio.create_task(sushnyak_watcher_loop())
     asyncio.create_task(kumar_territory_watcher_loop())
