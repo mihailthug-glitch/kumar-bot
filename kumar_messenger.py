@@ -465,8 +465,6 @@ def join_community(B, viewer: int, cid: str) -> dict:
     owner_id = int(conv.get("created_by") or 0)
     if owner_id and is_blocked(B, viewer, owner_id):
         raise RuleError("Сообщество недоступно.")
-    if owner_id and not _accepts_group_invite(B, owner_id, viewer):
-        raise RuleError("Настройки приватности не позволяют вступить в это сообщество.")
     active = sum(1 for info in members.values() if not (info or {}).get("left"))
     if active >= MAX_COMMUNITY_MEMBERS:
         raise RuleError("В сообществе достигнут лимит участников.")
