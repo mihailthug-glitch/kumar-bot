@@ -475,7 +475,7 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False, archiv
         out.append(_pack_conv(B, m, cid, viewer, user_cache))
     out.sort(key=lambda c: -float(c.get("updated_ts") or 0))
     total_unread = sum(int(c.get("unread") or 0) for c in out)
-    return {"conversations": out, "unread_total": total_unread, "ok": True}
+    return {"conversations": out, "unread_total": total_unread, "self_id": int(viewer), "ok": True}
 
 
 def _purge_expired(m: dict, cid: str) -> None:
