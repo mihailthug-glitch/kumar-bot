@@ -58,8 +58,9 @@ from kumar_contacts import Contacts, garage, vehicle, maloy_active, sauce_bonus
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 from kumar_gameplay import Gameplay, RuleError, pet_defaults, pet_bonus, pet_xp, BREEDS
+from kumar_autoresponder import clean_reply
 from kumar_antirepeat import has_banned, is_repetitive, overused_words, purge_memory, strip_banned
-from kumar_gangster import maybe_extort, OPENERS, TAUNTS
+from kumar_gangster import should_interject, maybe_extort, OPENERS, TAUNTS
 
 try:
     from zoneinfo import ZoneInfo
@@ -9446,8 +9447,12 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         is_called_by_name = "кумар" in text_lower or "напасович" in text_lower
 
         direct_call = bool(is_mentioned or is_reply_to_bot or is_called_by_name or is_personal_stat_ask)
-        if not direct_call:  # в разговор без зова не встревает
-            return
+        if not direct_call:
+            # Без зова влезает только в живой разговор и только по теме.
+            speakers = {m.group(1) for line in list(history)[-8:] if (m := re.search(r"\[id:(\d+)\]:", line))}
+            if not should_interject(sys.modules[__name__], message.chat.id, now_local().timestamp(),
+                                    text=text, speakers=len(speakers)):
+                return
     else:
         direct_call = True
 
@@ -9471,7 +9476,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
 
     gangster_event = None
     gangster_line = ""
-    if message.chat.type in ("group", "supergroup"):
+    if direct_call and message.chat.type in ("group", "supergroup"):
         gangster_event = maybe_extort(sys.modules[__name__], sender_id, now_local().timestamp())
         if gangster_event and gangster_event.get("success"):
             gangster_line = (
@@ -9530,9 +9535,17 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         )
     )
 
+    if not direct_call:
+        prompt += (
+            "\n\nТебя никто не звал. Влезай, только если есть что сказать строго по теме этого разговора: "
+            "в споре прими сторону того, кто по делу прав, и коротко объясни почему, или добавь меткий панч. "
+            "Одно-два предложения. Если тема личная, тяжёлая или добавить нечего, ответь одним словом: ПРОПУСК"
+        )
+
     # Search only fires for explicit internet requests and likely time-sensitive facts.
     # An unavailable search is context for an honest caveat, not a reason to block chat.
-    await bot.send_chat_action(chat_id=message.chat.id, action="typing")
+    if direct_call:
+        await bot.send_chat_action(chat_id=message.chat.id, action="typing")
     search_result = await search_web(text)
     if search_result.context:
         prompt += "\n\n" + search_result.context
@@ -9555,6 +9568,10 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         fast_mode=message.chat.type in ("group", "supergroup"),
         request_text=text,
     )
+    # Незваная реплика: модель пропустила ход или провайдеры упали — молчим.
+    if not direct_call and ("ПРОПУСК" in reply_text.upper() or not clean_reply(reply_text)
+                            or reply_text.startswith("Тут мне добавить нечего")):
+        return
     if gangster_event and gangster_event.get("success"):
         reply_text += f"\n💸 Кумар стряс {gangster_event['amount']} игровых напасов. Казна района пополнена."
     history.append(f"Кумар Напасович: {reply_text}")

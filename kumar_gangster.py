@@ -6,12 +6,13 @@ uses the existing in-game napas balance and the shared transaction ledger.
 from __future__ import annotations
 
 import random
+import re
 
 from kumar_tx import credit, debit
 
 # Per-player protection and per-chat activity are stored in the existing game snapshot.
 PLAYER_COOLDOWN = 3 * 60 * 60
-CHAT_COOLDOWN = 8 * 60
+CHAT_COOLDOWN = 15 * 60
 MIN_BALANCE = 1_000
 MAX_LOOT = 500
 
@@ -69,21 +70,25 @@ def chat_state(bot):
     return state
 
 
-def should_interject(bot, chat_id: int, now: float, *, mentioned: bool) -> bool:
-    """Occasional autonomous group interjection; direct calls always pass through."""
-    state = chat_state(bot)
-    chats = state["chats"]
-    key = str(chat_id)
-    last = float(chats.get(key, 0) or 0)
-    if now - last < CHAT_COOLDOWN:
+# Признаки спора или вопроса ко всем: тут влезть уместно.
+HOT_RE = re.compile(
+    r"не согласен|не согласна|ты не прав|неправ|гонишь|бред|чушь|спорим|да ну|нифига|нихера|"
+    r"докажи|кто прав|рассудите|как думаете|что думаете|пацаны|народ|кто-нибудь", re.IGNORECASE)
+
+
+def should_interject(bot, chat_id: int, now: float, *, text: str, speakers: int) -> bool:
+    """Стоит ли вообще предложить модели влезть в чужой разговор (она ещё может промолчать)."""
+    if speakers < 2 or len(text.split()) < 3:
         return False
-    # A direct call does not consume a proactive slot.
-    if mentioned:
-        return True
-    if random.random() >= 0.12:
+    chats = chat_state(bot)["chats"]
+    key = str(chat_id)
+    if now - float(chats.get(key, 0) or 0) < CHAT_COOLDOWN:
+        return False
+    if random.random() >= (0.5 if HOT_RE.search(text) else 0.07):
         return False
     chats[key] = now
     if len(chats) > 500:
+        state = chat_state(bot)
         state["chats"] = dict(list(chats.items())[-350:])
     return True
 
