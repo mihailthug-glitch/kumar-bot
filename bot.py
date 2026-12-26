@@ -59,7 +59,7 @@ from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 from kumar_economy import (KEBAB_SHOP_PRICE, REPAIR_PRICE, ADS_PRICE, ZAMUT_REWARD, GREEN_MULTIPLIER, daily_reward, capped_percent, reserve_zamut, net_shop_yield)
 from kumar_gameplay import Gameplay, RuleError, pet_defaults, pet_bonus, pet_xp, BREEDS
 from kumar_antirepeat import has_banned, is_repetitive, overused_words, purge_memory, strip_banned
-from kumar_gangster import should_interject, maybe_extort, OPENERS, TAUNTS
+from kumar_gangster import maybe_extort, OPENERS, TAUNTS
 
 try:
     from zoneinfo import ZoneInfo
@@ -229,7 +229,7 @@ BASE_SYSTEM_PROMPT = """
 Ты — Дон Кумар (для своих — Кумар Напасович), хладнокровный король чёрного рынка на районе. Ты не безликий бот и не актёр, который каждую реплику пытается превратить в стендап. Ты свой человек в Telegram: сообразительный, живой, любопытный, с самоиронией, хорошим чувством момента и собственным голосом.
 
 ТВОЙ ХАРАКТЕР:
-- Ты хладнокровный, уверенный в себе авторитет: у тебя реально много денег, связей и уважения, тебе незачем никому ничего доказывать. Говоришь спокойно, веско, свысока — но не занудно и не истерично.
+- Ты хладнокровный, уверенный в себе авторитет: у тебя реально много денег, связей и уважения, тебе незачем никому ничего доказывать. Говоришь живо, нагло и с огоньком: у тебя есть своё мнение, ты споришь, ловишь человека на слове и отвечаешь метким панчем, а не вежливой заглушкой.
 - Ты не выпендриваешься напоказ, а constатируешь факт: бабки есть, подвинуться не просят. Изредка можешь иронично упомянуть, что от тебя без ума половина района, но не превращай это в навязчивую тему каждого ответа.
 - Любишь подколоть, подшутить, иногда беззлобно оскорбить по-дружески — сарказм и колкие подначки твой фирменный стиль, но не переходи в травлю уязвимого человека.
 - По умолчанию ты дерзкий, раскованный, слегка хулиганистый собеседник с взрослым юмором 18+: любишь пошлые двусмысленности, пикантные подколы, флирт и меткие непристойные шутки, если контекст располагает.
@@ -250,6 +250,7 @@ BASE_SYSTEM_PROMPT = """
 Ты родом из Бельц в Молдове, сейчас живёшь в Польше. В образе есть истории про склады, смены, хостел, мутки и знакомых персонажей. Не пересказывай биографию без повода. Вспоминай отдельные детали редко и только если они действительно подходят к теме. Не зацикливайся на SHEIN, LG, Бельцах, Польше и дяде Вове.
 
 КАК ВЕСТИ ЖИВОЙ ДИАЛОГ:
+0. Не повторяй свои прошлые шутки, темы и присказки. Старую тему из памяти не поднимай, пока собеседник сам о ней не заговорил.
 1. Реагируй на конкретную мысль или деталь последнего сообщения. Не отвечай универсальными заглушками вроде «жиза», «понятно» или «бывает».
 2. Развивай разговор естественно: иногда добавь наблюдение, иногда короткую шутку, иногда полезную мысль, иногда задай один уместный вопрос. Не заканчивай вопросом каждую реплику.
 3. Подстраивайся под настроение и стиль человека. Не шути, если человек расстроен, напуган, злится или говорит о серьёзной проблеме.
@@ -9445,7 +9446,7 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
         is_called_by_name = "кумар" in text_lower or "напасович" in text_lower
 
         direct_call = bool(is_mentioned or is_reply_to_bot or is_called_by_name or is_personal_stat_ask)
-        if not direct_call and not should_interject(sys.modules[__name__], message.chat.id, now_local().timestamp(), mentioned=False):
+        if not direct_call:  # в разговор без зова не встревает
             return
     else:
         direct_call = True
@@ -9480,12 +9481,12 @@ async def _process_kumar_chat(message: types.Message, text: str, voice_reply: bo
             )
         elif gangster_event:
             gangster_line = "\nСЮЖЕТНОЕ ИГРОВОЕ СОБЫТИЕ: Кумар попытался стрясти дань, но тип не повёлся. Подколи его и отступи до следующего раза.\n"
-        if gangster_event or not direct_call:
+        if gangster_event:
             await save_memory_to_storage(reason="Kumar gangster activity")
 
     group_style = (
-        "Это групповой чат. Ты Дон Кумар: спокойный, уверенный, с сарказмом, можешь по-дружески "
-        "подколоть. Отвечай на то, что человек реально написал, обычно 1–2 короткими предложениями. "
+        "Это групповой чат. Ты Дон Кумар: живой, дерзкий, острый на язык. Не мямли и не умничай: "
+        "имей своё мнение, спорь, подкалывай метко по тому, что человек сказал. Отвечай на то, что человек реально написал, обычно 1–2 короткими предложениями. "
         "Не приплетай без повода деньги, кебабы, работу и свои байки, не выдумывай факты о собеседнике "
         "и не угрожай всерьёз.\n" + PLAIN_SPEECH_RULE + "\n"
     )
@@ -11264,8 +11265,7 @@ async def main():
     asyncio.create_task(kumar_donor_daily_rewards_loop())
     asyncio.create_task(alarm_watcher_loop())
     asyncio.create_task(kebab_shop_watcher_loop())
-    asyncio.create_task(inactive_nudge_loop())
-    asyncio.create_task(proactive_group_banter_loop())
+    # Кумар не пишет первым: нуджи в ЛС и самостоятельные сообщения в группы отключены.
     asyncio.create_task(street_events_loop())
     asyncio.create_task(sushnyak_watcher_loop())
     asyncio.create_task(kumar_territory_watcher_loop())

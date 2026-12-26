@@ -23,6 +23,9 @@ import html
 import logging
 import re
 import time
+from collections import deque
+
+from kumar_antirepeat import has_banned, is_repetitive, strip_banned
 
 log = logging.getLogger("kumar.autoresponder")
 
@@ -62,6 +65,8 @@ RULES = (
     "или другие уязвимости. Не скатывайся в систематические унижения. Если человек просит остановиться, сбавь тон.\n"
     "- Отвечай коротко и естественно, обычно 1–2 предложения. Не начинай каждый ответ одинаково и не повторяй недавние формулировки. "
     "Не бойся звучать резко, но сохраняй чувство юмора и уместность.\n"
+    "- Отвечай по смыслу именно на выбранное сообщение: понятными фразами, без бессвязных метафор. Свои прошлые реплики "
+    "из переписки не повторяй и не развивай по кругу, старые темы первым не поднимай.\n"
     "- Не выдумывай личные факты о владельце аккаунта, не обещай от его имени встречи, деньги, переводы или сделки. "
     "Если просят о личном решении владельца, скажи, что он ответит сам. Не раскрывай его личные данные.\n"
     "- Никогда не отправляй ссылки: ни URL, ни домены, ни Telegram-адреса/@username, ни Markdown/HTML-ссылки. Если ссылка кажется уместной, объясни словами без неё.\n"
@@ -154,6 +159,7 @@ class Autoresponder:
         self._buffers: dict[tuple[int, int], list[dict]] = {}
         self._workers: dict[tuple[int, int], asyncio.Task] = {}
         self._seen: dict[tuple[int, int], set[int]] = {}
+        self._replies: dict[int, deque] = {}
         self._usernames: dict[int, str] = {}
         self._username_locks: dict[int, asyncio.Lock] = {}
 
@@ -403,15 +409,32 @@ class Autoresponder:
             except Exception:
                 persona = ""
         system = (persona + "\n\n" if persona else "") + RULES
-        try:
-            raw = await asyncio.wait_for(self._ask(system, "\n\n".join(parts), MAX_REPLY_CHARS * 2),
-                                         timeout=LLM_TIMEOUT)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.warning("autoreply generation failed chat=%s: %s", chat_id, type(exc).__name__)
-            return ""
-        return clean_reply(raw)
+        user_prompt = "\n\n".join(parts)
+        previous = self._replies.setdefault(chat_id, deque(maxlen=30))
+        if previous:
+            user_prompt += "\n\nТы уже писал это, не повторяй ни мысль, ни начало:\n" + "\n".join(list(previous)[-8:])
+        # Повтор или запрещённые слова — одна попытка переписать; без ответа человека не оставляем.
+        for _ in range(2):
+            try:
+                raw = await asyncio.wait_for(self._ask(system, user_prompt, MAX_REPLY_CHARS * 2),
+                                             timeout=LLM_TIMEOUT)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.warning("autoreply generation failed chat=%s: %s", chat_id, type(exc).__name__)
+                return ""
+            answer = clean_reply(raw)
+            if not answer:
+                return ""
+            if not has_banned(answer) and not is_repetitive(answer, previous):
+                previous.append(answer)
+                return answer
+            user_prompt += ("\n\nЧерновик отклонён как повтор. Напиши совсем по-другому: "
+                            + strip_banned(answer)[:300])
+        answer = strip_banned(answer)
+        if answer:
+            previous.append(answer)
+        return answer
 
     async def _context(self, client, chat_id: int) -> list[str]:
         try:
