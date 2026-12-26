@@ -32,6 +32,10 @@ class FakeBackend:
     def get_global_data(self):
         return self.data
 
+    def get_user_economy(self, uid):
+        users = self.data.setdefault("users", {})
+        return users.setdefault(str(int(uid)), {})
+
 
 class MessengerRealtimeTests(unittest.TestCase):
     def test_conversation_preferences_are_member_scoped_and_realtime(self):
