@@ -7,6 +7,7 @@ Realtime: polling (get_messages since_ts / since_id) + typing timestamps.
 """
 from __future__ import annotations
 
+import base64
 import time
 import uuid
 import re
@@ -474,7 +475,7 @@ def list_conversations(B, viewer: int, *, include_archived: bool = False, archiv
         out.append(_pack_conv(B, m, cid, viewer, user_cache))
     out.sort(key=lambda c: -float(c.get("updated_ts") or 0))
     total_unread = sum(int(c.get("unread") or 0) for c in out)
-    return {"conversations": out, "unread_total": total_unread, "ok": True}
+    return {"conversations": out, "unread_total": total_unread, "self_id": int(viewer), "ok": True}
 
 
 def _purge_expired(m: dict, cid: str) -> None:
@@ -590,7 +591,7 @@ def search_messages(B, viewer: int, query: str, *, cid: str | None = None, limit
             continue
         joined = float(info.get("joined_ts") or 0)
         for msg in m.get("messages", {}).get(c) or []:
-            if msg.get("deleted") or float(msg.get("created") or 0) < joined:
+            if msg.get("deleted") or msg.get("type") == "e2e" or float(msg.get("created") or 0) < joined:
                 continue
             if q in str(msg.get("text") or "").lower():
                 hits.append((float(msg.get("created") or 0), msg, c))
@@ -621,12 +622,24 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
 
     _rate_check(B, viewer)
 
-    # E2E is disabled for new messages. Keep legacy encrypted messages readable in history.
     msg_type = str(body.get("type") or "text").lower()
-    if msg_type == "e2e":
-        raise RuleError("Сквозное шифрование отключено. Обнови приложение и отправь сообщение ещё раз.")
-    if msg_type not in ("text", "image", "file", "voice", "location", "poll"):
+    if msg_type not in ("text", "image", "file", "voice", "location", "poll", "e2e"):
         msg_type = "text"
+
+    # Once any participant has published an E2EE identity, reject plaintext sends
+    # from older clients instead of silently downgrading an encrypted conversation.
+    if conv.get("type") == "dm":
+        members = m.get("members", {}).get(cid) or {}
+        participant_ids = [
+            int(member_id) for member_id, info in members.items()
+            if not (info or {}).get("left")
+        ]
+        has_published_key = any(
+            bool((B.get_user_economy(participant_id).get("e2ee_pub") or {}).get("key"))
+            for participant_id in participant_ids
+        )
+        if has_published_key and msg_type != "e2e":
+            raise RuleError("В этом личном чате включено сквозное шифрование. Обнови приложение, чтобы отправлять сообщения безопасно.")
 
     poll = None
     media = None
@@ -649,12 +662,26 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
             raise RuleError(f"Опрос: вопрос и от 2 до {MAX_POLL_OPTIONS} вариантов.")
         poll = {"question": question, "options": options, "votes": {}}
         text = question
+    elif msg_type == "e2e":
+        if conv.get("type") != "dm":
+            raise RuleError("Сквозное шифрование пока доступно только в личных чатах.")
+        text = str(body.get("text") or "").strip()
     else:
         text = clean_text(body.get("text"), MAX_MESSAGE_LEN + 1, multiline=True)
     if msg_type == "text":
         if not text or len(text) > MAX_MESSAGE_LEN:
             raise RuleError(f"Текст сообщения: 1–{MAX_MESSAGE_LEN} символов.")
-    elif msg_type in ("e2e", "location", "poll"):
+    elif msg_type == "e2e":
+        if len(text) > MAX_E2E_LEN or not text.startswith("e2e1:"):
+            raise RuleError("Некорректное зашифрованное сообщение.")
+        try:
+            ciphertext = base64.b64decode(text[5:], validate=True)
+        except Exception:
+            ciphertext = b""
+        # AES-GCM envelope: 12-byte nonce plus a 16-byte authentication tag minimum.
+        if len(ciphertext) < 28:
+            raise RuleError("Повреждённое зашифрованное сообщение.")
+    elif msg_type in ("location", "poll"):
         pass
     else:
         media = validate_attachment(msg_type, body.get("media"))  # MIME whitelist + magic bytes + размер

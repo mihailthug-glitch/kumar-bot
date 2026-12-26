@@ -275,7 +275,7 @@ def register(app: web.Application, B) -> None:
                     except (TypeError, ValueError):
                         return reply({"ok": False, "msg": "Пользователь не найден."}, 400)
                     entry = B.get_user_economy(target).get("e2ee_pub") or {}
-                    result = {"ok": True, "key": str(entry.get("key") or ""), "ts": float(entry.get("ts") or 0)}
+                    result = {"ok": True, "key": str(entry.get("key") or ""), "ts": float(entry.get("ts") or 0), "self_id": int(uid)}
                 elif section == "e2ee_backup":
                     # The backup is already encrypted on the client with a user-held
                     # recovery phrase. The server stores only opaque ciphertext.

@@ -1,0 +1,39 @@
+name: Jarviss E2EE messenger validation
+
+on:
+  push:
+    branches: [stability/e2ee-performance-20261226]
+    paths:
+      - "kumar_messenger.py"
+      - "jarviss_messenger_api.py"
+      - "test_kumar_messenger_realtime.py"
+      - ".github/workflows/e2ee-messenger-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "kumar_messenger.py"
+      - "jarviss_messenger_api.py"
+      - "test_kumar_messenger_realtime.py"
+      - ".github/workflows/e2ee-messenger-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2ee-messenger-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  messenger:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install API dependencies
+        run: python -m pip install aiohttp asyncpg aiogram
+      - name: Compile Messenger API and tests
+        run: python -m py_compile kumar_messenger.py jarviss_messenger_api.py test_kumar_messenger_realtime.py
+      - name: Test Messenger and E2EE relay policy
+        run: python -m unittest test_kumar_messenger_realtime -v
