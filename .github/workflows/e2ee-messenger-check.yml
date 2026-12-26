@@ -2,7 +2,7 @@ name: Jarviss E2EE messenger validation
 
 on:
   push:
-    branches: [stability/e2ee-performance-20261226]
+    branches: [main, stability/e2ee-performance-20261226]
     paths:
       - "kumar_messenger.py"
       - "jarviss_messenger_api.py"
@@ -15,12 +15,13 @@ on:
       - "jarviss_messenger_api.py"
       - "test_kumar_messenger_realtime.py"
       - ".github/workflows/e2ee-messenger-check.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: e2ee-messenger-${{ github.event.pull_request.number }}
+  group: e2ee-messenger-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
