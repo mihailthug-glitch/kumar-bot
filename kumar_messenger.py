@@ -626,6 +626,21 @@ def send_message(B, viewer: int, cid: str, body: dict) -> dict:
     if msg_type not in ("text", "image", "file", "voice", "location", "poll", "e2e"):
         msg_type = "text"
 
+    # Once any participant has published an E2EE identity, reject plaintext sends
+    # from older clients instead of silently downgrading an encrypted conversation.
+    if conv.get("type") == "dm":
+        members = m.get("members", {}).get(cid) or {}
+        participant_ids = [
+            int(member_id) for member_id, info in members.items()
+            if not (info or {}).get("left")
+        ]
+        has_published_key = any(
+            bool((B.get_user_economy(participant_id).get("e2ee_pub") or {}).get("key"))
+            for participant_id in participant_ids
+        )
+        if has_published_key and msg_type != "e2e":
+            raise RuleError("В этом личном чате включено сквозное шифрование. Обнови приложение, чтобы отправлять сообщения безопасно.")
+
     poll = None
     media = None
     if msg_type == "location":
