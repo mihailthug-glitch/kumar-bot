@@ -219,6 +219,25 @@ class MessengerRealtimeTests(unittest.TestCase):
                 {"type": "e2e", "text": envelope, "idempotency_key": "e2ee-group"},
             )
 
+    def test_dm_rejects_plaintext_after_an_e2ee_key_is_published(self):
+        backend = FakeBackend()
+        root = kumar_messenger.root(backend)
+        root["conversations"]["dm-1"] = {"id": "dm-1", "type": "dm"}
+        root["members"]["dm-1"] = {
+            "1": {"role": "member", "left": False},
+            "2": {"role": "member", "left": False},
+        }
+        root["messages"]["dm-1"] = []
+        backend.get_user_economy(1)["e2ee_pub"] = {"key": "published-public-key"}
+
+        with patch.object(kumar_messenger, "can_social", return_value=True), \
+             patch.object(kumar_messenger, "_rate_check"):
+            with self.assertRaisesRegex(kumar_messenger.RuleError, "сквозное шифрование"):
+                kumar_messenger.send_message(
+                    backend, 2, "dm-1",
+                    {"type": "text", "text": "plain text from an old client"},
+                )
+
     def test_e2ee_payload_rejects_malformed_ciphertext(self):
         backend = FakeBackend()
         root = kumar_messenger.root(backend)
