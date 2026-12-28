@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0e0f11">
-<title>Кумар Напасович</title>
+<title>Kumar 2.0</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:#0e0f11;--s1:#16181b;--s2:#1e2125;--bd:rgba(255,255,255,.07);--tx:#f3f4f5;--mu:#8a9097;--lime:#c4f04d;--or:#ff8a4c;--red:#ff5a67;--grn:#3ddc91;--gold:#f5c94a;--r:16px}
@@ -656,11 +656,28 @@ input:focus,.social-input:focus,#npc-text:focus{border-color:rgba(196,240,77,.6)
 .os-head .brand,.os-cat-title{letter-spacing:.1em;font-weight:500}
 .os-row,.os-kpi{border-bottom-color:var(--bd)}
 .donate-perk,.game-profile-stats .stat{background:var(--s2)}
+
+/* Kumar 2.0 — lightweight mobile-first shell, no additional runtime dependencies. */
+body[data-shell="kumar"],body[data-shell="gate"]{background:#0b1115;color:#edf4f2;min-height:100vh}
+body[data-shell="gate"] #tabs,body[data-shell="gate"] #player-fab,#app[data-shell="gate"] #top{display:none}
+body[data-shell="kumar"]{padding-bottom:calc(var(--tabs-h,76px) + 82px)}
+body[data-shell="gate"],body[data-shell="os"],body[data-shell="donate"]{padding-bottom:env(safe-area-inset-bottom)}
+#app[data-shell="kumar"],#app[data-shell="gate"]{max-width:600px;padding-inline:clamp(12px,4vw,24px)}
+#app[data-shell="kumar"]{--s1:#142027;--s2:#1d2b32;--bd:#ffffff16;--tx:#edf4f2;--mu:#a4b4bb;--r:20px}
+#app[data-shell="kumar"] #top{display:flex;flex-direction:column;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 0 12px;background:linear-gradient(#0b1115 88%,#0b111500)}
+.k2-topline,.k2-balances,.k2-header-actions{display:flex;align-items:center;gap:8px}.k2-topline{justify-content:space-between}.k2-brand{display:flex;gap:8px;align-items:center;background:none;padding:0;min-height:44px;text-align:left}.k2-brand strong{letter-spacing:.12em;font-size:15px}.k2-brand strong span{color:var(--lime);font-size:11px;letter-spacing:0}.k2-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--lime);color:#101812;font-size:22px;font-weight:900;letter-spacing:-.08em;flex:none}.k2-icon-btn{position:relative;width:44px;height:44px;border-radius:15px;background:#1a252b;color:#edf4f2;display:grid;place-items:center;border:1px solid #ffffff1a;flex:none}.k2-icon-btn svg,.k2-back svg,.k2-menu-search svg{width:20px;height:20px}.k2-icon-btn i{position:absolute;right:2px;top:2px;min-width:16px;border-radius:8px;background:var(--lime);color:#101812;padding:1px 3px;font-size:10px;font-weight:800;font-style:normal}.k2-balances{align-items:stretch}.k2-balances .chip{flex:1;min-width:0;text-align:left;padding:8px 10px;background:#152229;border:1px solid #ffffff12;border-radius:15px}.k2-balances .chip small{white-space:nowrap;letter-spacing:0;font-size:11px;color:#a9bac0;text-transform:none}.k2-balances .chip b{font-size:clamp(13px,4.2vw,20px);overflow-wrap:anywhere;line-height:1.15;display:block;margin-top:3px}.k2-balances .chip:first-child b{color:var(--lime)}.k2-balances .chip i{right:4px;top:4px;background:#132026;z-index:1}.k2-balances .k2-wanted{flex:.65;border-color:#ef444477}.k2-wanted b{color:#ff8790}
+#app[data-shell="kumar"] h1,#app[data-shell="gate"] h1{font-size:clamp(24px,6.1vw,34px);line-height:1.13;letter-spacing:-.045em;margin:0;font-weight:850;overflow-wrap:anywhere}.k2-eyebrow{font-size:10px;letter-spacing:.16em;font-weight:750;color:#bcd2c7;margin-bottom:12px}.k2-welcome.card{overflow:hidden;background:radial-gradient(ellipse at 98% 0%,#3e5b3b66,transparent 58%),linear-gradient(130deg,#1d302d,#101b20)!important;border-color:#a1c68033!important;padding:20px}.k2-welcome h1{font-size:clamp(18px,5vw,25px)!important}.k2-welcome .mu{margin:5px 0}.k2-welcome .ava{width:52px;height:52px;flex:none}.k2-progress{margin-top:16px}.k2-progress .bar{margin-top:8px}.k2-progress b{color:var(--lime);font-variant-numeric:tabular-nums}.k2-progress .mu{font-size:12px}.k2-section-title{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:20px 2px 10px}.k2-section-title h1,.k2-section-title h2{margin:0}.k2-section-title span{font-size:11px;color:#a5b4bb;text-align:right}.k2-text-action{background:none;color:var(--lime);padding:4px;min-height:34px;font-size:12px;font-weight:700}.k2-today{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.k2-today .card{min-width:0;margin:0;display:flex;flex-direction:column;gap:7px}.k2-today p{margin:0;font-size:12px;line-height:1.35;flex:1}.k2-today small{color:#b4c6c5;font-size:11px}.k2-today .k2-tile-icon{background:#263b34;width:35px;height:35px}.k2-daily .btn{min-height:44px;padding:9px}.k2-alert{border-color:#b8f23c40!important;margin-top:12px}.k2-alert p{margin:7px 0}.k2-quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.k2-tile{min-width:0;display:flex;align-items:center;gap:10px;text-align:left;background:#18262d;color:#edf4f2;border:1px solid #ffffff12;border-radius:17px;padding:12px 10px;min-height:76px}.k2-tile:active,.k2-icon-btn:active,.k2-back:active{background:#263941}.k2-tile-icon{display:grid;place-items:center;background:#24363c;border-radius:12px;font-size:20px;width:36px;height:36px;flex:none}.k2-tile-copy{min-width:0;flex:1;display:grid;gap:3px}.k2-tile-copy b{font-size:13px;font-weight:750;line-height:1.25;overflow-wrap:anywhere}.k2-tile-copy small{color:#a7bac1;font-size:11px;line-height:1.3;overflow-wrap:anywhere}.k2-tile>svg{width:16px;height:16px;color:#96a8b2;flex:none}.k2-wide{width:100%;margin-bottom:12px}.k2-details summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;font-weight:700}.k2-details[open] summary{margin-bottom:12px}.k2-details p{font-size:13px}.k2-district-hero{position:relative;padding:28px 20px;overflow:hidden;border-radius:24px;border:1px solid #8db4a338;background:radial-gradient(ellipse at 100% 0%,#4c6f4a88,transparent 60%),linear-gradient(135deg,#203936,#14242d)}.k2-district-hero h1{font-size:40px!important}.k2-district-hero p{max-width:29ch;color:#bacdc7;margin-bottom:0}.k2-hub-list{display:grid;gap:10px}.k2-hub-list .k2-tile{min-height:86px;padding:14px}.k2-hub-list .k2-tile-icon{width:48px;height:48px;font-size:26px}.k2-hub-list .k2-tile-copy b{font-size:17px}.k2-hub-list .k2-tile-copy small{font-size:12px}.k2-back{display:flex;align-items:center;gap:3px;color:#b6c5cc;background:none;padding:4px 8px 4px 0;min-height:44px;margin-bottom:6px;font-weight:650}.k2-menu-search{display:flex;align-items:center;gap:9px;border:1px solid #ffffff20;background:#1a272e;padding:0 12px;border-radius:15px;color:#a6b8bf}.k2-menu-search input{border:0;background:transparent;min-height:47px;padding:9px 0;color:#edf4f2}.k2-menu-search:focus-within{border-color:var(--lime)}.k2-menu-group{margin-top:18px}.k2-menu-group .os-cat-title{font-size:12px;color:#b5c6cb;margin:0 0 7px}.k2-menu-group .more-grid{gap:0;overflow:hidden;border:1px solid #ffffff14;border-radius:19px;background:#152229}.k2-menu-group .more-item{border:0!important;border-radius:0;margin:0;background:transparent!important;min-height:64px}.k2-menu-group .more-item+.more-item{border-top:1px solid #ffffff0d!important}.k2-menu-group .more-item:hover{background:#21323a!important}.k2-menu-group [hidden],#k2-menu-empty[hidden],.k2-menu-group[hidden]{display:none!important}.k2-search{margin-top:16px}.k2-search-result{width:100%;text-align:left;background:transparent;color:inherit;padding:12px 0}.k2-search form{display:flex;gap:7px;margin:10px 0}.k2-search input{min-width:0}.k2-search .btn{min-height:44px}
+body[data-shell="kumar"] #tabs{background:#101a20f5;border-top:1px solid #ffffff1a;backdrop-filter:none;padding-bottom:env(safe-area-inset-bottom)}body[data-shell="kumar"] #tabs>div{max-width:600px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;padding:6px 6px 4px;gap:3px}body[data-shell="kumar"] #tabs button{min-width:0;min-height:56px;padding:5px 2px;font-size:10px;color:#9badb6;font-weight:650;gap:3px;border-radius:13px}body[data-shell="kumar"] #tabs button span{width:25px;height:25px;filter:none;opacity:1;display:grid;place-items:center}body[data-shell="kumar"] #tabs button svg{width:23px;height:23px}body[data-shell="kumar"] #tabs button.on{color:var(--lime);background:#253c37}body[data-shell="kumar"] #player-fab{width:44px;height:44px;right:max(12px,calc((100vw - 600px)/2 + 12px));bottom:calc(var(--tabs-h,76px) + 12px)}
+#app[data-shell="kumar"] .card{border-radius:20px}#app[data-tab="home"] #view .card,#app[data-tab="district"] #view .card,#app[data-tab="player"] #view .card,#app[data-tab="more"] #view .card{animation:none}#app[data-shell="kumar"] .btn{min-height:44px}#app[data-shell="kumar"] .btn.sm{min-height:40px}#app[data-shell="kumar"] .seg{flex-wrap:wrap}#app[data-shell="kumar"] .seg button{min-height:36px;min-width:50px}#app[data-shell="kumar"] .row>.grow{min-width:0}#app[data-shell="kumar"] .profile-link{cursor:pointer;text-decoration:underline;text-decoration-color:#ffffff30;text-underline-offset:3px}#sheet>div{max-height:calc(100dvh - 24px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain}
+.k2-gate{min-height:0!important;gap:12px!important;padding:clamp(16px,5vh,36px) 0 20px!important}.k2-gate-heading{display:flex;align-items:center;gap:12px;margin-bottom:4px}.k2-gate-heading .k2-mark{width:52px;height:52px;border-radius:17px;font-size:33px}.k2-gate-heading h1 em{font-size:19px;color:var(--lime);font-style:normal}.k2-gate-heading p{margin:4px 0 0;color:#a8b9bf;font-size:13px}.k2-gate .gate-hero{border-color:#779e7944;border-radius:23px;box-shadow:none}.k2-gate .gate-hero img{height:clamp(140px,30vh,250px);object-fit:cover}.k2-gate .gate-greeting{margin-top:-55px;overflow-wrap:anywhere}.k2-gate button.gate-card{text-align:left;color:#edf4f2;background:#17262e!important;border-color:#ffffff16!important;min-height:112px;padding:14px;min-width:0}.k2-gate button.gate-card.k2-gate-primary{background:linear-gradient(120deg,#c1f461,#9edb55)!important;color:#142017!important;min-height:122px}.k2-gate-primary .k2-eyebrow{color:#263b1f}.k2-gate-primary h2{font-size:24px;display:flex;justify-content:space-between;align-items:center}.k2-gate-primary h2 svg,.k2-donate-gate svg{width:23px;height:23px}.k2-gate-primary p{color:#253d24}.k2-gate-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.k2-gate-icon{font-size:25px;display:inline-block;margin-bottom:9px;color:var(--lime)}.k2-gate .k2-donate-gate{grid-column:1/-1;min-height:67px!important;display:flex;align-items:center;gap:12px}.k2-donate-gate .k2-gate-icon{margin:0}.k2-donate-gate div{flex:1}.k2-gate-footer{font-size:10px;text-align:center;letter-spacing:.16em;color:#93a9af;margin:5px 0}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+@media(max-width:360px){.k2-quick-grid .k2-tile{gap:6px;padding:9px 7px}.k2-quick-grid .k2-tile>svg{display:none}.k2-quick-grid .k2-tile-icon{width:30px;height:30px;font-size:17px}.k2-today .card{padding:12px}.k2-balances .chip{padding:7px}.k2-gate-grid .gate-card h2{font-size:16px}.k2-today h3{font-size:14px}}
+@media(prefers-reduced-motion:reduce){.k2-welcome:not(.premium-frame),.k2-today .card,.k2-tile,.k2-gate .gate-card{animation:none!important;transition:none!important}}
+
 </style><style id="ks-css">
 </style>
-</head><body>
-<div id="app" data-kumar-build="2026-11-25-contacts-player"><div id="top"></div><main id="view"></main></div>
-<nav id="tabs"><div></div></nav>
+</head><body data-shell="gate">
+<div id="app" data-shell="gate" data-kumar-build="2.0"><div id="top"></div><main id="view"></main></div>
+<nav id="tabs" aria-label="Разделы Кумара"><div></div></nav>
 <button id="player-fab" type="button" aria-label="Плеер">🎵</button>
 <div id="player-panel"><div>
   <div class="player-head"><h3>🎵 Плеер района</h3><button class="btn alt sm" id="player-close">Закрыть</button></div>
@@ -682,7 +699,7 @@ input:focus,.social-input:focus,#npc-text:focus{border-color:rgba(196,240,77,.6)
   </div>
 </div></div>
 <audio id="player-audio" preload="metadata"></audio>
-<div id="sheet"></div><div id="toast"></div><canvas id="fx"></canvas>
+<div id="sheet"></div><div id="toast" role="status" aria-live="polite"></div><canvas id="fx"></canvas>
 <script>
 const tg=window.Telegram&&Telegram.WebApp,$=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -700,8 +717,15 @@ if(SAVED_BETS.mines>0)S.gmBet=Math.floor(SAVED_BETS.mines);
 S.dk={deck:[24,36,52].includes(+SAVED_DK.deck)?+SAVED_DK.deck:36,transfer:!!SAVED_DK.transfer,cheat:!!SAVED_DK.cheat,
   cur:['none','napas','stars'].includes(SAVED_DK.cur)?SAVED_DK.cur:'napas',amount:Math.floor(+SAVED_DK.amount)>0?Math.floor(+SAVED_DK.amount):50,skin:['default','silver','gold','ruby','mythic','support','diamond','royal','legendary'].includes(SAVED_DK.skin)?SAVED_DK.skin:'default'};
 let osSwipeStartY=0;document.addEventListener('touchstart',e=>{if(e.target.closest('.os-v4-monitor')&&!e.target.closest('button,input,a'))osSwipeStartY=e.touches?.[0]?.clientY||0;},{passive:true});document.addEventListener('touchend',e=>{const y=e.changedTouches?.[0]?.clientY||0;if(osSwipeStartY&&y-osSwipeStartY>55&&S.shell==='os'){S.osView='inbox';render()}osSwipeStartY=0;},{passive:true});
-const TABS=[['home','🏠','Главная'],['evo','🌆','Город'],['work','💼','Работа'],['move','🎲','Движ'],['more','☰','Меню']];
-const MORE_TABS=['shop','city','world','kumreddit','profile','contacts'];
+const TABS=[['home','home','Главная'],['district','map','Район'],['work','work','Работа'],['move','move','Движ'],['more','menu','Меню']];
+const MORE_TABS=['shop','kumreddit','profile','contacts','player'];
+const DISTRICT_TABS=['district','evo','world','city'];
+const K2_ICONS={home:'<path d="M3 11 12 3l9 8v9h-6v-6H9v6H3z"/>',map:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',work:'<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12c6 4 12 4 18 0m-9 2v2"/>',move:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" stroke-width="3"/>',menu:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',back:'<path d="m14 6-6 6 6 6"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',arrow:'<path d="m9 6 6 6-6 6"/>',wallet:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M15 12h6M3 9h18"/>'};
+function k2Icon(id){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${K2_ICONS[id]||K2_ICONS.arrow}</svg>`}
+function k2Tile(attr,icon,title,desc){return `<button class="k2-tile" ${attr}><span class="k2-tile-icon">${icon}</span><span class="k2-tile-copy"><b>${title}</b><small>${desc}</small></span>${k2Icon('arrow')}</button>`}
+function k2Percent(v){return Math.min(100,Math.max(0,Number(v)||0))}
+function k2GameAccent(me){const colors={0:['#b8f23c','#ff7a3d','#ffc83d'],1:['#39d98a','#65f0b0','#8cf5cb'],2:['#63c8ff','#4b9cff','#b5e7ff'],3:['#b58aff','#8d65df','#d8c2ff'],4:['#ffd45c','#ff9d3d','#fff0a8']};(colors[Math.min(4,Number(me?.donor_tier)||0)]||colors[0]).forEach((value,i)=>document.documentElement.style.setProperty(['--lime','--or','--gold'][i],value))}
+
 if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#0e0f11');tg.setBackgroundColor('#0e0f11')}catch(e){}}
 const hap=(t)=>{try{t==='err'?tg.HapticFeedback.notificationOccurred('error'):t==='win'||t==='jackpot'?tg.HapticFeedback.notificationOccurred('success'):tg.HapticFeedback.impactOccurred('light')}catch(e){}};
 
@@ -776,16 +800,19 @@ function renderAdminHistory(){
 
 function setMe(me,draw=true){
   if(S.me&&me.now<S.me.now)return;
-  const o=S.me;S.me=me;const donorPalette={0:['#b8f23c','#ff7a3d','#ffc83d'],1:['#39d98a','#65f0b0','#8cf5cb'],2:['#63c8ff','#4b9cff','#b5e7ff'],3:['#b58aff','#8d65df','#d8c2ff'],4:['#ffd45c','#ff9d3d','#fff0a8']};const dp=donorPalette[Math.min(4,Number(me.donor_tier)||0)]||donorPalette[0];document.documentElement.style.setProperty('--lime',dp[0]);document.documentElement.style.setProperty('--or',dp[1]);document.documentElement.style.setProperty('--gold',dp[2]);header(o);
+  const o=S.me;S.me=me;if(S.shell==='kumar')k2GameAccent(me);header(o);
   window._goldRain=me.gold_rain||null;
-  if(me.police&&S.tab!=='move'&&!S.policeShown){S.policeShown=1;S.tab='move'}
-  if(draw)render();else if(o)header(o);
+  if(me.police&&S.tab!=='move'&&!S.policeShown){S.policeShown=1;S.tab='move';S.sub.move=''}
+  if(draw)render();
 }
 function header(o){
-  const m=S.me,d=(k)=>o&&m[k]!==o[k]?`<i style="color:var(--${m[k]>o[k]?'grn':'red'})">${m[k]>o[k]?'+':''}${fmt(m[k]-o[k])}</i>`:'';
-  $('#top').innerHTML=`<div class="chip"><small>🚬 Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</div><div class="chip"><small>🔥 Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</div>${(m.wanted>0)?`<div class="chip" style="border-color:#ef4444"><small>🚨 Розыск</small><b>${m.wanted}</b></div>`:''}<a class="apk-download" href="/latest-apk" target="_blank" rel="noopener" aria-label="Скачать актуальный APK">⬇ APK</a>`;
+  const m=S.me;if(!m)return;
+  const d=k=>o&&m[k]!==o[k]?`<i style="color:var(--${m[k]>o[k]?'grn':'red'})">${m[k]>o[k]?'+':''}${fmt(m[k]-o[k])}</i>`:'';
+  const unread=Math.max(0,Number(m.unread_notifications)||0);
+  $('#top').innerHTML=`<div class="k2-topline"><button class="k2-brand" data-shell="gate" aria-label="Открыть лаунчер"><span class="k2-mark">K</span><strong>KUMAR<span> 2.0</span></strong></button><div class="k2-header-actions"><button class="k2-icon-btn" data-open-inbox="1" aria-label="Уведомления${unread?' ('+unread+')':''}">${k2Icon('bell')}${unread?`<i>${unread>99?'99+':unread}</i>`:''}</button><button class="k2-icon-btn" data-tab="player" aria-label="Мой профиль">${k2Icon('user')}</button></div></div><div class="k2-balances"><button class="chip" data-more="history"><small>Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</button><button class="chip" data-more="titles"><small>Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</button>${m.wanted>0?`<div class="chip k2-wanted"><small>Розыск</small><b>${fmt(m.wanted)}</b></div>`:''}</div>`;
 }
-function tabs(){const bar=$('#tabs div');bar.innerHTML=TABS.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]||(t[0]==='more'&&MORE_TABS.includes(S.tab))?'on':''}"><span>${t[1]}</span>${t[2]}</button>`).join('');const on=bar.querySelector('.on');if(on)bar.scrollLeft=Math.max(0,on.offsetLeft-(bar.clientWidth-on.offsetWidth)/2);fitTabs()}
+function tabs(){const bar=$('#tabs div');bar.innerHTML=TABS.map(t=>{const active=S.tab===t[0]||(t[0]==='more'&&MORE_TABS.includes(S.tab))||(t[0]==='district'&&DISTRICT_TABS.includes(S.tab));return `<button data-tab="${t[0]}" ${active?'class="on" aria-current="page"':''}><span>${k2Icon(t[1])}</span>${t[2]}</button>`}).join('');fitTabs()}
+
 function fitTabs(){const n=document.getElementById('tabs');if(n)document.documentElement.style.setProperty('--tabs-h',n.offsetHeight+'px')}
 window.addEventListener('resize',fitTabs);window.addEventListener('orientationchange',fitTabs);try{new ResizeObserver(fitTabs).observe(document.getElementById('tabs'))}catch(e){}try{tg&&tg.onEvent&&tg.onEvent('viewportChanged',fitTabs)}catch(e){}
 const seg=(key,opts)=>`<div class="seg">${opts.map(o=>`<button data-seg="${key}:${o[0]}" class="${S.sub[key]===o[0]?'on':''}">${o[1]}</button>`).join('')}</div>`;
@@ -797,24 +824,23 @@ setInterval(tick,1000);
 
 /* ---------- экраны ---------- */
 function viewHome(){
-  const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,ev=m.event,p=m.pet;
-  const stBadge=m.role==='owner'?'👑 OWNER':m.role==='admin'?'🛡️ ADMIN':m.status==='premium'?'💎 PREMIUM':m.status==='vip'?'👑 VIP':'';
+  const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,ev=m.event,p=m.pet||{};
+  const pct=k2Percent(m.title_pct),questPct=q?k2Percent(q.completed?100:100*(q.progress||0)/Math.max(1,q.target||0)):0;
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
-  const searchCard=`<div class="card"><div class="search-box"><input id="player-search" placeholder="🔎 Найти игрока по нику или ID" value="${esc(S.playerSearch||'')}" maxlength="40"><button class="btn alt sm" data-player-search="1">Найти</button></div>${renderSearchResults()}</div>`;
-  const unread=Number(m.unread_notifications||0);
-  const quick=`<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap"><button class="btn alt sm" data-open-inbox="1">🔔 ${unread?('• '+unread):'Inbox'}</button><button class="btn alt sm" data-tab="world">🌍 Kumar World</button><button class="btn alt sm" data-open-privacy="1">🔒 Приватность</button></div>`;
-  return `${searchCard}${quick}<div class="card hero ${frameCls}"><div class="row"><div class="ava ${m.donor_tier?`donor-${Math.min(4,Number(m.donor_tier))}`:''}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h3 style="font-size:19px">${renderPlayerName(m)} ${(m.earned_badges||[]).join(" ")}</h3>${stBadge?`<span class="tag" style="margin-top:4px">${stBadge}</span>`:''}
-  <span class="tag">🏆 ${esc(m.title)}</span>${m.clan?`<span class="tag">${esc(m.clan.emoji)} ${esc(m.clan.name)}</span>`:''}</div></div>
-  <div><div class="row between mu" style="margin-bottom:6px"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} pts`:'Максимальный титул'}</span><span>${m.title_pct}%</span></div><div class="bar"><div style="width:${m.title_pct}%"></div></div></div>
-  <div>${m.badges.map(b=>`<span class="tag">${esc(b)}</span>`).join('')||'<span class="mu">Инвентарь пуст — загляни в магазин</span>'}</div>${(m.garage||[]).map(c=>`<p>🚘 ${esc(c.name)} · ${esc(c.rarity)} · ${c.wait} сек. · +${c.auth} 🔥 · +${c.chance}% шанс · +${c.profit}% выплата ${c.broken?'🔧 сломана':''}</p>`).join('')}</div>
-  <div class="g2"><div class="card"><h3>🎁 Подгон</h3><p class="mu">${free?'Готов забрать 4–10% баланса, минимум 2 000':'Следующий через '+cd(m.free_ts)}</p><button class="btn" data-do="free" ${free?'':'disabled'}>Забрать</button></div>
-  ${(window._goldRain)?`<div class="card" style="background:linear-gradient(135deg,#FFD70033,#FFA50022);border-color:#FFD700"><h3>🌧️ Золотой дождь!</h3><p>+${fmt(window._goldRain.amount||0)} напасов</p><button class="btn" data-claim-rain>Забрать халяву</button></div>`:''}
-  <div class="card"><h3>🎯 Квест</h3>${q?`<p class="mu" style="min-height:40px">${esc(q.desc)}</p><div class="bar"><div style="width:${q.completed?100:q.progress*100/q.target}%"></div></div><p class="mu" style="margin:6px 0 0">${q.completed?'✅ Выполнен':`${q.progress}/${q.target} · 🎁 ${q.reward_napas} напасов`}</p>`:'<p class="mu">Нет квеста</p>'}</div></div>
-  ${ev?`<div class="card"><h3>${esc(ev.title)}</h3><p class="mu">${esc(ev.desc)} · ещё ${cd(ev.ends_ts)}</p>${ev.joined?'<div class="res">✅ Ты участвуешь</div>':ev.options.map(o=>`<button class="btn alt" style="margin-top:8px" data-ev="${esc(ev.id)}:${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`:''}
-  <div class="card row"><div class="em">🐾</div><div class="grow"><h3>${esc(p.name)} · ур. ${p.level}</h3><div class="bar" style="margin:6px 0"><div style="width:${100-p.hunger}%"></div></div><span class="mu">Сытость ${100-p.hunger}% · +${p.bonus}% к замуту</span></div><button class="btn sm" data-do="pet_feed">🥙 60</button></div>
-  ${m.kebab_shop?`<div class="card"><h3>🥙 Твоя кебабная</h3><p class="mu" style="margin:4px 0 0">+${fmt(m.kebab_shop.napas)} напасов и +${m.kebab_shop.auth} авторитета в час</p></div>`:''}
-  <div class="g2"><div class="card"><small class="mu">Кебабов съедено</small><div class="num" style="font-size:22px">🌯 ${m.kebabs}</div></div><div class="card"><small class="mu">Репутация у барыг</small><div class="num" style="font-size:22px">🕶 ${m.reputation}</div></div></div>`;
+  return `<section class="k2-welcome card ${frameCls}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><div class="ava ${donorCls(m)}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
+  <div class="k2-section-title"><h2>Сегодня</h2><span>${free?'Подгон доступен':'Твой прогресс'}</span></div>
+  ${m.police?'<div class="card k2-alert"><h3>🚨 Облава</h3><button class="btn alt" data-tab="move">Открыть событие</button></div>':''}
+  <div class="k2-today"><div class="card k2-daily"><span class="k2-tile-icon">🎁</span><h3>Ежедневный подгон</h3><p class="mu">${free?'До 10 000 напасов':'Следующий через '+cd(m.free_ts)}</p><button class="btn" data-do="free" ${free?'':'disabled'}>${free?'Забрать':'Получено'}</button></div><div class="card k2-quest"><span class="k2-tile-icon">🎯</span><h3>Квест дня</h3>${q?`<p class="mu">${esc(q.desc)}</p><div class="bar"><div style="width:${questPct}%"></div></div><small>${q.completed?'✓ Выполнен':`${fmt(q.progress)}/${fmt(q.target)} · ${fmt(q.reward_napas)} 🚬`}</small>`:'<p class="mu">Нет активного квеста</p>'}</div></div>
+  ${window._goldRain?`<div class="card k2-alert"><h3>🌧️ Золотой дождь!</h3><p>+${fmt(window._goldRain.amount||0)} напасов</p><button class="btn" data-claim-rain>Забрать</button></div>`:''}
+  ${ev?`<div class="card k2-alert"><h3>${esc(ev.title)}</h3><p class="mu">${esc(ev.desc)} · ещё ${cd(ev.ends_ts)}</p>${ev.joined?'<div class="res">✅ Ты участвуешь</div>':(ev.options||[]).map(o=>`<button class="btn alt" style="margin-top:8px" data-ev="${esc(ev.id)}:${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`:''}
+  <div class="k2-section-title"><h2>Быстрый доступ</h2><span>Всё под рукой</span></div><div class="k2-quick-grid">${k2Tile('data-tab="district"','🌆','Район','Город и мир')}${k2Tile('data-tab="work"','💼','Работа','Смены и заработок')}${k2Tile('data-more="pay"','💸','Кошелёк','Переводы')}${k2Tile('data-tab="player"','👥','Люди','Профиль и поиск')}${k2Tile('data-tab="shop"','🛒','Магазин','Предметы и рынок')}${k2Tile('data-shell="os"','◈','Kumar OS','Личная система')}</div>
+  <div class="k2-section-title"><h2>Твоя жизнь</h2><button class="k2-text-action" data-tab="more">Все разделы →</button></div>
+  <div class="card row"><div class="em">🐾</div><div class="grow"><h3>${esc(p.name||'Питомец')} · ур. ${fmt(p.level||1)}</h3><div class="bar" style="margin:6px 0"><div style="width:${k2Percent(100-(p.hunger||0))}%"></div></div><span class="mu">Сытость ${k2Percent(100-(p.hunger||0))}% · +${fmt(p.bonus)}% к замуту</span></div><button class="btn sm" data-do="pet_feed">🥙 60</button></div>
+  ${m.kebab_shop?`<button class="k2-tile k2-wide" data-more="business"><span class="k2-tile-icon">🥙</span><span class="k2-tile-copy"><b>Твоя кебабная</b><small>+${fmt(m.kebab_shop.napas)} 🚬 · +${fmt(m.kebab_shop.auth)} 🔥 / час</small></span>${k2Icon('arrow')}</button>`:''}
+  <details class="card k2-details"><summary>Инвентарь и гараж <span class="mu">${(m.badges||[]).length}</span></summary><div>${(m.badges||[]).map(b=>`<span class="tag">${esc(b)}</span>`).join('')||'<p class="mu">Инвентарь пуст</p>'}</div>${(m.garage||[]).map(c=>`<p>🚘 ${esc(c.name)} · ${esc(c.rarity)} · ${fmt(c.wait)} сек. · +${fmt(c.auth)} 🔥 ${c.broken?'🔧 сломана':''}</p>`).join('')}<p class="mu">Кебабов съедено: ${fmt(m.kebabs)} · Репутация: ${fmt(m.reputation)}</p><button class="btn alt" data-tab="shop">В магазин</button></details>`;
 }
+function viewDistrictHub(){return `<section class="k2-district-hero"><div class="k2-eyebrow">KUMAR / РАЙОН</div><h1>Твой мир.</h1><p>Развивай город, исследуй улицы и общайся с жителями.</p></section><div class="k2-section-title"><h2>Три стороны района</h2></div><div class="k2-hub-list">${k2Tile('data-tab="world"','🌍','Kumar World','Прогулки, дом, инвентарь и жители')}${k2Tile('data-tab="evo"','🏗️','Кумаргород','Восстановление города, здания и развитие')}${k2Tile('data-tab="city"','🏆','Рейтинг и бригады','Территории, игроки и командная жизнь')}${k2Tile('data-tab="kumreddit"','🍊','Kumreddit','Посты, новости и обсуждения')}${k2Tile('data-tab="contacts"','📇','Контакты','Диалоги, гараж и знакомые')}${k2Tile('data-more="fun"','🏘️','Жизнь района','Хата, газета, суд и коллекции')}</div>`}
+
 function viewMove(){
   const m=S.me,z=m.zamut,zs=S.z,c=S.c;
   const police=m.police?`<div class="card" style="border-color:var(--red)"><h3>🚨 Облава!</h3><p class="mu">Выбирай, как выкручиваться:</p>
@@ -858,7 +884,7 @@ function viewShop(){
   return seg('shop',[['shop','🛒 Магазин'],['market','🕶 Чёрный рынок']])+body;
 }
 function viewCity(){
-  const sub=S.sub.city,d=S.data[sub],m=S.me;let body=!d?'<div class="skel"></div>':'';
+  const sub=S.sub.city,d=S.data[sub],m=S.me;let body=!d?'<div class="skel"></div><button class="btn alt" data-refresh="1">Повторить загрузку</button>':'';
   if(d&&sub==='top')body=`<div class="card"><h2>🏆 Топ авторитетов</h2><p class="mu">Твоё место: #${d.rank||'—'} из ${d.total}</p>${d.top.map((r,i)=>`<div class="item" ${r.id===m.id?'style="background:#b8f23c14;margin:0 -8px;padding:10px 8px;border-radius:12px"':''}><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="rank-ava">${socialAvatar(r,true)}</div><div class="grow"><b>${renderPlayerName(r)}</b> ${r.badges.join('')}<div class="mu">${esc(r.title||'')} · ${r.balance!=null?'🚬 '+fmt(r.balance)+' · ':''}🌯 ${r.kebabs||0}</div></div><span class="num">🔥 ${fmt(r.authority)}</span></div>`).join('')}</div>`;
   if(d&&sub==='district')body=`<div class="card"><h2>📈 Рейтинг дня</h2><p class="mu">Кто больше поднял авторитет за сутки. Призы: 🥇 500 · 🥈 300 · 🥉 150</p>${d.top.length?d.top.map((r,i)=>`<div class="item"><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="rank-ava">${socialAvatar(r,true)}</div><div class="grow"><b>${renderPlayerName(r)}</b></div><span class="num" style="color:var(--grn)">+${fmt(r.gain)}</span></div>`).join(''):'<p class="mu">Пока тихо. Сходи на замут или закрой квест!</p>'}</div>`;
   if(d&&sub==='points')body=`<div class="card"><h2>🏙 Территории</h2><p class="mu">Свободная: ${d.cost} с личного баланса. Чужая: война, 300 из казны, босс/зам. Точка даёт казне +25 🚬 и +3 🔥 в час.</p>${d.points.map(p=>`<div class="item"><div class="grow"><b>${esc(p.name)}</b><div class="mu">${p.owner?esc(p.owner.emoji+' '+p.owner.name):'Свободна'}</div></div>${p.mine?'<span class="tag">Ваша</span>':`<button class="btn sm" data-cap="${esc(p.id)}" ${d.has_clan?'':'disabled'}>${p.owner?'⚔️ Война':'Захватить'}</button>`}</div>`).join('')}${d.has_clan?'':'<p class="mu">Сначала вступи в бригаду (/clan в чате).</p>'}</div>`;
@@ -937,7 +963,7 @@ function viewSocial(){
   if(mode==='moderation'){feed=d.reports.map(r=>`<div class="card">${socialAccount(r.target)}<p>${esc(r.reason)}</p><p class="mu">От ${esc(r.reporter.name)}</p>${r.post?`<button class="btn alt" data-social-open="${esc(r.post)}">Открыть пост</button>`:''}<button class="btn alt" data-social-action="moderate" data-report="${r.id}" data-decision="dismiss">Отклонить / восстановить</button>${r.post?`<button class="btn alt" data-social-action="moderate" data-report="${r.id}" data-decision="remove">Удалить пост</button>`:''}</div>`).join('')||'<div class="card">Жалоб нет.</div>';paging=d.report_pagination}
   return `<div class="card"><div class="row between"><h2>🍊 Kumreddit</h2>${reload}</div><p>Жизнь района и темы часа. Следующая тема через ${cd(d.next_topic)}</p><details><summary>Правила района</summary><p class="mu">Первый лайк другого игрока: +500 напасов и +150 авторитета; первый дизлайк: −1 авторитета. До 20 голосов в сутки от игрока и для автора, до 3 на одну пару. Повторные голоса и переключения меняют только рейтинг поста. Свои голоса и голоса за персонажей не дают авторитет. Не больше 5 постов в час, одинаковый текст — раз в сутки. Упоминание: @ID игрока (ID виден в профиле). Буст поднимает пост в обычной ленте на час; топы считаются по лайкам минус дизлайки.</p></details><details ${S.socialCompose?'open':''}><summary>✍️ Создать пост</summary><input id="social-title" maxlength="120" placeholder="Заголовок"><textarea class="social-input" id="social-text" rows="4" maxlength="2000" placeholder="О чём поговорим?"></textarea><label>Фото (JPEG / PNG)<input id="social-image" type="file" accept="image/jpeg,image/png"></label><label><input id="social-anonymous" type="checkbox" style="width:auto"> 🎭 Анонимно · ${d.anonymous_cost} напасов и ${d.anonymous_cost} авторитета</label><button class="btn" data-social-action="post">Опубликовать</button></details><div class="social-sections">${modes.map(([key,label])=>`<button class="btn alt sm" data-social-mode="${key}" ${mode===key?'style="color:var(--lime)"':''}>${label}</button>`).join('')}</div></div>${feed}${socialPages(paging)}`;
  }
- const p=d.profile,own=p.id==='p:'+S.me.id,tab=S.socialPanel||'posts';let body='';
+ const p=d.profile;if(!p)return '<div class="card">Профиль недоступен.</div>';const own=p.id==='p:'+S.me.id,tab=S.socialPanel||'posts';let body='';
  if(tab==='posts')body=p.posts.map(socialPost).join('')||'<div class="card">Постов пока нет.</div>';
  if(tab==='wall')body=`${p.posts.length?`<details><summary>Последние посты</summary>${p.posts.map(socialPost).join('')}</details>`:''}<div class="card"><h3>Стена ${esc(p.name)}</h3><textarea class="social-input" id="social-wall" rows="3" maxlength="500" placeholder="Оставить запись на стене…"></textarea><button class="btn" data-social-action="wall" data-target="${esc(p.id)}">Написать на стене</button>${p.wall.map(w=>`<div class="social-comment">${socialAccount(w.author)}<p class="social-text">${esc(w.text)}</p>${w.can_delete?`<button class="btn alt sm" data-social-action="wall_delete" data-target="${esc(p.id)}" data-id="${w.id}">Удалить запись</button>`:''}</div>`).join('')}</div>`;
  if(tab==='following')body=`<div class="card"><h3>Подписки</h3>${socialAccounts(p.following_accounts)}</div>${own?`<div class="card"><h3>Рекомендованные аккаунты</h3>${socialAccounts(d.recommendations)}</div>`:''}`;
@@ -1182,27 +1208,36 @@ function renderSearchResults(){
   if(S.searchLoading) return '<p class="mu">Ищем…</p>';
   if(!mode) return '<p class="mu">Поиск без учёта регистра. Пустой запрос — рекомендации.</p>';
   if(!list.length) return `<p class="mu">${mode==='search'?'Игрок не найден.':'Пока нет рекомендаций.'}</p>`;
-  return `<div class="search-results">${list.map(p=>`<div class="item" data-open-profile="${p.id}"><div class="rank-ava">${socialAvatar(p,true)}</div><div class="grow"><b>${renderPlayerName(p)}</b><div class="mu">${esc(p.title||'')}${p.authority!=null?' · 🔥 '+fmt(p.authority):''}${p.donor_label?' · '+esc(p.donor_label):''}</div></div></div>`).join('')}</div>`;
+  return `<div class="search-results">${list.map(p=>`<button type="button" class="item k2-search-result" data-open-profile="${esc(p.id)}"><div class="rank-ava">${socialAvatar(p,true)}</div><div class="grow"><b>${renderPlayerName(p)}</b><div class="mu">${esc(p.title||'')}${p.authority!=null?' · 🔥 '+fmt(p.authority):''}${p.donor_label?' · '+esc(p.donor_label):''}</div></div></button>`).join('')}</div>`;
 }
 
 async function runPlayerSearch(q){
-  S.playerSearch=q;
-  S.searchLoading=true;render();
-  const r=await api('search',{q:q||''});
+  const seq=(S.searchSeq||0)+1;S.searchSeq=seq;S.playerSearch=q;S.searchLoading=true;S.searchPlayers=[];S.searchMode='';render();
+  const r=await api('search',{_view:true,q:q||''});
+  if(S.searchSeq!==seq)return;
   S.searchLoading=false;
-  if(!r.ok){toast(r.msg||'Ошибка поиска','err');return}
-  S.searchPlayers=r.players||[];
-  S.searchMode=r.mode||(q?'search':'recommend');
-  if(r.msg)toast(r.msg);
-  render();
+  if(!r.ok){toast(r.msg||'Ошибка поиска','err');if(S.shell==='kumar'&&S.tab==='player')render();return}
+  S.searchPlayers=r.players||[];S.searchMode=r.mode||(q?'search':'recommend');
+  if(S.shell==='kumar'&&S.tab==='player')render();
 }
-
 async function loadGameProfile(targetId){
   const id=String(targetId||'').replace(/^p:/,'');
-  if(!id||!/^\d+$/.test(id)){S.gameProfile=null;return}
-  const r=await api('profile',{target:Number(id)});
-  if(r.ok&&r.profile){S.gameProfile=r.profile;S.gameProfileTarget=id}
-  else S.gameProfile=null;
+  if(!/^\d+$/.test(id))return;
+  const seq=(S.gameProfileSeq||0)+1;S.gameProfileSeq=seq;
+  S.gameProfile=null;S.gameProfileTarget=id;S.gameProfileError='';S.gameProfileLoading=true;render();
+  const r=await api('profile',{_view:true,target:id});
+  if(S.gameProfileSeq!==seq)return;
+  S.gameProfileLoading=false;
+  if(r.ok&&r.profile&&String(r.profile.id)===id)S.gameProfile=r.profile;
+  else S.gameProfileError=r.msg||'Не удалось загрузить профиль';
+  if(S.shell==='kumar'&&S.tab==='player')render();
+}
+function viewPlayer(){
+  const target=S.gameProfileTarget||String(S.me.id), own=target===String(S.me.id);
+  const title=own?'Мой профиль':'Профиль игрока';
+  const search=own?`<section class="card k2-search"><h3>Найти игрока</h3><form id="k2-player-search-form" class="search-box"><input id="player-search" aria-label="Ник или ID игрока" placeholder="Ник или ID игрока" maxlength="40" value="${esc(S.playerSearch||'')}"><button type="submit" class="btn alt sm">Найти</button></form>${renderSearchResults()}</section>`:'';
+  const profile=S.gameProfileLoading?'<div class="skel"></div>':S.gameProfileError?`<div class="card"><p>${esc(S.gameProfileError)}</p><button class="btn alt" data-k2-profile-retry="1">Повторить</button></div>`:renderGameProfileCard();
+  return `<div class="k2-section-title"><h1>${title}</h1>${!own?'<button class="k2-text-action" data-tab="player">Мой профиль</button>':''}</div>${profile}${own?`<div class="k2-quick-grid">${k2Tile('data-more="name"','🏷️','Ник','Изменить имя')}${k2Tile('data-more="appearance"','🎨','Стиль','Темы и значки')}${k2Tile('data-open-privacy="1"','🔒','Приватность','Видимость данных')}${k2Tile('data-tab="profile"','🍊','Kumreddit','Личная страница')}</div>${search}`:''}`;
 }
 
 function renderGamesBlock(g){
@@ -1215,19 +1250,14 @@ function renderGamesBlock(g){
     <div class="cr-hist">${last}</div>${ach}`;
 }
 function renderGameProfileCard(){
-  const g=S.gameProfile; if(!g||g.hidden) return g&&g.hidden?'<div class="card"><p class="mu">🔒 Профиль скрыт настройками приватности.</p></div>':'';
+  const g=S.gameProfile; if(S.tab==='profile'&&S.socialTarget!=='p:'+String(g?.id))return ''; if(!g||g.hidden) return g&&g.hidden?'<div class="card"><p class="mu">🔒 Профиль скрыт настройками приватности.</p></div>':'';
   const isSelf=Number(g.id)===Number(S.me&&S.me.id);
   return `<div class="card"><h3>🎮 Карточка игрока</h3>
-    <div class="row"><div class="ava ${g.donor_tier?`donor-${Math.min(4,Number(g.donor_tier))}`:''}">${esc((g.name||'?')[0].toUpperCase())}</div>
+    <div class="row">${socialAvatar(g)}
     <div class="grow"><b>${renderPlayerName(g)}</b><div class="mu">ID ${g.id}${g.registered_ts?` · с ${new Date(g.registered_ts*1000).toLocaleDateString('ru-RU')}`:''}</div>
     ${g.bio?`<p class="social-text">${esc(g.bio)}</p>`:''}</div></div>
-    <div class="game-profile-stats">
-      <div class="stat"><span>Авторитет</span><b>🔥 ${g.authority!=null?fmt(g.authority):'—'}</b></div>
-      <div class="stat"><span>Репутация</span><b>${g.reputation!=null?fmt(g.reputation):'—'}</b></div>
-      <div class="stat"><span>Замуты</span><b>${fmt(g.zamuts_done||0)}</b></div>
-      <div class="stat"><span>Дуэли</span><b>${fmt(g.duels_won||0)}</b></div>
-    </div>
-    ${renderGamesBlock(g)}
+    ${g.authority!=null?`<div class="game-profile-stats"><div class="stat"><span>Авторитет</span><b>🔥 ${fmt(g.authority)}</b></div><div class="stat"><span>Репутация</span><b>${g.reputation!=null?fmt(g.reputation):'—'}</b></div><div class="stat"><span>Замуты</span><b>${g.zamuts_done!=null?fmt(g.zamuts_done):'—'}</b></div><div class="stat"><span>Дуэли</span><b>${g.duels_won!=null?fmt(g.duels_won):'—'}</b></div></div>`:'<p class="mu">Статистика скрыта настройками приватности.</p>'}
+    ${g.authority!=null?renderGamesBlock(g):''}
     ${g.clan?`<p class="mu" style="margin-top:8px">🏴 ${esc(g.clan.emoji||'')} ${esc(g.clan.name||'')}</p>`:''}
     ${isSelf?`<button class="btn alt sm" style="margin-top:10px" data-open-privacy="1">🔒 Настройки приватности</button>`:''}
   </div>`;
@@ -1257,7 +1287,7 @@ async function loadInbox(){
   if(r.ok!==false){
     S.inboxItems=r.items||[];
     S.inboxPrefs=r.prefs||{};
-    if(S.me){S.me.unread_notifications=r.unread||0;S.me.notify_prefs=r.prefs||S.me.notify_prefs}
+    if(S.me){S.me.unread_notifications=r.unread||0;S.me.notify_prefs=r.prefs||S.me.notify_prefs;header()}
   }
   return r;
 }
@@ -1366,21 +1396,23 @@ function viewMore(){
   if(s==='titles')return `<div class="card"><h2>🏆 Титулы</h2>${m.titles.map(([t,n])=>`<div class="item"><div class="grow">${m.authority>=t?'✅':'🔒'} <b>${esc(n)}</b></div><span class="mu">от ${fmt(t)}${t?` · награда ${fmt((m.titles.findIndex(x=>x[0]===t))*500)} 🚬`:""}</span></div>`).join('')}</div><button class="btn alt" data-more="">← Назад</button>`;
   if(s==='name')return `<div class="card"><h2>🏷 Игровой ник</h2><input id="nick" maxlength="24" value="${esc(m.nickname)}" placeholder="Новый ник"><button class="btn" style="margin-top:10px" data-do="name">Сохранить</button></div><button class="btn alt" data-more="">← Назад</button>`;
   if(s==='pet'||s==='players')return viewGameplay();
-  const stLabel = m.role==='owner'?'👑 OWNER':m.role==='admin'?'🛡️ ADMIN':m.status==='premium'?'💎 PREMIUM':m.status==='vip'?'👑 VIP':'👤 Обычный';
   const menu = [
-    ['Игра',[['shop','🛒','Магазин','Предметы и чёрный рынок','tab'],['city','🏙','Район','Топ, территории, бригады','tab'],['world','🌍','Kumar World','Город, работа и общение','tab'],['players','👥','Игроки','Ограбления, союзы, задания, охота'],['duels','⚔️','Дуэли','Вызовы и принятие'],['fun','🏘','Жизнь района','Хата, газета, суд, коллекции и мемы']]],
-    ['Люди',[['profile','👤','Профиль','Моя страница и посты','tab'],['kumreddit','🍊','Kumreddit','Лента района','tab'],['contacts','📇','Контакты','Личные диалоги','tab']]],
+    ['Игра',[['district','🌆','Район','Kumar World, Кумаргород, рейтинг и бригады','tab'],['shop','🛒','Магазин','Предметы и чёрный рынок','tab'],['players','👥','Игроки','Союзы, задания и охота'],['duels','⚔️','Дуэли','Вызовы и принятие'],['fun','🏘','Жизнь района','Хата, газета, суд, коллекции']]],
+    ['Люди',[['player','👤','Мой профиль','Карточка, поиск и рекомендации','tab'],['kumreddit','🍊','Kumreddit','Лента района','tab'],['contacts','📇','Контакты','Личные диалоги','tab']]],
     ['Мой персонаж',[['pet','🐾','Питомец',p.name],['business','🥙','Кебабная','Улучшения, найм и зарплаты'],['titles','🏆','Титулы',m.title],['appearance','🎨','Оформление','Значки и темы'],['name','🏷','Игровой ник',m.name]]],
-    ['Деньги и статус',[['pay','💸','Переводы','Напасы другому игроку'],['history','📜','История баланса','Начисления и списания'],['privileges','👑','Привилегии','VIP / PREMIUM и бонусы']]],
-    ['Настройки',[['privacy','🔒','Приватность','Кто видит твой профиль','privacy']]]
+    ['Деньги и статус',[['pay','💸','Переводы','Напасы другому игроку'],['history','📜','История баланса','Начисления и списания'],['privileges','👑','Привилегии','VIP / PREMIUM и бонусы'],['donate','💎','Kumar Donate','Уровни поддержки','donate']]],
+    ['Настройки',[['privacy','🔒','Приватность','Кто видит твой профиль','privacy'],['os','◈','Kumar OS','Личные инструменты и автоматизации','shell'],['apk','⬇','Jarviss','Скачать приложение Android','apk'],['gate','⌂','Лаунчер','Все продукты Kumar','shell']]]
   ];
-  if(m.is_admin||m.is_owner) menu.unshift(['Управление',[['admin', m.is_owner?'👑':'🛡️', m.is_owner?'Панель Owner / Admin':'Админ-панель', 'Статусы, God Mode, анонсы']]]);
-  const moreAttr=r=>r[4]==='tab'?`data-tab="${r[0]}"`:r[4]==='privacy'?'data-open-privacy="1"':`data-more="${r[0]}"`;
-  const moreSections=menu.map(([t,items])=>`<div class="os-cat-title">${t}</div><div class="more-grid">${items.map(r=>`<button class="more-item" ${moreAttr(r)}><div class="more-icon">${r[1]}</div><div class="grow"><b>${r[2]}</b><div class="mu">${esc(r[3])}</div></div><span class="chev">›</span></button>`).join('')}</div>`).join('');
-  return `<div class="card"><div class="more-profile"><div class="ava">${(m.name||'?')[0]?.toUpperCase()||'?'}</div><div class="grow"><b>ID ${m.id}</b><p class="mu" style="margin:3px 0 0">Статус: ${stLabel}${m.custom_title?` · «${esc(m.custom_title)}»`:''}${m.temp_debuff?` <span class="mu">(${esc(m.temp_debuff)})</span>`:''}</p></div></div></div>
-  ${moreSections}
-  <p class="mu" style="margin:16px 4px 0">Команды в чате: /sushnyak, /salary, /alarm, /gen, /pic, /event.</p>`;
+  if(m.is_admin||m.is_owner)menu.push(['Управление',[['admin',m.is_owner?'👑':'🛡️',m.is_owner?'Панель Owner / Admin':'Админ-панель','Статусы, God Mode, анонсы']]]);
+  const moreAttr=r=>r[4]==='tab'?`data-tab="${r[0]}"`:r[4]==='privacy'?'data-open-privacy="1"':r[4]==='shell'?`data-shell="${r[0]}"`:r[4]==='donate'?'data-donate-open="1"':r[4]==='apk'?'data-apk-open="1"':`data-more="${r[0]}"`;
+  return `<div class="k2-section-title"><h1>Меню</h1><span>КУМАР 2.0</span></div><div class="k2-menu-search">${k2Icon('search')}<input id="k2-menu-search" aria-label="Поиск раздела" placeholder="Найти раздел" value="${esc(S.menuQuery||'')}" maxlength="60" autocomplete="off"></div><div id="k2-menu-list">${menu.map(([t,items])=>`<section class="k2-menu-group" data-k2-menu-group><h2 class="os-cat-title">${t}</h2><div class="more-grid">${items.map(r=>`<button class="more-item" ${moreAttr(r)} data-k2-menu-item><div class="more-icon">${r[1]}</div><div class="grow"><b>${r[2]}</b><div class="mu">${esc(r[3])}</div></div><span class="chev">›</span></button>`).join('')}</div></section>`).join('')}</div><p id="k2-menu-empty" class="card" hidden>Раздел не найден. Попробуй другое слово.</p>`;
 }
+function filterMenu(query){
+  const q=String(query||'').trim().toLocaleLowerCase('ru');let shown=0;
+  document.querySelectorAll('[data-k2-menu-group]').forEach(group=>{let n=0;group.querySelectorAll('[data-k2-menu-item]').forEach(item=>{const match=!q||item.textContent.toLocaleLowerCase('ru').includes(q)||group.querySelector('h2').textContent.toLocaleLowerCase('ru').includes(q);item.hidden=!match;if(match)n++});group.hidden=!n;shown+=n});
+  const empty=$('#k2-menu-empty');if(empty)empty.hidden=shown!==0;
+}
+
 function whLabel(w){return !w.shift_active?'▶ Начать смену':w.stage==='deliver'?'📦 Доставить коробку':'✋ Забрать коробку'}
 function viewWarehouse(){
  const w=S.warehouse?.warehouse||{};
@@ -1416,8 +1448,8 @@ function viewLg(){
   <p class="mu" style="margin-top:10px">Сегодня подметённых меток: <b id="lg-score">0</b> · Заработано: <b id="lg-earned">0</b> 🚬</p>
   </div>`;
 }
-function inWarehouse(){return S.tab==='work'&&S.sub.work==='warehouse'&&!!S.sub.mode}
-function inLg(){return S.tab==='work'&&S.sub.work==='lg'&&!!S.sub.mode}
+function inWarehouse(){return S.shell==='kumar'&&S.tab==='work'&&S.sub.work==='warehouse'&&!!S.sub.mode}
+function inLg(){return S.shell==='kumar'&&S.tab==='work'&&S.sub.work==='lg'&&!!S.sub.mode}
 const WORK_JOBS=[
  {id:'warehouse',icon:'📦',title:'Склад Кумара',tag:'28 🚬 за заказ + бонусы',desc:'Собирай заказы, доставляй их быстро и держи серию. Без дневного лимита.',art:'<div class="pv-stack"><span>📦</span><span>📦</span><span>🚚</span></div>',cls:'wh'},
  {id:'lg',icon:'🧹',title:'LG — Подметальщик',tag:'+200 🚬 / метка',desc:'Ходи по заводу и подметай грязные точки, пока мастер смены подгоняет.',art:'<i class="pv-dirt" style="left:18%;top:28%"></i><i class="pv-dirt" style="left:72%;top:62%"></i><i class="pv-dirt" style="left:56%;top:20%"></i><span class="pv-broom">🧹</span>',cls:'lg'}
@@ -1441,10 +1473,11 @@ function viewWork(){
   return `<div class="card"><h2>💼 Работа</h2><p class="mu">Выбери работу. Каждая открывается в отдельном окне.</p></div>
   <div class="work-list">${WORK_JOBS.map(j=>`<button class="work-job" data-work="${j.id}"><div class="work-preview ${j.cls}">${j.art}<span class="pv-cap">Открыть</span></div><div class="work-body"><b>${j.icon} ${j.title}</b><div><span class="tag">${j.tag}</span></div><p class="mu">${j.desc}</p></div></button>`).join('')}</div>`;
 }
-const VIEWS={world:viewWorld,home:viewHome,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
+const VIEWS={world:viewWorld,home:viewHome,district:viewDistrictHub,player:viewPlayer,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
 function render(){
   if(!S.me)return;
-  const app=$('#app');
+  const app=$('#app');app.dataset.shell=S.shell;app.dataset.tab=S.tab;document.body.dataset.shell=S.shell;
+  if(S.shell!=='kumar'){if(S.shell!=='os'){['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach(k=>document.documentElement.style.removeProperty(k));k2GameAccent(S.me);document.documentElement.style.fontFamily='';}if(RT.ws||RT.retryT||RT.status!=='idle')rtDisconnect();window.KumarLG?.unmount?.();$('#player-fab').style.display='none';$('#player-panel').classList.remove('on');}
   if(S.shell==='donate'){app.classList.remove('os-mode');$('#tabs').style.display='none';$('#top').style.display='none';if($('#player-fab'))$('#player-fab').style.display='none';if($('#player-panel'))$('#player-panel').classList.remove('on');$('#view').innerHTML=viewDonate(S.donate);return}
   if(S.shell==='gate'){
     app.classList.remove('os-mode');
@@ -1469,11 +1502,11 @@ function render(){
     return;
   }
   app.classList.remove('os-mode','os-low-power','os-overheated');
-  ['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach((k,i)=>document.documentElement.style.removeProperty(k));document.documentElement.style.fontFamily='';
+  ['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach(k=>document.documentElement.style.removeProperty(k));k2GameAccent(S.me);document.documentElement.style.fontFamily='';
   $('#tabs').style.display='';
   $('#top').style.display='';
   if($('#player-fab'))$('#player-fab').style.display='';
-  $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=VIEWS[S.tab]();if(S.tab!=='home')$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt sm" data-back="1" style="margin-bottom:12px">← Назад</button>');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>window.KumarWarehouse?.mount?.(),0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}setTimeout(()=>window.KumarRoulette?.mount?.(),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();if(S.tab==='world'&&S.worldRoom)setTimeout(()=>{bindRoomJoystick();rtRenderRoomActors()},0);const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
+  $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=(VIEWS[S.tab]||viewHome)();if(!TABS.some(t=>t[0]===S.tab))$('#view').insertAdjacentHTML('afterbegin',`<button class="k2-back" data-back="1">${k2Icon('back')} Назад</button>`);if(S.tab==='more'&&!S.sub.more)filterMenu(S.menuQuery||'');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>{k2Mount3D('warehouse')},0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}if(S.tab==='move'&&S.sub.move==='roulette')setTimeout(()=>k2Mount3D('roulette'),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();if(S.tab==='world'&&S.worldRoom)setTimeout(()=>{bindRoomJoystick();rtRenderRoomActors()},0);const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
@@ -1484,8 +1517,11 @@ function render(){
   if(S.tab==='more'&&S.sub.more==='admin'&&(S.me.is_admin||S.me.is_owner)&&!S.data.adminHub){loadAdminHub().then(()=>render());if(S.tab==='more'&&S.sub.more==='admin'&&(S.me.is_admin||S.me.is_owner)&&!S.evoAdmin)loadEvoAdmin().then(()=>render());if(!(S.adminPlayers&&S.adminPlayers.length))loadAdminPlayers().then(()=>render())}
 }
 async function need(key,path,force){
-  if(S.data[key]&&!force)return;
-  const r=await api(path);if(r.ok){S.data[key]=r;if(r.me)setMe(r.me,false);render()}
+  if(!path||(S.data[key]&&!force))return;
+  S.needPending=S.needPending||new Map();if(S.needPending.has(key))return S.needPending.get(key);
+  const context=()=>JSON.stringify([S.shell,S.tab,S.sub.shop,S.sub.city,S.sub.more,S.sub.world]);
+  const start=context();const request=(async()=>{const r=await api(path);if(r.ok){S.data[key]=r;if(r.me)setMe(r.me,false);if(start===context())render()}else if(start===context())toast(r.msg||'Не удалось загрузить раздел','err');return r})().finally(()=>S.needPending.delete(key));
+  S.needPending.set(key,request);return request;
 }
 function sheet(html){const s=$('#sheet');s.innerHTML=html?`<div>${html}</div>`:'';s.className=html?'on':''}
 $('#sheet').onclick=e=>{if(e.target.id==='sheet')sheet('')};
@@ -1595,10 +1631,12 @@ document.addEventListener('input',e=>{
   else if(t.id==='sl-bet'&&n>0){S.slBet=n;rememberBet('slots',n)}
   else if(t.id==='dk-amount'&&n>0){S.dk.amount=n;saveStore(DK_CFG_KEY,{amount:n})}
 });
+document.addEventListener('input',e=>{if(e.target.id==='k2-menu-search'){S.menuQuery=e.target.value;filterMenu(S.menuQuery)}});
+document.addEventListener('submit',e=>{if(e.target.id==='k2-player-search-form'){e.preventDefault();runPlayerSearch(($('#player-search')?.value||'').trim())}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-apk-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref],[data-durak-skin],[data-durak-skin-buy]');if(!b)return;const d=b.dataset;
   if(d.donateOpen){await openDonate();return}
-  if(d.donateBack){S.shell='gate';render();return}
+  if(d.donateBack){S.shell=S.donateFrom==='kumar'?'kumar':'gate';render();return}
   if(d.apkOpen){openLatestApk();return}
   if(d.donateBuy){const admin=!!(S.me&&(S.me.is_admin||S.me.is_owner));b.disabled=true;b.textContent='...';const r=await api(admin?'donate_free':'donate_invoice',{product:d.donateBuy});b.disabled=false;b.textContent=admin?'Получить бесплатно':d.donateBuy==='support'?'25 ⭐':d.donateBuy==='mecenat'?'100 ⭐':d.donateBuy==='vip'?'250 ⭐':'500 ⭐';if(r.ok){toast(r.msg||(admin?'Выдано бесплатно':'Счёт отправлен в чат'));S.donate=await api('donate');render();}else toast(r.msg||'Не удалось выполнить покупку','err');return}
   if(d.osAdminPick){
@@ -1748,9 +1786,9 @@ document.addEventListener('click',async e=>{
   }
   /* Gate / Kumar OS shell */
   if(d.shell){
-    if(d.shell==='gate'){S.shell='gate';S.osView='home';render();return}
-    if(d.shell==='kumar'){S.shell='kumar';header();tabs();render();return}
-    if(d.shell==='os'){S.shell='os';S.osView='home';await loadOs(true);render();return}
+    if(d.shell==='gate'){S.shell='gate';S.osView='home';scrollTo(0,0);render();return}
+    if(d.shell==='kumar'){S.shell='kumar';scrollTo(0,0);header();tabs();render();return}
+    if(d.shell==='os'){S.shell='os';S.osView='home';scrollTo(0,0);render();await loadOs(true);if(S.shell==='os')render();return}
   }
   if(d.osView){
     const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack',missions:'mission_hub',arena:'cyber_arena',games:'game_tools',exploit:'exploit_lab',ghost:'ghost_tools',crypto:'crypto_tracker',personal:'personal_kumar'};
@@ -1816,6 +1854,7 @@ document.addEventListener('click',async e=>{
   if(d.socialReply){S.socialReply={post:d.id,id:d.socialReply,name:d.name};S.socialOpen=d.id;return render()}
   if(d.socialUser){ksOpenProfile(d.socialUser);return}
   if(d.openProfile){ksOpenProfile(d.openProfile);return}
+  if(d.k2ProfileRetry){return loadGameProfile(S.gameProfileTarget||S.me.id)}
   if(d.playerSearch){const q=($('#player-search')?.value||'').trim();return runPlayerSearch(q)}
   if(d.openPrivacy){return sheet(renderPrivacySheet())}
   if(d.openInbox){await loadInbox();return sheet(renderInboxSheet())}
@@ -1927,7 +1966,7 @@ document.addEventListener('click',async e=>{
   if(d.evoBuylisted!==undefined)return evoCall('buy_listed',d.evoBuylisted);
   if(d.evoClaimEvent!==undefined)return evoCall('claim_event','-');
   if(d.evoOpen!==undefined){S.evoTab='city';S.evoSel=d.evoOpen;S.evoAmt='';return render()}
-  if(d.back!==undefined){const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:'home';S.prevTab='home';S.tab=t;scrollTo(0,0);hap();return render()}
+  if(d.back!==undefined){if(S.tab==='player'&&S.playerBackToOwn){S.playerBackToOwn=false;scrollTo(0,0);return loadGameProfile(S.me.id)}const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:DISTRICT_TABS.includes(S.tab)?'district':'home';S.prevTab='home';S.tab=t;if(t==='player'&&String(S.gameProfileTarget)!==String(S.me.id))return loadGameProfile(S.me.id);scrollTo(0,0);hap();return render()}
   if(d.moveGame!==undefined){S.sub.move=d.moveGame;S.sub.mode='';scrollTo(0,0);hap();if(d.moveGame==='crash')loadCrash();if(d.moveGame==='mines')loadMines();if(d.moveGame==='slots')loadSlots();if(d.moveGame==='durak')loadDurak();return render()}
   if(d.crashAct!==undefined)return crashAct(d.crashAct);
   if(d.minesAct!==undefined)return minesAct(d.minesAct);
@@ -1971,9 +2010,9 @@ document.addEventListener('click',async e=>{
   if(d.work!==undefined){S.sub.work=d.work;S.sub.mode='';if(d.work==='warehouse')S.warehouse=null;scrollTo(0,0);hap();return render()}
   if(d.worldSub!==undefined){S.sub.world=d.worldSub;scrollTo(0,0);hap();return render()}
   if(d.worldReconnect!==undefined){rtConnect(true);return}
-  if(d.tab){if(d.tab==='world')S.data.world=null;if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
+  if(d.tab){if(!Object.prototype.hasOwnProperty.call(VIEWS,d.tab))return;if(d.tab==='player'){if(S.tab!=='player')S.prevTab=S.tab;S.playerBackToOwn=false;S.tab='player';scrollTo(0,0);hap();return loadGameProfile(S.me.id)}if(d.tab==='more'){S.sub.more='';S.menuQuery=''}if(d.tab==='world')S.data.world=null;if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
-  if(d.more!==undefined){S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
+  if(d.more!==undefined){if(d.more==='admin'&&!(S.me.is_admin||S.me.is_owner))return;if(S.tab!=='more'){S.prevTab=S.tab;S.tab='more';scrollTo(0,0)}S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;rememberBet('casino',S.c.bet);hap();return render()}
   if(d.spin)return spin(d.spin);
   if(d.pol){const r=await act('police',{enc:S.me.police,action:d.pol});if(r.ok){S.policeShown=0;S.z=null;render()}return}
@@ -2051,18 +2090,18 @@ async function refreshBalance(){
   if(!S.me||S.busy||S.c.busy||S.z?.run||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
   // Фоновое обновление баланса не перерисовывает экраны с вводом и анимациями (Движ целиком, профиль, контакты).
   // Исключение: изменился признак облавы — от него зависит баннер на экране «Движ».
-  const management=['contacts','kumreddit','profile'].includes(S.tab)||S.tab==='more'&&['pay','duels','business','admin','fun'].includes(S.sub.more)||S.tab==='move';
+  const management=S.shell!=='kumar'||['contacts','kumreddit','profile','player'].includes(S.tab)||S.tab==='more'&&['pay','duels','business','admin','fun'].includes(S.sub.more)||S.tab==='move';
   const r=await api('me');
   if(r.ok&&!S.busy&&!S.c.busy&&!S.z?.run){
     const policeChanged=!!r.me.police!==!!(S.me&&S.me.police);
     setMe(r.me,!management||policeChanged);
   }
 }
-setInterval(()=>{if(!document.hidden&&['kumreddit','profile'].includes(S.tab)&&!S.busy&&!S.socialEditing&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))refreshSocial()},60000);
+setInterval(()=>{if(!document.hidden&&S.shell==='kumar'&&['kumreddit','profile'].includes(S.tab)&&!S.busy&&!S.socialEditing&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))refreshSocial()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBalance()});
 setInterval(()=>{if(!document.hidden)refreshBalance()},30000);
 setInterval(async()=>{
-  if(document.hidden||S.busy||S.tab!=='work'||S.sub.mode!=='multi'||!MP_GAMES[S.sub.work])return;
+  if(document.hidden||S.shell!=='kumar'||S.busy||S.tab!=='work'||S.sub.mode!=='multi'||!MP_GAMES[S.sub.work])return;
   const before=JSON.stringify([S.room,S.roomInvites]);
   const r=await api('rooms');if(!r.ok)return;
   applyRoomState(r);
@@ -2624,6 +2663,7 @@ async function loadEvo(){
   if(!first&&sig===S.evoSig)return;                   // данные не изменились — ничего не перерисовываем
   S.evoSig=sig;
   S.evo=r;
+  if(S.shell!=='kumar'||!['evo','world'].includes(S.tab))return;
   if(!first&&document.activeElement?.id==='evo-amount'){S.evoAmt=document.getElementById('evo-amount').value;return}  // не сбиваем ввод суммы
   S.evoQuiet=!first;                                  // фоновое обновление — без анимации появления
   const newest=(r.news||[])[0]?.ts||0;
@@ -3085,7 +3125,7 @@ function viewEvo(){
     ${S.evoTab==='build'||S.evoTab==='cabinet'?'':cityLifeCard()}
     ${evoTabs()}${S.evoTab==='build'?evoBuildView():S.evoTab==='cabinet'?evoCabinetView():evoCityView()}</div>`;
 }
-setInterval(()=>{if(!document.hidden&&S.tab==='evo'&&!S.busy)loadEvo()},30000);
+setInterval(()=>{if(!document.hidden&&S.shell==='kumar'&&S.tab==='evo'&&!S.busy)loadEvo()},30000);
 
 /* ========== LG И СКЛАД В МУЛЬТИПЛЕЕРЕ ========== */
 function whBoxTxt(b){return {pickup:'на приёмке',carried_pick:'несут на погрузку',staged:'на погрузке, ждёт загрузки',carried_load:'грузят в грузовик'}[b]||b}
@@ -3233,7 +3273,7 @@ setInterval(async()=>{
 /* Синхронизация смены на двоих: раз в 250 мс один запрос = моя позиция + позиция напарника */
 let syncInFlight=false;
 async function syncRoom(){
-  if(syncInFlight||document.hidden||S.tab!=='work'||S.sub.mode!=='multi')return;
+  if(syncInFlight||document.hidden||S.shell!=='kumar'||S.tab!=='work'||S.sub.mode!=='multi')return;
   if(S.sub.work==='warehouse'&&S.room&&S.room.players.length>=2){
     const p=window.KumarWarehouse?.pos?.();if(!p)return;
     syncInFlight=true;
@@ -3558,7 +3598,7 @@ async function handleDeepRoom(){
   if(!code)return;
   const r=await api('rooms',{action:'accept',code});
   if(!r.ok){toast(r.msg||'Приглашение не найдено','err');return}
-  applyRoomState(r);
+  if(!r.room)return;applyRoomState(r);S.shell='kumar';
   if(r.room.game==='nards'){S.tab='move';S.sub.move='nards';S.sub.mode='multi';return}
   if(r.room.game==='durak'){S.tab='move';S.sub.move='durak';S.sub.mode='multi';return}
   if(!MP_GAMES[r.room.game]){toast('Эта игра скоро появится','err');return}
@@ -3788,7 +3828,7 @@ try{Player.init()}catch(e){}
     if(i<3)$('#view').innerHTML=`<div class="card"><h2>Сервер просыпается…</h2><p class="mu">Первый запуск бывает долгим. Пробую ещё раз (${i+2}/4).</p></div>`;
   }
   if(!r||!r.ok){$('#view').innerHTML=`<div class="card"><h2>Не получилось войти</h2><p class="mu">${esc((r&&r.msg)||'Ошибка')}</p><button class="btn" onclick="location.reload()">Повторить</button></div>`;return}
-  S.skew=r.me.now-Date.now()/1000;S.me=r.me;S.shell='gate';await handleDeepRoom();header();render();
+  S.skew=r.me.now-Date.now()/1000;setMe(r.me,false);S.shell='gate';await handleDeepRoom();header();render();
 })();
 
 
@@ -3796,27 +3836,9 @@ try{Player.init()}catch(e){}
 function viewGate(){
   const username=String(S.me?.username||'').replace(/^@/,'').trim();
   const greeting=username?('@'+username):(S.me?.name||'друг');
-  return `<div id="gate">
-    <div class="gate-logo"><h1>KUMAR</h1><p>PERSONAL SYSTEM</p></div>
-    <div class="gate-hero"><img src="/launcher-photo" alt="Kumar launcher cover"><div class="gate-greeting">Здравствуй <span>${esc(greeting)}</span></div></div>
-    <div class="gate-card" data-shell="kumar">
-      <span class="arrow">→</span>
-      <h2>Кумар</h2>
-      <p>Игра, склад, район, магазин, Kumreddit и всё остальное.</p>
-    </div>
-    <div class="gate-card os" data-shell="os">
-      <span class="arrow">→</span>
-      <h2>Kumar OS</h2>
-      <p>Personal Control Center · модули, ИИ, автоматизации и тарифы.</p>
-    </div>
-    <div class="gate-card" data-apk-open="1" style="border:1px solid rgba(168,85,247,.45);background:linear-gradient(135deg,rgba(168,85,247,.16),rgba(59,130,246,.10))">
-      <span class="arrow">⬇</span><h2>🌐 Соцсеть</h2><p>Скачать актуальное приложение Kumar (APK).</p>
-    </div>
-    <div class="gate-card" data-donate-open="1" style="border:1px solid rgba(245,197,75,.35);background:linear-gradient(135deg,rgba(245,197,75,.13),rgba(115,78,190,.12))">
-      <span class="arrow">→</span><h2>💎 Донат</h2><p>Поддержать Kumar, получить эксклюзивные темы, рамки и статусы.</p>
-    </div>
-  </div>`;
+  return `<div id="gate" class="k2-gate"><div class="k2-gate-heading"><span class="k2-mark">K</span><div><h1>KUMAR <em>2.0</em></h1><p>Твой цифровой район</p></div></div><section class="gate-hero"><img src="/launcher-photo" alt="Кумар" decoding="async"><div class="gate-greeting">Здравствуй, <span>${esc(greeting)}</span></div></section><button class="gate-card k2-gate-primary" data-shell="kumar"><span class="k2-eyebrow">ОСНОВНОЕ ПРОСТРАНСТВО</span><h2>Войти в Кумар ${k2Icon('arrow')}</h2><p>Район · работа · персонаж · друзья</p></button><div class="k2-gate-grid"><button class="gate-card os" data-shell="os"><span class="k2-gate-icon">◈</span><h2>Kumar OS</h2><p>ИИ и личные инструменты</p></button><button class="gate-card" data-apk-open="1"><span class="k2-gate-icon">🌐</span><h2>Jarviss</h2><p>Приложение Android</p></button><button class="gate-card k2-donate-gate" data-donate-open="1"><span class="k2-gate-icon">💎</span><div><h2>Kumar Donate</h2><p>Статусы и поддержка проекта</p></div>${k2Icon('arrow')}</button></div><p class="k2-gate-footer">ОДНА ВСЕЛЕННАЯ · ТРИ ПРОДУКТА</p></div>`;
 }
+
 function viewDonate(data){
  const products=[
   ['support','💚','Support','7 дней · титул Support · зелёная рамка и лёгкое свечение',25],
@@ -3836,9 +3858,15 @@ function openLatestApk(){
   try{if(tg&&tg.openLink){tg.openLink(url);return}}catch(e){}
   window.open(url,'_blank');
 }
-/* Профили игроков раньше открывались в Kumar Social; сам экран удалён. */
-function ksOpenProfile(){toast('Профили и соцсеть теперь в приложении Kumar')}
-async function openDonate(){S.donate=await api('donate');S.shell='donate';render()}
+/* Игровые профили используют защищённое чтение /api/profile; виртуальные жители остаются в Kumreddit. */
+function ksOpenProfile(key){
+  const raw=String(key||'');
+  if(raw.startsWith('v:')){S.prevTab=S.tab;S.tab='profile';S.data.social=null;S.socialTarget=raw;S.socialLoading=false;S.socialEditing=false;S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;scrollTo(0,0);render();return}
+  const id=raw.replace(/^p:/,'');if(!/^\d+$/.test(id))return;
+  if(S.tab==='player'&&S.gameProfileTarget===id&&!S.gameProfileError)return;
+  if(S.tab==='player'){S.playerBackToOwn=S.gameProfileTarget===String(S.me.id)||!!S.playerBackToOwn}else{S.prevTab=S.tab;S.playerBackToOwn=false}S.tab='player';scrollTo(0,0);loadGameProfile(id);
+}
+async function openDonate(){S.donateFrom=S.shell;S.donate=await api('donate');S.shell='donate';scrollTo(0,0);render()}
 function planBadge(plan){
   const p=(plan||'free').toLowerCase();
   return `<span class="os-badge ${p}">${p.toUpperCase()}</span>`;
@@ -4606,4 +4634,21 @@ window.KumarLG=(()=>{
   function unmount(){running=false;cancelAnimationFrame(raf);raf=0}
   return{mount,unmount,setSpots,pos:()=>({x:px,y:py})};
 })();
-</script><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="this.onerror=null;var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';f.onload=function(){window.KumarWarehouse&&window.KumarWarehouse.mount()};document.head.appendChild(f)"></script><script src="/warehouse.js"></script><script src="/city_map.js"></script></body></html>
+
+let k2ThreePromise,k2ThreeRetryAfter=0;
+function k2Three(){
+ if(window.THREE)return Promise.resolve(true);
+ if(k2ThreePromise)return k2ThreePromise;
+ if(Date.now()<k2ThreeRetryAfter)return Promise.resolve(false);
+ const urls=['https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js','https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'];
+ const load=i=>new Promise(resolve=>{if(i>=urls.length)return resolve(false);const el=document.createElement('script');el.src=urls[i];const timer=setTimeout(()=>{el.remove();resolve(load(i+1))},12000);el.onload=()=>{clearTimeout(timer);resolve(!!window.THREE||load(i+1))};el.onerror=()=>{clearTimeout(timer);el.remove();resolve(load(i+1))};document.head.appendChild(el)});
+ k2ThreePromise=load(0).then(ok=>{if(!ok){k2ThreePromise=null;k2ThreeRetryAfter=Date.now()+30000}return ok});return k2ThreePromise;
+}
+async function k2Mount3D(kind){
+ // Mount controls immediately, then refresh once the renderer is available. If
+ // network fails, existing 2D/fallback controls continue to function.
+ const mount=()=>{if(S.shell!=='kumar')return;if(kind==='warehouse'&&inWarehouse())window.KumarWarehouse?.mount?.();if(kind==='roulette'&&S.tab==='move'&&S.sub.move==='roulette')window.KumarRoulette?.mount?.()};
+ if(window.THREE){mount();return}
+ mount();const ok=await k2Three();if(ok){document.querySelector('#warehouse-world .wh-warn')?.remove();mount()}
+}
+</script><script src="/warehouse.js"></script><script src="/city_map.js"></script></body></html>
