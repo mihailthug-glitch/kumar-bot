@@ -1,0 +1,109 @@
+/* Browser regression for the real HTML entry point, using only fake Telegram/API data.
+ * Run: npm install --no-save playwright && npx playwright install chromium
+ * Then: node test_kumar_miniapp2_browser.js (or set CHROMIUM_PATH).
+ */
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {chromium}=require('playwright');
+const root=__dirname;
+const now=Math.floor(Date.now()/1000);
+const base={id:123,name:'Тестовый игрок',username:'tester',balance:1234567,authority:2345678,now,role:'user',status:'none',donor_tier:4,title:'Легенда района',title_next:'Герой',title_pct:37,title_left:123,free_ts:now-1,pet:{name:'Кот',hunger:12,level:2,bonus:3},quest:{desc:'Доставь коробки',progress:2,target:5,reward_napas:1000},badges:['🚲'],garage:[],kebabs:10,reputation:2,unread_notifications:2,privacy:{},items:[],shop:[],ledger:[{reason:'Тест',money:12,authority:0,ts:now,balance:1234567}],titles:[[0,'Новичок']],zamut:{chance:50,wait:3,ready_ts:0,authority:2,reward_min:60,reward_max:100},notify_prefs:{},gold_rain:null};
+(async()=>{
+ const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ async function scenario(width,admin=false){
+  const page=await browser.newPage({viewport:{width,height:820},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  const errors=[],calls=[],external3d=[];let me={...base,is_owner:admin,role:admin?'owner':'user'};
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.route('**/*',async r=>{
+   const u=new URL(r.request().url());
+   if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:`window.Telegram={WebApp:{initData:'fixture',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},onEvent(){},HapticFeedback:{notificationOccurred(){},impactOccurred(){}}}}`});
+   if(u.hostname!=='test.kumar'){if(u.pathname.includes('three.min.js'))external3d.push(u.href);return r.abort()}
+   if(u.pathname==='/app')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'kumar_app.html'))});
+   if(u.pathname==='/warehouse.js'||u.pathname==='/city_map.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,u.pathname==='/warehouse.js'?'kumar_warehouse.js':'kumar_city_map.js'))});
+   if(u.pathname==='/launcher-photo')return r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(root,'kumar_launcher_hero.png'))});
+   const body=r.request().postDataJSON()||{};calls.push([u.pathname,body]);
+   let result={ok:true};
+   if(u.pathname==='/api/me')result.me=me;
+   else if(u.pathname==='/api/profile'){
+    assert.equal(body._view,true);const id=String(body.target);result.profile=id==='777'?{id:777,hidden:true,name:'Скрытый профиль'}:{id:Number(id),name:id==='123'?me.name:'Другая персона',avatar:'👤',title:'Игрок',authority:24,reputation:3,donor_tier:id==='123'?4:0};
+   }else if(u.pathname==='/api/search'){
+    assert.equal(body._view,true);result.players=[{id:777,name:'Скрытый профиль',avatar:'🔒',title:'Игрок'},{id:456,name:'Другая персона',avatar:'👤',title:'Игрок'}];result.mode='search';
+   }else if(u.pathname==='/api/free'){me={...me,now:now+1,free_ts:now+86400,balance:me.balance+10000};result={ok:true,me,msg:'Подгон получен'}}
+   else if(u.pathname==='/api/notifications')result={ok:true,items:[],unread:0,prefs:{}};
+   else if(u.pathname==='/api/warehouse')result={ok:true,warehouse:{level:1,balance:1234567,shift_active:false,message:'Склад готов'}};
+   else if(u.pathname==='/api/rating')result={ok:true,top:[],total:0,rank:null};
+   else if(u.pathname==='/api/music')result={ok:true,tracks:[]};
+   else if(u.pathname==='/api/os') result={ok:false,msg:'Тест: OS недоступна'};
+   else if(u.pathname==='/api/donate')result={ok:true,my:{},top:[]};
+   return r.fulfill({contentType:'application/json',body:JSON.stringify(result)});
+  });
+  await page.goto('https://test.kumar/app');
+  await page.getByRole('button',{name:/Войти в Кумар/}).waitFor();
+  assert.equal(await page.locator('#app').getAttribute('data-kumar-build'),'2.0');
+  if(width===390&&!admin)await page.screenshot({path:'/tmp/k2-gate.png',fullPage:true});
+  await page.getByRole('button',{name:/Войти в Кумар/}).click();
+  await page.getByText('Ежедневный подгон').waitFor();
+  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
+  assert.equal(overflow,false,'horizontal overflow on home '+width);
+  assert.equal(await page.locator('#tabs button').count(),5);
+  assert.equal(await page.locator('#tabs [aria-current="page"]').count(),1);
+  if(width===390&&!admin)await page.screenshot({path:'/tmp/k2-home.png',fullPage:true});
+  await page.locator('[data-do="free"]').click();
+  await page.getByRole('button',{name:'Получено'}).waitFor();
+  assert.equal(calls.filter(([p])=>p==='/api/free').length,1);
+  await page.locator('#tabs [data-tab="district"]').click();
+  await page.getByText('Твой мир.').waitFor();
+  assert.equal(await page.locator('button[data-tab="world"]').count(),1);
+  assert.equal(await page.locator('button[data-tab="evo"]').count(),1);
+  await page.locator('button[data-tab="city"]').click();
+  await page.getByText('Топ авторитетов').waitFor();
+  assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');
+  await page.locator('[data-back]').click();await page.getByText('Твой мир.').waitFor();
+  await page.locator('#tabs [data-tab="more"]').click();
+  await page.locator('#k2-menu-search').fill('история баланса');
+  assert.equal(await page.locator('[data-k2-menu-item]:visible').count(),1);
+  await page.locator('#k2-menu-search').fill('неизвестный раздел 123');
+  await page.locator('#k2-menu-empty').waitFor();
+  await page.locator('#k2-menu-search').fill('');
+  assert.equal(await page.locator('[data-more="admin"]').count(),admin?1:0);
+  if(width===390&&!admin)await page.screenshot({path:'/tmp/k2-menu.png',fullPage:true});
+  await page.locator('#top [data-more="history"]').click();
+  await page.getByRole('heading',{name:'📜 История баланса'}).waitFor();
+  await page.getByRole('button',{name:'Мой профиль',exact:true}).click();
+  await page.locator('#player-search').waitFor();
+  await page.locator('#player-search').fill('Тест');
+  await page.locator('#player-search').press('Enter');
+  await page.getByText('Другая персона').waitFor();
+  await page.locator('[data-open-profile="777"]').click();
+  await page.getByText('Профиль скрыт настройками приватности.',{exact:false}).waitFor();
+  await page.locator('[data-back]').click();
+  await page.locator('#player-search').waitFor();
+  await page.getByText('Другая персона').click();
+  await page.getByRole('heading',{name:'Профиль игрока'}).waitFor();
+  await page.getByText('Другая персона',{exact:true}).waitFor();
+  assert.equal(await page.locator('#player-search').count(),0);
+  await page.getByRole('button',{name:'Уведомления (2)'}).click();
+  await page.locator('#sheet.on').waitFor();
+  await page.locator('#sheet [data-ok]').click();
+  await page.locator('#top [data-shell="gate"]').click();
+  await page.getByRole('button',{name:/Войти в Кумар/}).waitFor();
+  assert.equal(await page.locator('#tabs').isVisible(),false);
+  await page.getByRole('button',{name:/Kumar Donate/}).click();
+  await page.getByRole('heading',{name:'💎 Kumar Donate'}).waitFor();
+  await page.locator('[data-donate-back]').click();
+  await page.getByRole('button',{name:/Войти в Кумар/}).waitFor();
+  assert.equal(external3d.length,0,'Three.js must not load before entering a 3D game');
+  await page.getByRole('button',{name:/Войти в Кумар/}).click();
+  await page.locator('#tabs [data-tab="work"]').click();
+  await page.locator('[data-work="warehouse"]').click();
+  await page.locator('[data-mode-set="solo"]').click();
+  await page.locator('#warehouse-interact[data-bound="1"]').waitFor();
+  assert.ok(external3d.length>0,'Three.js loads on demand');
+  await page.locator('#tabs [data-tab="home"]').click();
+  await page.getByText('Ежедневный подгон').waitFor();
+  assert.deepEqual(errors,[],'browser errors '+errors.join('; '));
+  await page.close();console.log(`PASS ${width}px ${admin?'owner':'player'}`);
+ }
+ try{await scenario(320);await scenario(390);await scenario(430,true);await scenario(768)}finally{await browser.close()}
+})().catch(err=>{console.error(err);process.exit(1)});

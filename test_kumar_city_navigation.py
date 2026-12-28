@@ -25,7 +25,9 @@ class KumarCityNavigationTests(unittest.TestCase):
         self.assertIn("data-world-room-close", HTML)
 
     def test_city_navigation_keeps_the_regular_app_shell(self):
-        self.assertIn("$('#tabs').style.display=ksChat?'none':''", HTML)
+        self.assertIn("$('#tabs').style.display=''", HTML)
+        self.assertIn("district:viewDistrictHub", HTML)
+        self.assertIn("const DISTRICT_TABS=['district','evo','world','city']", HTML)
         self.assertIn("if(d.tab==='evo')loadEvo()", HTML)
         self.assertIn("S.tab=d.tab", HTML)
 

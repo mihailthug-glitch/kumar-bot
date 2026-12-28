@@ -1512,12 +1512,15 @@ class KumarWebApi:
         clan = B.get_clan(econ.get("clan_id"))
         card["clan"] = self._clan_brief(clan) if clan else None
         card["profile_theme"] = str(econ.get("profile_theme") or "default")
-        card["items_count"] = len(econ.get("items") or [])
-        card["zamuts_done"] = int(econ.get("zamuts_done") or 0)
-        card["duels_won"] = int(econ.get("duels_won") or 0)
-        card["games"] = KM.stats_summary(econ)
-        card["slots"] = SL.view(econ)["stats"]
         priv_now = econ.get("privacy") or {}
+        # The public profile already honours show_stats for authority and
+        # reputation. Apply the same boundary to extended game statistics.
+        if priv_now.get("show_stats", True) or target == viewer or B.is_admin(viewer):
+            card["items_count"] = len(econ.get("items") or [])
+            card["zamuts_done"] = int(econ.get("zamuts_done") or 0)
+            card["duels_won"] = int(econ.get("duels_won") or 0)
+            card["games"] = KM.stats_summary(econ)
+            card["slots"] = SL.view(econ)["stats"]
         if priv_now.get("show_achievements", True) or target == viewer or B.is_admin(viewer):
             card["achievements"] = KM.achievements(econ) + SL.achievements(econ)
         if target == viewer or B.is_admin(viewer):

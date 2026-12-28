@@ -1,0 +1,38 @@
+name: Kumar Mini App checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Privacy and navigation contracts
+        run: |
+          python -m py_compile kumar_webapp.py
+          python -m unittest -v test_kumar_miniapp2 test_kumar_view_bridge test_kumar_street_events test_kumar_city_navigation test_kumar_launcher_apk
+      - name: Existing client contracts
+        run: |
+          for test in test_kumar_*.js; do
+            if [ "$test" != test_kumar_miniapp2_browser.js ]; then node "$test"; fi
+          done
+      - name: Browser fixture dependencies
+        run: npm install --no-save --no-audit --no-fund playwright@1.62.1 @sparticuz/chromium@158.0.1
+      - name: Test real Mini App entry point at mobile and desktop widths
+        run: |
+          export CHROMIUM_PATH="$(node --input-type=module -e "import chromium from '@sparticuz/chromium';console.log(await chromium.executablePath());")"
+          node test_kumar_miniapp2_browser.js
