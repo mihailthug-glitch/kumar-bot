@@ -46,6 +46,8 @@ from kumar_sushnyak import (
 
 from kumar_social import kumreddit_loop
 import kumar_webapp
+import kumar_monitor
+from aiogram.exceptions import TelegramBadRequest
 import kumar_chat
 import kumar_welcome
 import kumar_account_ai
@@ -146,6 +148,7 @@ MEMORY_FILE = "kumar_memory.json"
 BACKUP_FILE = "kumar_backups.json"
 MAX_BACKUPS = 3
 START_TIME = time.time()
+MONITOR = kumar_monitor.Monitor()
 
 BOT_VERSION = "3.8.0"
 _SUSHNYAK_MISSION_LOCKS: dict[str, asyncio.Lock] = {}
@@ -4303,6 +4306,7 @@ def build_admin_main_kb() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="💬 Чаты и переписки", callback_data="adm:chats")],
         [InlineKeyboardButton(text="💾 Бэкапы и откат (3 версии)", callback_data="adm:backups")],
         [InlineKeyboardButton(text="📡 Проверить пинг", callback_data="adm:ping")],
+        [InlineKeyboardButton(text="📊 Kumar Monitor", callback_data="adm:monitor")],
         [
             InlineKeyboardButton(text="🔄 Рестарт бота", callback_data="adm:restart_ask"),
             InlineKeyboardButton(text="🗑 Стереть память чата", callback_data="adm:wipe_ask"),
@@ -7097,8 +7101,41 @@ async def render_admin_backups_screen(banner: str = "") -> tuple[str, InlineKeyb
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+async def admin_monitor_callback(callback: types.CallbackQuery):
+    user = callback.from_user
+    message = callback.message
+    if not user or not kumar_monitor.allowed(LONG_TERM_MEMORY, user.id, OWNER_TELEGRAM_ID):
+        await callback.answer("⛔ Нет прав администратора.", show_alert=True)
+        return
+    if (not isinstance(message, types.Message) or message.chat.type != "private"
+            or message.chat.id != user.id):
+        await callback.answer("Открой /admin в личном чате с ботом.", show_alert=True)
+        return
+    await callback.answer("Проверяю состояние...")
+    text = await MONITOR.snapshot(
+        storage=STORAGE, bot=bot, webapp_url=WEBAPP_URL,
+        port=int(os.environ.get("PORT", 8080)), admin_log=ADMIN_ACTION_LOG,
+    )
+    # Roles can change while async probes are running.
+    if not kumar_monitor.allowed(LONG_TERM_MEMORY, user.id, OWNER_TELEGRAM_ID):
+        return
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Обновить", callback_data="adm:monitor")],
+        [InlineKeyboardButton(text="⬅️ Назад в админку", callback_data="adm:main")],
+    ])
+    try:
+        await message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    except TelegramBadRequest as exc:
+        # Cached snapshots can be identical to the already displayed message.
+        if "message is not modified" not in str(exc).lower():
+            raise
+
+
 @dp.callback_query(F.data.startswith("adm:"))
 async def admin_callback_handler(callback: types.CallbackQuery):
+    if callback.data == "adm:monitor":
+        await admin_monitor_callback(callback)
+        return
     user = callback.from_user
     if not user or not is_admin(user.id):
         await callback.answer("⛔ У тебя нет прав администратора! Введи /admin и пароль.", show_alert=True)
@@ -11251,6 +11288,7 @@ async def _acquire_instance_lock():
 async def main():
     global BOT_INFO, INSTANCE_LOCK
     INSTANCE_LOCK = await _acquire_instance_lock()
+    MONITOR.install()
     await discover_working_models()
     await load_memory_from_storage()
     STARTUP_COMPONENT_STATUS["Память"] = (
