@@ -7,7 +7,7 @@ import json
 from .decision import parse_decision
 
 
-async def choose_decision(attempts, *, total_seconds=18.0):
+async def choose_decision(attempts, *, total_seconds=18.0, on_selected=None):
     """Try configured providers sequentially, within one shared deadline."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + total_seconds
@@ -20,6 +20,8 @@ async def choose_decision(attempts, *, total_seconds=18.0):
             decision = parse_decision(raw)
             if not (decision.say.strip() or decision.actions):
                 raise ValueError("empty_decision")
+            if on_selected is not None:
+                on_selected(name)
             return raw
         except asyncio.CancelledError:
             raise
