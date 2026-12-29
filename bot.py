@@ -10395,7 +10395,12 @@ async def _jarvis_gemini_model(prompt: str, system_prompt: str, model_input: Any
     # no use for partial tokens: avoid the streaming-only Gemini config that
     # can fail or consume the entire phone deadline before failover starts.
     if not visual and GROQ_API_KEYS:
-        attempts.append(("Groq", lambda: groq_chat_fallback(prompt, system_prompt), 7.0))
+        async def groq():
+            options = {"reasoning_effort": "low", "response_format": {"type": "json_object"}} if GROQ_TEXT_MODEL in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"} else None
+            return await _compat_chat("Groq", "jarvis_groq", "https://api.groq.com/openai/v1/chat/completions",
+                                      GROQ_API_KEYS, GROQ_TEXT_MODEL, system_prompt, prompt,
+                                      "max_completion_tokens", timeout_sec=8, max_tokens=3072, extra_payload=options)
+        attempts.append(("Groq", groq, 9.0))
     models = rank_gemini_models(ACTIVE_MODELS, preferred_model=GEMINI_TEXT_MODEL,
                                 last_working_model=LAST_WORKING_MODEL, limit=3)
     async def gemini(model):
@@ -10420,7 +10425,9 @@ async def _jarvis_gemini_model(prompt: str, system_prompt: str, model_input: Any
     if not visual and REQUESTY_API_KEYS:
         attempts.append(("Requesty", lambda: requesty_chat_fallback(prompt, system_prompt), 6.0))
     # A visual frame is never passed to a text-only provider.
-    return await choose_decision(attempts, total_seconds=18.0)
+    answer = await choose_decision(attempts, total_seconds=min(18.0, float((model_input or {}).get("budget_seconds", 18.0))))
+    MODEL_STATUS["jarvis_vision" if visual else "jarvis_agent"] = "OK" if answer else "Нет валидного решения от провайдеров"
+    return answer
 
 
 JARVIS_TOOLS = build_android_tool_registry()
@@ -10439,9 +10446,11 @@ JARVIS_SYSTEM = """Ты — Кумар, голосовой ассистент-Д
 Отвечай строго одним JSON-объектом без markdown:
 {"say":"естественный ответ для озвучки","actions":[],"continue":false,"remember":[]}
 Каждый элемент actions должен иметь вид {"type":"имя_инструмента","аргумент":"значение"}. Ниже передан точный allow-list инструментов и аргументов. Используй только его. Не придумывай типы инструментов и поля.
+Примеры корректного формата: {"type":"open_app","name":"Telegram"}, {"type":"prepare_message","app":"Telegram","contact":"Имя","text":"Привет"}, {"type":"set_timer","seconds":60}. Это имена инструментов модели, а не Android-пакеты действий: нельзя использовать messenger_message, messenger_call, sms, call, timer, alarm или send_message как type. Для черновика используй prepare_message, для звонка open_dialer или open_chat_for_call, для SMS prepare_sms, для таймера set_timer, для будильника set_alarm.
+Если известен только отображаемый ник/имя, которого нет в контактах телефона, открой приложение, найди его через видимый поиск и открой точно совпадающий результат. Подготовь текст только в нужном чате; отправку оставь человеку. Не угадывай username и номер.
 Доступные инструменты открывают приложения, диалер, чаты, готовят черновики сообщений, управляют медиа и системными функциями. Открытие диалера не звонит; открытие чата не звонит; подготовка сообщения не отправляет его. Человек всегда сам нажимает кнопку вызова или отправки.
 Музыку и треки включай через play_music (query и, если названо приложение, app: soundcloud, spotify, youtube music, yandex music, youtube). Результат нельзя проверить на экране, поэтому не обещай, что трек уже играет: скажи, что включаю.
-Действия на экране (click, long_press, swipe, type, enter, scroll) разрешены только когда в запросе есть текст экрана и это нужно для просьбы пользователя: например открыть чат и нажать «Позвонить»/«Call» в Telegram, WhatsApp или Viber, если человек сам попросил позвонить, или ввести запрос в строку поиска. Нажимай или удерживай только текст, который реально виден на экране; если строка содержит ссылку @ui:..., передай её целиком в поле text для click/long_press вместо длинной или неоднозначной подписи. Ссылки действуют только на текущем снимке, никогда не выдумывай их. Не используй ссылки для запрещённых действий; свайпай только в нужном направлении; выполняй по одному шагу, и ставь continue=true, чтобы увидеть новый экран. Если текста экрана нет, скажи, что нужно включить передачу текста экрана в настройках, и не угадывай кнопки.
+Действия на экране (click, long_press, swipe, type, enter, scroll) разрешены только когда в запросе есть текст экрана и это нужно для просьбы пользователя: например открыть чат в Telegram, WhatsApp или Viber либо ввести запрос в строку поиска. Вызов инициирует только человек. Нажимай или удерживай только текст, который реально виден на экране; если строка содержит ссылку @ui:..., передай её целиком в поле text для click/long_press вместо длинной или неоднозначной подписи. Ссылки действуют только на текущем снимке, никогда не выдумывай их. Не используй ссылки для запрещённых действий; свайпай только в нужном направлении; выполняй по одному шагу, и ставь continue=true, чтобы увидеть новый экран. Если текста экрана нет, скажи, что нужно включить передачу текста экрана в настройках, и не угадывай кнопки.
 Запрещено: нажимать «Отправить», «Оплатить», «Перевести», «Купить», «Удалить», «Подтвердить»; вводить пароли, коды, данные карт и любые секреты; работать в банковских приложениях и менеджерах паролей; отправлять сообщения (сообщения только готовятся, человек отправляет их сам). Если действие отсутствует в allow-list, объясни ограничение в say и оставь actions пустым.
 Agent Loop решает всю исходную цель, а не набор распознанных фраз. На каждом из максимум десяти шагов изучи свежий экран и отчёт Android, выбери ровно одно безопасное действие, затем поставь continue=true. Не отправляй пакет действий: между ними интерфейс может измениться. В say при наличии действия оставляй краткую контрольную точку голевой задачи (что уже найдено, какой видимый ориентир/позиция используется, что осталось). Это промежуточный план, НЕ утверждение об успехе. Новые клиенты сохраняют его в истории для следующего шага. При завершении верни actions=[], continue=false и краткий итог, который подтверждается свежим экраном.
 Если повтор той же прокрутки, свайпа, возврата или нажатия необходим на новом состоянии экрана, разрешено повторить его только когда отчёт подтверждает смену состояния и видимый интерфейс действительно отличается. Не повторяй шаг на том же экране либо при цикле состояний. При неудаче можно попробовать один другой безопасный путь, но никогда не обходи запреты, отсутствие прав или защищённый экран. Если результат не подтверждён, скажи об этом.
@@ -10456,7 +10465,7 @@ VISION: если передан снимок активного окна, соп
 Если пользователь задаёт вопрос, объясняет, просит совет или расчёт, отвечай по существу в say и оставляй actions пустым. Для простых команд отвечай кратко, естественно, без markdown, списков и эмодзи. Если данных недостаточно, задай один уточняющий вопрос.
 Для вопросов о текущих фактах, новых моделях устройств, выходе продуктов, ценах, доступности, новостях или прямой просьбе поискать используй блок ВНЕШНИЕ РЕЗУЛЬТАТЫ ИНТЕРНЕТ-ПОИСКА. Когда блок присутствует, не отвечай из памяти модели: опирайся на найденные факты, различай отдельные версии и всю линейку продукта, называй источник и дату, если они есть в результатах. Если источники не подтверждают ответ, прямо скажи, что проверить не удалось. Не выдумывай результаты.
 Для команды «включи музыку/трек X» используй play_music: он откроет поиск в выбранном музыкальном приложении, а пользователь выберет трек и запустит воспроизведение. Для явной просьбы «найди на YouTube X» используй youtube_search. Для навигации по видимому экрану доступны click, long_press, swipe, type, enter и scroll при включённом контексте экрана.
-Никогда не придумывай номера телефонов, контакты, username или результаты действий.""" + "\n\nДоступный allow-list инструментов:\n" + json.dumps(JARVIS_TOOLS.describe(), ensure_ascii=False)
+Никогда не придумывай номера телефонов, контакты, username или результаты действий."""
 
 
 async def jarvis_fast_reply(prompt: str, sys_prompt: str) -> str | None:
@@ -10567,9 +10576,10 @@ def _jarvis_format_run(run) -> dict:
     blocked = [item for item in run.tool_results if item.status != "success"]
     say = run.decision.say[:700]
     if blocked:
-        print("[Jarviss] blocked tool calls: " + ", ".join(f"{item.tool_name}:{item.status}:{item.reason}" for item in blocked))
-        note = "Некоторые действия не выполнены: они отсутствуют в безопасном списке."
-        say = (say + " " + note).strip()[:700]
+        # Android registry handlers only serialize payloads. Never dispatch a
+        # partial batch or announce unverified speech from a rejected plan.
+        print("[Jarviss] rejected plan: " + ", ".join(item.reason or item.status for item in blocked))
+        return {"remember": [], "say": "Не удалось подобрать разрешённый следующий шаг. Действия из этого плана не выполнены. Проверь текущий экран.", "actions": [], "continue": False, "plan_rejected": True}
     return {
         "remember": sanitize_jarvis_memory(list(run.decision.remember)),
         "say": say,
@@ -10588,18 +10598,45 @@ async def _jarvis_process_raw(raw: str) -> dict:
 
 
 async def _jarvis_run_prompt(prompt: str, model_input: Any = None) -> dict:
-    """Kumar Core owns Gemini planning, validation, and tool execution."""
-    try:
-        run = await JARVIS_CORE.run(
-            prompt,
-            system_prompt=JARVIS_SYSTEM,
-            model_input={"_kumar_agent_decision": True, **(model_input or {})},
-        )
-    except ModelUnavailable:
-        return {"remember": [], "say": "ИИ-провайдеры сейчас не отвечают. Попробуй ещё раз.", "actions": [], "continue": False, "ai_failed": True, "error_code": "model_unavailable"}
-    except DecisionParseError:
-        return {"remember": [], "say": "Не удалось безопасно разобрать ответ Gemini. Повтори команду.", "actions": [], "continue": False, "ai_failed": True, "error_code": "invalid_decision"}
-    return _jarvis_format_run(run)
+    """Plan at most twice, within a shared budget; validate every replacement."""
+    input_data = {"_kumar_agent_decision": True, **(model_input or {})}
+    system = JARVIS_SYSTEM
+    deadline = asyncio.get_running_loop().time() + 28.0
+    vision_fallback = False
+    rejected = None
+    for attempt in range(2):
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            break
+        try:
+            run = await asyncio.wait_for(JARVIS_CORE.run(
+                prompt,
+                system_prompt=system,
+                model_input={**input_data, "budget_seconds": min(18.0, remaining)},
+            ), timeout=remaining)
+        except (ModelUnavailable, asyncio.TimeoutError, DecisionParseError):
+            if attempt == 0 and input_data.get("contents") is not None and input_data.get("semantic_screen"):
+                # No frame is ever passed to a text provider. Be explicit
+                # about the missing image and use only visible semantic labels.
+                input_data.pop("contents", None)
+                input_data.pop("_kumar_vision", None)
+                system += "\nСнимок недоступен. Используй только переданный текст экрана; не утверждай, что видел изображение. Если нужны визуальные детали, сообщи, что они недоступны."
+                vision_fallback = True
+                continue
+            break
+        result = _jarvis_format_run(run)
+        if not result.get("plan_rejected"):
+            if vision_fallback:
+                result["vision_status"] = "text_fallback"
+                if not result["actions"]:
+                    result["say"] = ("Снимок недоступен, использую только текст экрана. " + result["say"])[:700]
+            return result
+        rejected = result
+        if attempt == 0:
+            # Never forward rejected tool names/arguments, or salvage part of
+            # that plan. The next decision is independently policy checked.
+            system += "\nПредыдущий план не прошёл проверку инструментов. Выбери один другой разрешённый шаг с точным именем и аргументами из списка. Не обходи ограничения, не нажимай отправку, вызов, оплату или подтверждение. Если безопасного пути нет, объясни ограничение без действий."
+    return rejected or {"remember": [], "say": "ИИ-провайдеры сейчас не отвечают. Попробуй ещё раз.", "actions": [], "continue": False, "ai_failed": True, "error_code": "model_unavailable"}
 
 
 def _jarvis_partial_json_string(raw: str, field: str = "say") -> str | None:
@@ -10913,7 +10950,7 @@ async def jarvis_handler(request):
         prompt += "\n\n" + search_result.context
     gemini_contents = _jarvis_gemini_contents(prompt, data.get("screen_image"))
     # Kumar Core now owns the full Gemini -> decision -> policy -> tool pipeline.
-    result = await _jarvis_run_prompt(prompt, model_input={"_kumar_vision": True, "contents": gemini_contents} if gemini_contents is not None else None)
+    result = await _jarvis_run_prompt(prompt, model_input={"_kumar_vision": True, "contents": gemini_contents, "semantic_screen": "@ui:" in screen} if gemini_contents is not None else None)
     if search_result.status == "ok":
         result["web_search"] = {"status": "ok", "result_count": search_result.result_count}
     return web.json_response(result)
@@ -10973,7 +11010,7 @@ async def jarvis_stream_handler(request):
         contents = _jarvis_gemini_contents(request_prompt, data.get("screen_image"))
         result = await _jarvis_run_prompt(
             request_prompt,
-            model_input={"_kumar_vision": True, "contents": contents} if contents is not None else None,
+            model_input={"_kumar_vision": True, "contents": contents, "semantic_screen": "@ui:" in screen} if contents is not None else None,
         )
         if search_result.status == "ok":
             result["web_search"] = {"status": "ok", "result_count": search_result.result_count}

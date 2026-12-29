@@ -214,3 +214,67 @@ class AgentEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"ai_failed":true', body)
         self.assertIn('"error_code":"model_unavailable"', body)
         self.assertIn('"actions":[]', body)
+
+class AgentRepairTests(unittest.IsolatedAsyncioTestCase):
+    def endpoint(self, model):
+        import ast
+        import asyncio
+        import json
+        from pathlib import Path
+        from typing import Any
+        from kumar_core.android_tools import build_android_tool_registry
+        from kumar_core.decision import DecisionParseError
+        from kumar_core.memory import sanitize_memory_suggestions
+        names = {"_jarvis_format_run", "_jarvis_run_prompt", "sanitize_jarvis_actions", "sanitize_jarvis_memory",
+                 "JARVIS_ACTION_FIELDS", "JARVIS_ACTION_NUMBERS", "JARVIS_ACTION_FLAGS", "JARVIS_ACTION_NO_ARGS"}
+        nodes = [n for n in ast.parse(Path("bot.py").read_text()).body
+                 if getattr(n, "name", None) in names or
+                 isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in n.targets)]
+        env = dict(asyncio=asyncio, json=json, Any=Any, ModelUnavailable=ModelUnavailable,
+                   DecisionParseError=DecisionParseError, JARVIS_SYSTEM="Test agent",
+                   JARVIS_CORE=KumarCore(model, build_android_tool_registry()),
+                   sanitize_memory_suggestions=sanitize_memory_suggestions)
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "bot.py", "exec"), env)
+        return env["_jarvis_run_prompt"]
+
+    async def test_invalid_wire_name_is_replanned_without_dispatching_partial_batch(self):
+        import json
+        calls = []
+        async def model(prompt, system, model_input=None):
+            calls.append(system)
+            actions = ([{"type":"open_app","name":"Settings"}, {"type":"messenger_message","app":"Telegram","text":"test"}]
+                       if len(calls) == 1 else [{"type":"open_app","name":"Telegram"}])
+            return json.dumps({"say":"plan", "actions":actions,"continue":True})
+        result = await self.endpoint(model)("Open messenger and prepare message")
+        self.assertEqual(result["actions"], [{"type":"open_app","name":"Telegram"}])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("не прошёл проверку", calls[1])
+
+    async def test_repeated_forbidden_action_never_dispatches_or_claims_success(self):
+        async def model(*args, **kwargs):
+            return '{"say":"Sent!","actions":[{"type":"send_message","text":"test"}],"remember":["false success"],"continue":true}'
+        result = await self.endpoint(model)("Send a message")
+        self.assertTrue(result["plan_rejected"])
+        self.assertEqual(result["actions"], [])
+        self.assertEqual(result["remember"], [])
+        self.assertFalse(result["continue"])
+        self.assertNotIn("Sent!", result["say"])
+
+    async def test_vision_fallback_is_text_only_and_marked(self):
+        calls = []
+        async def model(prompt, system, model_input=None):
+            calls.append((system, model_input))
+            if model_input.get("contents"):
+                return None
+            return '{"say":"Open app","actions":[{"type":"open_app","name":"Telegram"}]}'
+        result = await self.endpoint(model)("Open messenger", {"_kumar_vision":True,"contents":object(),"semantic_screen":True})
+        self.assertEqual(result["vision_status"],"text_fallback")
+        self.assertNotIn("contents",calls[1][1])
+        self.assertIn("Снимок недоступен",calls[1][0])
+        self.assertEqual(result["actions"], [{"type":"open_app","name":"Telegram"}])
+
+    async def test_draft_is_valid_for_lowercase_localized_messenger(self):
+        async def model(*args, **kwargs):
+            return '{"say":"Draft","actions":[{"type":"prepare_message","app":"телеграмм","contact":"Test","text":"Hi"}]}'
+        result = await self.endpoint(model)("Prepare a Telegram draft")
+        self.assertEqual(result["actions"], [{"type":"messenger_message","app":"Telegram","contact":"Test","text":"Hi"}])
