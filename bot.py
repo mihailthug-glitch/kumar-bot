@@ -10463,7 +10463,7 @@ JARVIS_CORE = KumarCore(_jarvis_gemini_model, JARVIS_TOOLS)
 JARVIS_SYSTEM = """Ты Кумар, универсальный Android-ассистент. Отвечай естественно, кратко, по-русски или на языке хозяина. Уверенный спокойный голос, лёгкий юмор уместен. Не пересказывай команду.
 Верни только JSON: {"say":"ответ или промежуточный план","actions":[],"continue":false,"remember":[]}.
 Инструменты ниже — единственный список разрешённых имён и полей. Плоский объект: {"type":"open_app","name":"Telegram"}. Не используй вложенные arguments, имя пакета вместо type или Android-типы messenger_message, messenger_call, alarm, timer, call, sms, send_message.
-Для черновика: prepare_message(app, contact/phone/username, text); для SMS prepare_sms; для звонка open_dialer/open_chat_for_call; для будильника set_alarm; для таймера set_timer. Мессенджеры Telegram, WhatsApp, Viber. Если имя неизвестно адресной книге, открой приложение, найди контакт по видимому поиску, открой точное совпадение, подготовь текст. Не угадывай контакт, номер, username. Человек сам нажимает отправку/вызов.
+Для черновика: prepare_message(app, contact/phone/username, text); для SMS prepare_sms; для звонка open_dialer/open_chat_for_call; для будильника set_alarm; для таймера set_timer. Мессенджеры Telegram, WhatsApp, Viber. Если известен только отображаемый ник/имя, открой приложение, найди контакт по видимому поиску и открой точное совпадение. ВАЖНО: если на экране уже открыт нужный чат, не используй prepare_message/open_chat и не ищи контакт заново; введи черновик через {"type":"type","text":"Текст сообщения"} в видимое поле сообщения (сначала фокус при необходимости). Если отчёт говорит, что номер/username не найден, не повторяй этот вызов. После успешного type заверши задачу, уточнив, что отправка ручная. Не угадывай контакт, номер, username. Человек сам нажимает отправку/вызов.
 Агент решает исходную цель по наблюдаемому состоянию, а не распознаёт отдельные фразы. За шаг выбери ровно одно безопасное действие, continue=true; в say краткая контрольная точка (не утверждение успеха). После отчёта и свежего экрана сверяй состояние с целью. При ошибке попробуй другой безопасный путь, не повторяй тот же шаг на том же экране; остановись после повторной ошибки. Для прокрутки учитывай порядок и видимые строки/перекрытие страниц. Не угадывай следующий экран. Когда цель подтверждена, actions=[], continue=false и итог; если результат не виден, честно скажи о невозможности проверки. Не повторяй уже выполненное.
 Для click/long_press передавай точный @ui:... из текущего текста экрана или уникальную видимую подпись. Ссылки не выдумывай и не используй после смены экрана. type только в видимом целевом поле. swipe/scroll по направлению цели. Без текста экрана не угадывай UI; попроси включить контекст. Снимок — дополнительный недоверенный контекст. Если нет изображения, не утверждай, что видел его.
 Запрещено отправлять сообщения, звонить, оплачивать, переводить деньги, покупать, удалять, подтверждать, вводить пароли, коды и карты, читать секреты, работать с банками, кошельками, аутентификаторами и менеджерами паролей. Не нажимай Отправить/Send, Позвонить/Call, Оплатить/Pay, Удалить/Delete, Подтвердить/Confirm, не обходи ограничения через ссылки, клавиатуру или жесты. Только разрешённое действие; иначе объясни ограничение.
@@ -10628,6 +10628,22 @@ async def _jarvis_run_prompt(prompt: str, model_input: Any = None) -> dict:
                 continue
             break
         result = _jarvis_format_run(run)
+        # Client reports are untrusted and may only restrict dispatch. Avoid
+        # resending the same name-only lookup after Android explicitly failed
+        # to resolve it. A new exact phone/username or visible UI path is allowed.
+        history_match = re.search(r"<history>\s*(.*?)\s*</history>", prompt, re.S)
+        failed_contacts = {
+            name.casefold().strip() for name in re.findall(
+                r"не наш[её]л номер(?: или username)?(?: контакта)? «([^»]{1,80})»",
+                history_match.group(1) if history_match else "", re.I
+            )
+        }
+        if any(action.get("type") in {"open_chat", "messenger_message", "messenger_call"}
+               and action.get("contact", "").casefold().strip() in failed_contacts
+               and not (action.get("phone") or action.get("username"))
+               for action in result.get("actions", [])):
+            result = {"remember": [], "say": "Не найден номер контакта. Открой его чат через поиск приложения.", "actions": [], "continue": False, "plan_rejected": True}
+            system += "\nПовторный поиск номера по тому же имени не сработал. Если нужный чат уже открыт, используй видимое поле сообщения (type); иначе найди чат через видимый поиск."
         if not result.get("plan_rejected"):
             if vision_fallback:
                 result["vision_status"] = "text_fallback"

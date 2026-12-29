@@ -220,6 +220,7 @@ class AgentRepairTests(unittest.IsolatedAsyncioTestCase):
         import ast
         import asyncio
         import json
+        import re
         from pathlib import Path
         from typing import Any
         from kumar_core.android_tools import build_android_tool_registry
@@ -230,7 +231,7 @@ class AgentRepairTests(unittest.IsolatedAsyncioTestCase):
         nodes = [n for n in ast.parse(Path("bot.py").read_text()).body
                  if getattr(n, "name", None) in names or
                  isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in n.targets)]
-        env = dict(asyncio=asyncio, json=json, Any=Any, ModelUnavailable=ModelUnavailable,
+        env = dict(asyncio=asyncio, json=json, re=re, Any=Any, ModelUnavailable=ModelUnavailable,
                    DecisionParseError=DecisionParseError, JARVIS_SYSTEM="Test agent",
                    JARVIS_CORE=KumarCore(model, build_android_tool_registry()),
                    sanitize_memory_suggestions=sanitize_memory_suggestions)
@@ -314,3 +315,17 @@ class AgentQuotaTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("open_app",answer)
         self.assertEqual([x[0][4] for x in calls],["openai/gpt-oss-120b","openai/gpt-oss-20b"])
         self.assertTrue(all(x[1]["max_tokens"]==1200 and x[1]["model_rate_limit"] for x in calls))
+
+class AgentChatRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    endpoint = AgentRepairTests.endpoint
+    async def test_unresolved_contact_is_not_repeated_after_failure(self):
+        import json
+        calls=[]
+        async def model(prompt, system, model_input=None):
+            calls.append(system)
+            action = {"type":"prepare_message","app":"Telegram","contact":"QA Test","text":"Hello"} if len(calls)==1 else {"type":"type","text":"Hello"}
+            return json.dumps({"say":"draft","actions":[action],"continue":True})
+        result = await self.endpoint(model)("Draft message\n<history>\nШаг 4 messenger_message: не нашёл номер или username контакта «QA Test»: проверь контакт и разрешения\n</history>")
+        self.assertEqual(result["actions"],[{"type":"type","text":"Hello"}])
+        self.assertEqual(len(calls),2)
+        self.assertIn("Повторный поиск номера",calls[1])
