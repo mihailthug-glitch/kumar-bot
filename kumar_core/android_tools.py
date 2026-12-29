@@ -303,7 +303,7 @@ def build_android_tool_registry() -> ToolRegistry:
     # On-screen actions work only with screen context enabled on the phone. The phone blocks banking apps,
     # password fields and pressing Enter in messengers; sending/paying/deleting targets are refused here too.
     risky_click = re.compile(
-        r"отправ|send|оплат|pay|перевод|перевест|transfer|удал|delete|купить|buy|заказать|подтверд|confirm|парол|password",
+        r"отправ|send|оплат|pay|перевод|перевест|transfer|удал|delete|купить|buy|заказать|подтверд|confirm|парол|password|позвон|вызов|звонок|videocall|video call|voice call|\bcall\b|zadzwoń",
         re.IGNORECASE,
     )
 

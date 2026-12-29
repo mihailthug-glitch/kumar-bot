@@ -102,11 +102,11 @@ class AndroidToolBridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_risky_click_targets_are_refused_but_safe_ui_actions_work(self):
         registry = build_android_tool_registry()
-        for label in ("Оплатить", "Отправить", "Send", "Удалить чат", "Confirm payment"):
+        for label in ("Оплатить", "Отправить", "Send", "Удалить чат", "Confirm payment", "Позвонить", "Call", "Video call"):
             self.assertFalse((await registry.execute(ToolCall("click", {"text": label}))).ok, label)
-        ok = await registry.execute(ToolCall("click", {"text": "Позвонить"}))
+        ok = await registry.execute(ToolCall("click", {"text": "Поиск"}))
         self.assertTrue(ok.ok)
-        self.assertEqual(ok.result, {"type": "click", "text": "Позвонить"})
+        self.assertEqual(ok.result, {"type": "click", "text": "Поиск"})
         typed = await registry.execute(ToolCall("type", {"text": "кизару дежавю"}))
         self.assertEqual(typed.result, {"type": "type", "text": "кизару дежавю"})
         self.assertEqual((await registry.execute(ToolCall("enter", {}))).result, {"type": "enter"})
