@@ -278,3 +278,39 @@ class AgentRepairTests(unittest.IsolatedAsyncioTestCase):
             return '{"say":"Draft","actions":[{"type":"prepare_message","app":"телеграмм","contact":"Test","text":"Hi"}]}'
         result = await self.endpoint(model)("Prepare a Telegram draft")
         self.assertEqual(result["actions"], [{"type":"messenger_message","app":"Telegram","contact":"Test","text":"Hi"}])
+
+class AgentQuotaTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_agent_uses_compact_catalog_and_keeps_all_names(self):
+        from kumar_core.android_tools import build_android_tool_registry
+        registry = build_android_tool_registry()
+        prompts = []
+        async def model(prompt, system, model_input=None):
+            prompts.append(system)
+            return '{"say":"ok","actions":[]}'
+        core = KumarCore(model, registry)
+        await core.think("test", system_prompt="test", model_input={"_kumar_agent_decision":True})
+        await core.think("test", system_prompt="test")
+        self.assertLess(len(prompts[0]), len(prompts[1]) // 2)
+        for spec in registry.describe():
+            self.assertIn(spec["name"]+"(", prompts[0])
+        self.assertIn("prepare_message(app,contact?,phone?,username?,text)", prompts[0])
+
+    async def test_agent_groq_uses_bounded_secondary_model(self):
+        import ast, asyncio
+        from pathlib import Path
+        from typing import Any
+        from types import SimpleNamespace
+        from kumar_core.agent_connection import choose_decision
+        calls = []
+        async def compat(*args, **kwargs):
+            calls.append((args, kwargs))
+            return None if len(calls)==1 else '{"say":"ok","actions":[{"type":"open_app","name":"Settings"}]}'
+        node = next(n for n in ast.parse(Path("bot.py").read_text()).body if isinstance(n, ast.AsyncFunctionDef) and n.name=="_jarvis_gemini_model")
+        env=dict(Any=Any, ChatGenerationProfile=lambda *a: None, GROQ_API_KEYS=["fake"], GROQ_TEXT_MODEL="openai/gpt-oss-120b",
+                 ACTIVE_MODELS=[], GEMINI_TEXT_MODEL="", LAST_WORKING_MODEL="", REQUESTY_API_KEYS=[],
+                 rank_gemini_models=lambda *a,**kw:[], _compat_chat=compat, choose_decision=choose_decision, MODEL_STATUS={})
+        exec(compile(ast.Module(body=[node],type_ignores=[]),"bot.py","exec"),env)
+        answer=await env["_jarvis_gemini_model"]("open settings","system",{"budget_seconds":3})
+        self.assertIn("open_app",answer)
+        self.assertEqual([x[0][4] for x in calls],["openai/gpt-oss-120b","openai/gpt-oss-20b"])
+        self.assertTrue(all(x[1]["max_tokens"]==1200 and x[1]["model_rate_limit"] for x in calls))
