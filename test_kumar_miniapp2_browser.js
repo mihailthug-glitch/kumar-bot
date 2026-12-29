@@ -13,7 +13,7 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  async function scenario(width,admin=false){
   const page=await browser.newPage({viewport:{width,height:820},isMobile:true,hasTouch:true,deviceScaleFactor:1});
-  const errors=[],calls=[],external3d=[];let me={...base,is_owner:admin,role:admin?'owner':'user'};
+  const errors=[],calls=[],external3d=[];let releaseOwnProfile;const ownProfileGate=new Promise(resolve=>{releaseOwnProfile=resolve});let me={...base,is_owner:admin,role:admin?'owner':'user'};
   page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/*',async r=>{
    const u=new URL(r.request().url());
@@ -26,7 +26,7 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
    let result={ok:true};
    if(u.pathname==='/api/me')result.me=me;
    else if(u.pathname==='/api/profile'){
-    assert.equal(body._view,true);const id=String(body.target);result.profile=id==='777'?{id:777,hidden:true,name:'Скрытый профиль'}:{id:Number(id),name:id==='123'?me.name:'Другая персона',avatar:'👤',title:'Игрок',authority:24,reputation:3,donor_tier:id==='123'?4:0};
+    assert.equal(body._view,true);const id=String(body.target);if(id==='123')await ownProfileGate;result.profile=id==='777'?{id:777,hidden:true,name:'Скрытый профиль'}:{id:Number(id),name:id==='123'?me.name:'Другая персона',avatar:'👤',title:'Игрок',authority:24,reputation:3,donor_tier:id==='123'?4:0};
    }else if(u.pathname==='/api/search'){
     assert.equal(body._view,true);result.players=[{id:777,name:'Скрытый профиль',avatar:'🔒',title:'Игрок'},{id:456,name:'Другая персона',avatar:'👤',title:'Игрок'}];result.mode='search';
    }else if(u.pathname==='/api/free'){me={...me,now:now+1,free_ts:now+86400,balance:me.balance+10000};result={ok:true,me,msg:'Подгон получен'}}
@@ -73,6 +73,12 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   await page.getByRole('button',{name:'Мой профиль',exact:true}).click();
   await page.locator('#player-search').waitFor();
   await page.locator('#player-search').fill('Тест');
+  // Force the delayed profile response to arrive while the user is typing.
+  // Search draft and focus must survive the response instead of a full-screen rerender.
+  releaseOwnProfile();
+  await page.locator('#k2-player-profile-content').getByText('Тестовый игрок',{exact:true}).waitFor();
+  assert.equal(await page.locator('#player-search').inputValue(),'Тест');
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'player-search');
   await page.locator('#player-search').press('Enter');
   await page.getByText('Другая персона').waitFor();
   await page.locator('[data-open-profile="777"]').click();
