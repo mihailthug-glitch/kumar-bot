@@ -73,6 +73,17 @@ class KumarCoreFallbackTests(unittest.IsolatedAsyncioTestCase):
                     model_input={"_kumar_stream": True, "contents": object()},
                 )
 
+    async def test_non_streaming_vision_cannot_fallback_to_text(self):
+        async def broken_primary(prompt, system_prompt, model_input=None):
+            return None
+        async def groq(prompt, system_prompt):
+            self.fail("Vision must not silently lose the image")
+        core = KumarCore(broken_primary, ToolRegistry())
+        with patch("kumar_core.engine._groq_fallback_completion", groq):
+            with self.assertRaises(ModelUnavailable):
+                await core.think("Что видно?", system_prompt="Ты Кумар",
+                    model_input={"_kumar_vision": True, "contents": object()})
+
     async def test_unavailable_primary_and_fallback_raise_model_unavailable(self):
         async def broken_primary(prompt, system_prompt):
             return None
