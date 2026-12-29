@@ -329,3 +329,74 @@ class AgentChatRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["actions"],[{"type":"type","text":"Hello"}])
         self.assertEqual(len(calls),2)
         self.assertIn("Повторный поиск номера",calls[1])
+
+class AgentQwenVisionTests(unittest.IsolatedAsyncioTestCase):
+    def make_adapter(self, gemini, compat, models):
+        import ast, asyncio, json
+        from pathlib import Path
+        from typing import Any
+        from kumar_core.agent_connection import choose_decision
+        from kumar_core.vision import groq_screen_content
+        node = next(n for n in ast.parse(Path("bot.py").read_text()).body
+                    if isinstance(n, ast.AsyncFunctionDef) and n.name == "_jarvis_gemini_model")
+        env = dict(Any=Any, asyncio=asyncio, json=json,
+                   ChatGenerationProfile=lambda *a: None, GROQ_API_KEYS=["fake"],
+                   GROQ_TEXT_MODEL="openai/gpt-oss-120b", ACTIVE_MODELS=models,
+                   GEMINI_TEXT_MODEL="", LAST_WORKING_MODEL="", REQUESTY_API_KEYS=["fake"],
+                   rank_gemini_models=lambda *a, **kw: models, _compat_chat=compat,
+                   _gemini_text_completion=gemini, groq_screen_content=groq_screen_content,
+                   choose_decision=choose_decision, MODEL_STATUS={},
+                   _ai_metric_start=lambda *a: (None, None), _ai_metric_finish=lambda *a: None)
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "bot.py", "exec"), env)
+        return env["_jarvis_gemini_model"]
+
+    def frame(self, data=b"\x89PNG\r\n\x1a\nQA", mime="image/png"):
+        from types import SimpleNamespace
+        return SimpleNamespace(parts=[SimpleNamespace(inline_data=SimpleNamespace(data=data,mime_type=mime))])
+
+    async def test_groq_vision_only_after_gemini_unavailable(self):
+        import json
+        calls=[]
+        async def gemini(*args, **kwargs):
+            calls.append("Gemini")
+            raise TimeoutError()
+        async def compat(*args, **kwargs):
+            calls.append("Qwen")
+            self.assertEqual(args[2], "https://api.groq.com/openai/v1/chat/completions")
+            self.assertEqual(args[4], "qwen/qwen3.8-27b")
+            self.assertEqual(args[6][1]["image_url"]["url"], "data:image/png;base64,iVBORw0KGgpRQQ==")
+            self.assertTrue(kwargs["private_prompt"])
+            self.assertTrue(kwargs["model_rate_limit"])
+            self.assertEqual(kwargs["extra_payload"]["response_format"], {"type":"json_object"})
+            return '{"say":"Синий круг","actions":[],"continue":false}'
+        meta={}
+        answer=await self.make_adapter(gemini,compat,["g1","g2"])("color?","system",{"contents":self.frame(),"vision_meta":meta})
+        self.assertIn("Синий круг", answer)
+        self.assertEqual(calls,["Gemini","Qwen"])
+        self.assertEqual(meta["provider"],"Qwen Vision (Groq)")
+
+    async def test_gemini_success_and_safety_refusal_do_not_share_frame(self):
+        async def compat(*args, **kwargs):
+            self.fail("Gemini success/refusal must not forward the frame")
+        async def good(*args,**kwargs):
+            return '{"say":"Синий круг","actions":[]}'
+        async def refused(*args,**kwargs):
+            raise RuntimeError("SAFETY: explicit refusal")
+        for gemini, expected in ((good,"Синий круг"),(refused,"безопасно")):
+            answer=await self.make_adapter(gemini,compat,["g1"])("color?","system",{"contents":self.frame()})
+            self.assertIn(expected, answer)
+
+    async def test_invalid_images_never_reach_groq(self):
+        async def compat(*args, **kwargs):
+            self.fail("Invalid frame must not be forwarded")
+        async def gemini(*args,**kwargs):
+            raise TimeoutError()
+        for frame in (self.frame(b"not image"),self.frame(mime="text/plain"),self.frame(b"x"*180001)):
+            result=await self.make_adapter(gemini,compat,["g1"])("color?","system",{"contents":frame})
+            self.assertIsNone(result)
+
+    async def test_only_one_embedded_frame_is_allowed(self):
+        from kumar_core.vision import groq_screen_content
+        frame=self.frame()
+        frame.parts.append(frame.parts[0])
+        self.assertIsNone(groq_screen_content("color?",frame))

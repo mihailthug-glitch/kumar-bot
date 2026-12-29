@@ -32,7 +32,7 @@ from google import genai
 from google.genai import types as genai_types
 from kumar_core import DecisionParseError, KumarCore, ModelUnavailable, build_android_tool_registry
 from kumar_core.memory import sanitize_memory_suggestions
-from kumar_core.vision import decode_screen_image
+from kumar_core.vision import decode_screen_image, groq_screen_content
 from kumar_core.agent_context import selected_skill_context
 from kumar_core.agent_connection import choose_decision
 from kumar_core.web_search import search_web
@@ -2365,7 +2365,7 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
                        system_prompt: str, prompt: str, token_param: str, extra_headers: dict | None = None,
                        timeout_sec: int = 40, max_tokens: int = 1500,
                        extra_payload: dict | None = None,
-                       model_rate_limit: bool = False) -> str | None:
+                       model_rate_limit: bool = False, private_prompt: bool = False) -> str | None:
     """OpenAI-совместимый запрос с перебором нескольких ключей. Причина отказа пишется в MODEL_STATUS."""
     if not keys:
         MODEL_STATUS[status_key] = f"{provider}: ключ не задан"
@@ -2393,9 +2393,9 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
         try:
             timeout = aiohttp.ClientTimeout(total=timeout_sec)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(url, headers=headers, json=payload) as response:
+                async with session.post(url, headers=headers, json=payload, allow_redirects=not private_prompt) as response:
                     raw = await response.text()
-                    if response.status >= 400:
+                    if response.status >= (300 if private_prompt else 400):
                         if model_rate_limit:
                             try:
                                 error = json.loads(raw).get("error") or {}
@@ -2406,7 +2406,8 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
                                 _ai_metric_finish(metric_key, started, False, "Safety refusal", response.headers)
                                 return json.dumps({"say": "Не могу выполнить эту команду безопасно.", "actions": [], "continue": False, "remember": []}, ensure_ascii=False)
                         _ai_metric_finish(metric_key, started, False, f"HTTP {response.status}", response.headers)
-                        last_err = f"HTTP {response.status}: {raw[:160]}"
+                        # Vision error bodies can echo private screen content.
+                        last_err = f"HTTP {response.status}" if private_prompt else f"HTTP {response.status}: {raw[:160]}"
                         print(f"[{provider} key#{idx}] {last_err}")
                         if response.status in (401, 402, 403, 429) or response.status >= 500:
                             cooldown_key = (provider, key)
@@ -2440,9 +2441,10 @@ async def _compat_chat(provider: str, status_key: str, url: str, keys: list, mod
             _ai_metric_finish(metric_key, started, False, "Таймаут")
             last_err = "Таймаут"
         except Exception as exc:
-            _ai_metric_finish(metric_key, started, False, str(exc)[:100])
-            last_err = str(exc)[:160]
-            print(f"[{provider} error]: {exc}")
+            detail = type(exc).__name__ if private_prompt else str(exc)
+            _ai_metric_finish(metric_key, started, False, detail[:100])
+            last_err = detail[:160]
+            print(f"[{provider} error]: {detail[:160]}")
     MODEL_STATUS[status_key] = last_err
     return None
 
@@ -2638,6 +2640,15 @@ async def _gemini_text_completion(
         config=config,
     )
     _ai_metric_add_usage("Gemini-Interactions", model_name, getattr(response, "usage_metadata", None))
+    if contents_override is not None:
+        feedback = getattr(response, "prompt_feedback", None)
+        reason = str(getattr(feedback, "block_reason", "") or "").upper()
+        if reason and reason not in {"0", "NONE", "BLOCK_REASON_UNSPECIFIED", "BLOCKEDREASON.BLOCKED_REASON_UNSPECIFIED", "BLOCKEDREASON.BLOCK_REASON_UNSPECIFIED"} and not reason.endswith("_UNSPECIFIED"):
+            raise RuntimeError("SAFETY: Gemini blocked image request")
+        for candidate in (getattr(response, "candidates", None) or []):
+            finish = str(getattr(candidate, "finish_reason", "") or "").upper()
+            if any(marker in finish for marker in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "RECITATION")):
+                raise RuntimeError("SAFETY: Gemini blocked image response")
     answer = (getattr(response, "text", None) or "").strip()
     if not answer:
         raise RuntimeError("empty_gemini_generate_content_output")
@@ -10448,13 +10459,39 @@ async def _jarvis_gemini_model(prompt: str, system_prompt: str, model_input: Any
         except Exception as exc:
             _ai_metric_finish(metric_key, started, False, type(exc).__name__)
             raise
-    for model in models[:(2 if visual or not GROQ_API_KEYS else 1)]:
-        attempts.append(("Gemini", lambda m=model: gemini(m), 6.0))
-    if not visual and REQUESTY_API_KEYS:
-        attempts.append(("Requesty", lambda: requesty_chat_fallback(prompt, system_prompt), 6.0))
-    # A visual frame is never passed to a text-only provider.
-    answer = await choose_decision(attempts, total_seconds=min(18.0, float((model_input or {}).get("budget_seconds", 18.0))))
-    MODEL_STATUS["jarvis_vision" if visual else "jarvis_agent"] = "OK" if answer else "Нет валидного решения от провайдеров"
+    if visual:
+        # Keep Gemini first. Reserve time for Qwen, then a second Gemini model
+        # only if the shared deadline still permits it.
+        if models:
+            attempts.append(("Gemini", lambda m=models[0]: gemini(m), 5.0))
+        if GROQ_API_KEYS:
+            qwen_content = groq_screen_content(prompt, contents)
+            if qwen_content is not None:
+                async def qwen_vision():
+                    return await _compat_chat(
+                        "Groq", "jarvis_qwen_vision", "https://api.groq.com/openai/v1/chat/completions",
+                        GROQ_API_KEYS, "qwen/qwen3.8-27b", system_prompt, qwen_content,
+                        "max_completion_tokens", timeout_sec=8, max_tokens=1024,
+                        extra_payload={"reasoning_effort": "none", "response_format": {"type": "json_object"}},
+                        model_rate_limit=True, private_prompt=True,
+                    )
+                attempts.append(("Qwen Vision (Groq)", qwen_vision, 8.5))
+        if len(models) > 1:
+            attempts.append(("Gemini", lambda m=models[1]: gemini(m), 5.0))
+    else:
+        for model in models[:(2 if not GROQ_API_KEYS else 1)]:
+            attempts.append(("Gemini", lambda m=model: gemini(m), 6.0))
+        if REQUESTY_API_KEYS:
+            attempts.append(("Requesty", lambda: requesty_chat_fallback(prompt, system_prompt), 6.0))
+    # No image or encoded frame is sent to any text-only provider.
+    selected = {}
+    def selected_provider(name):
+        selected["provider"] = name
+    answer = await choose_decision(attempts, total_seconds=min(18.0, float((model_input or {}).get("budget_seconds", 18.0))), on_selected=selected_provider)
+    provider = selected.get("provider")
+    if visual and isinstance(model_input.get("vision_meta"), dict) and provider:
+        model_input["vision_meta"]["provider"] = provider
+    MODEL_STATUS["jarvis_vision" if visual else "jarvis_agent"] = ("OK (" + provider + ")") if answer and provider else ("Отказ по безопасности" if answer else "Нет валидного решения от провайдеров")
     return answer
 
 
@@ -10611,11 +10648,12 @@ async def _jarvis_run_prompt(prompt: str, model_input: Any = None) -> dict:
         remaining = deadline - asyncio.get_running_loop().time()
         if remaining <= 0:
             break
+        vision_meta = {}
         try:
             run = await asyncio.wait_for(JARVIS_CORE.run(
                 prompt,
                 system_prompt=system,
-                model_input={**input_data, "budget_seconds": min(18.0, remaining)},
+                model_input={**input_data, "budget_seconds": min(18.0, remaining), "vision_meta": vision_meta},
             ), timeout=remaining)
         except (ModelUnavailable, asyncio.TimeoutError, DecisionParseError):
             if attempt == 0 and input_data.get("contents") is not None and input_data.get("semantic_screen"):
@@ -10645,6 +10683,8 @@ async def _jarvis_run_prompt(prompt: str, model_input: Any = None) -> dict:
             result = {"remember": [], "say": "Не найден номер контакта. Открой его чат через поиск приложения.", "actions": [], "continue": False, "plan_rejected": True}
             system += "\nПовторный поиск номера по тому же имени не сработал. Если нужный чат уже открыт, используй видимое поле сообщения (type); иначе найди чат через видимый поиск."
         if not result.get("plan_rejected"):
+            if vision_meta.get("provider"):
+                result["vision_provider"] = vision_meta["provider"]
             if vision_fallback:
                 result["vision_status"] = "text_fallback"
                 if not result["actions"]:
