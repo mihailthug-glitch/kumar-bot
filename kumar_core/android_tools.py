@@ -46,9 +46,13 @@ def _target(contact: str = "", phone: str = "", username: str = "") -> dict[str,
 
 def _messenger(app: str) -> str:
     value = _text(app, "app", 20)
-    if value not in MESSENGER_APPS:
+    names = {name.casefold(): name for name in MESSENGER_APPS}
+    names.update({"телеграм": "Telegram", "телеграмм": "Telegram", "телега": "Telegram",
+                  "ватсап": "WhatsApp", "вотсап": "WhatsApp", "вацап": "WhatsApp", "вайбер": "Viber"})
+    canonical = names.get(value.casefold())
+    if canonical is None:
         raise ValueError("unsupported_messenger")
-    return value
+    return canonical
 
 
 def build_android_tool_registry() -> ToolRegistry:
