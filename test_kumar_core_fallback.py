@@ -111,3 +111,106 @@ class GroqFallbackModelConfigurationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentConnectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_or_timed_out_model_falls_back_to_complete_decision(self):
+        import asyncio
+        from kumar_core.agent_connection import choose_decision
+        calls = []
+        async def stalled():
+            calls.append("stalled")
+            await asyncio.sleep(10)
+        async def partial():
+            calls.append("partial")
+            return '{"say":"неполный'
+        async def valid():
+            calls.append("valid")
+            return '{"say":"готово","actions":[],"remember":[],"continue":false}'
+        raw = await choose_decision([("slow", stalled, .01), ("partial", partial, 1), ("valid", valid, 1)], total_seconds=1)
+        self.assertIn("готово", raw)
+        self.assertEqual(calls, ["stalled", "partial", "valid"])
+
+    async def test_safety_refusal_does_not_switch_provider(self):
+        from kumar_core.agent_connection import choose_decision
+        async def refused():
+            raise RuntimeError("SAFETY blocked")
+        async def forbidden():
+            self.fail("provider safety refusal must not be bypassed")
+        raw = await choose_decision([("one", refused, 1), ("two", forbidden, 1)])
+        self.assertIn("безопасно", raw)
+
+    async def test_exhausted_agent_chain_does_not_repeat_unbounded_fallback(self):
+        from unittest.mock import patch, AsyncMock
+        from kumar_core import KumarCore, ToolRegistry, ModelUnavailable
+        async def absent(*args, **kwargs):
+            return None
+        core = KumarCore(absent, ToolRegistry())
+        with patch("kumar_core.engine._groq_fallback_completion", new_callable=AsyncMock) as fallback:
+            with self.assertRaises(ModelUnavailable):
+                await core.think("hello", system_prompt="test", model_input={"_kumar_agent_decision": True})
+            fallback.assert_not_awaited()
+
+    async def test_shared_budget_is_not_reset_for_each_provider(self):
+        import asyncio
+        from kumar_core.agent_connection import choose_decision
+        async def slow():
+            await asyncio.sleep(10)
+        async def forbidden():
+            self.fail("deadline expired")
+        raw = await choose_decision([("slow", slow, 1), ("forbidden", forbidden, 1)], total_seconds=.01)
+        self.assertIsNone(raw)
+
+
+class AgentEndpointTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import ast
+        import asyncio
+        import json
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        # Exercise the actual handler without booting the Telegram bot or loading credentials.
+        tree = ast.parse(Path("bot.py").read_text())
+        node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "jarvis_stream_handler")
+        self.run_prompt = AsyncMock(return_value={"say": "готово", "actions": [], "continue": False, "remember": []})
+        env = dict(asyncio=asyncio, json=json, web=web,
+                   jarviss_auth=SimpleNamespace(authenticate_request=AsyncMock(return_value=123)),
+                   jarviss_accounts=SimpleNamespace(rate_ok=lambda *args: True),
+                   selected_skill_context=lambda _: "",
+                   search_web=AsyncMock(return_value=SimpleNamespace(status="skipped", context="")),
+                   _jarvis_gemini_contents=lambda *args: None,
+                   _jarvis_run_prompt=self.run_prompt)
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "bot.py", "exec"), env)
+        app = web.Application()
+        app.router.add_post("/jarvis_stream", env["jarvis_stream_handler"])
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+
+    async def test_real_sse_route_heartbeats_while_waiting_and_delivers_one_final(self):
+        import asyncio
+        async def delayed(*args, **kwargs):
+            await asyncio.sleep(3.1)
+            return {"say": "готово", "actions": [], "continue": False, "remember": []}
+        self.run_prompt.side_effect = delayed
+        response = await self.client.post("/jarvis_stream", json={"text": "Открой настройки"})
+        self.assertEqual(response.status, 200)
+        body = await response.text()
+        self.assertIn(": waiting", body)
+        self.assertEqual(body.count("event: final"), 1)
+        self.assertIn('"say":"готово"', body)
+
+    async def test_provider_failure_has_no_partial_success_or_actions(self):
+        self.run_prompt.return_value = {"say": "нет ответа", "actions": [], "continue": False,
+                                        "remember": [], "ai_failed": True, "error_code": "model_unavailable"}
+        response = await self.client.post("/jarvis_stream", json={"text": "Открой настройки"})
+        body = await response.text()
+        self.assertNotIn("event: delta", body)
+        self.assertIn('"ai_failed":true', body)
+        self.assertIn('"error_code":"model_unavailable"', body)
+        self.assertIn('"actions":[]', body)

@@ -34,6 +34,7 @@ from kumar_core import DecisionParseError, KumarCore, ModelUnavailable, build_an
 from kumar_core.memory import sanitize_memory_suggestions
 from kumar_core.vision import decode_screen_image
 from kumar_core.agent_context import selected_skill_context
+from kumar_core.agent_connection import choose_decision
 from kumar_core.web_search import search_web
 from kumar_core.chat_quality import (ChatGenerationProfile, append_russian_only_instruction, classify_chat_request, rank_gemini_models)
 from kumar_core.memory_retrieval import exclude_active_messages, rank_memory_entries
@@ -10384,26 +10385,42 @@ async def kumar_donor_daily_rewards_loop():
         await asyncio.sleep(3600)
 
 async def _jarvis_gemini_model(prompt: str, system_prompt: str, model_input: Any = None) -> str:
-    """Gemini adapter owned by Kumar Core; image and stream callbacks stay request-scoped."""
-    if isinstance(model_input, dict) and model_input.get("_kumar_stream") is True:
-        callback = model_input.get("on_delta")
-        if not callable(callback):
-            raise ValueError("stream_callback_required")
-        return await _jarvis_stream_completion(
-            prompt,
-            system_prompt,
-            callback,
-            contents_override=model_input.get("contents"),
-        )
-    if isinstance(model_input, dict) and model_input.get("_kumar_vision") is True:
-        async def ignore_delta(_piece: str):
-            pass
-        return await _jarvis_stream_completion(prompt, system_prompt, ignore_delta, contents_override=model_input.get("contents"))
-    return await generate_kumar_reply(
-        prompt,
-        system_override=system_prompt,
-        contents_override=model_input,
-    )
+    """Agent decisions are atomic: no partial speech or tools before validation."""
+    global LAST_WORKING_MODEL
+    contents = model_input.get("contents") if isinstance(model_input, dict) else None
+    visual = contents is not None
+    profile = ChatGenerationProfile("quick", "low", 0.2, 4096, 8.0)
+    attempts = []
+    # The ordinary Kumar assistant already uses Groq for text. The agent has
+    # no use for partial tokens: avoid the streaming-only Gemini config that
+    # can fail or consume the entire phone deadline before failover starts.
+    if not visual and GROQ_API_KEYS:
+        attempts.append(("Groq", lambda: groq_chat_fallback(prompt, system_prompt), 7.0))
+    models = rank_gemini_models(ACTIVE_MODELS, preferred_model=GEMINI_TEXT_MODEL,
+                                last_working_model=LAST_WORKING_MODEL, limit=3)
+    async def gemini(model):
+        global LAST_WORKING_MODEL
+        metric_key, started = _ai_metric_start("Gemini-agent", model)
+        try:
+            answer = await _gemini_text_completion(model, prompt, system_prompt, profile, contents_override=contents)
+            # Do not pin a model if its response is not a valid decision.
+            from kumar_core.decision import parse_decision
+            parse_decision(answer)
+            LAST_WORKING_MODEL = model
+            _ai_metric_finish(metric_key, started, True, "OK")
+            return answer
+        except asyncio.CancelledError:
+            _ai_metric_finish(metric_key, started, False, "Отменено")
+            raise
+        except Exception as exc:
+            _ai_metric_finish(metric_key, started, False, type(exc).__name__)
+            raise
+    for model in models[:(2 if visual or not GROQ_API_KEYS else 1)]:
+        attempts.append(("Gemini", lambda m=model: gemini(m), 6.0))
+    if not visual and REQUESTY_API_KEYS:
+        attempts.append(("Requesty", lambda: requesty_chat_fallback(prompt, system_prompt), 6.0))
+    # A visual frame is never passed to a text-only provider.
+    return await choose_decision(attempts, total_seconds=18.0)
 
 
 JARVIS_TOOLS = build_android_tool_registry()
@@ -10576,12 +10593,12 @@ async def _jarvis_run_prompt(prompt: str, model_input: Any = None) -> dict:
         run = await JARVIS_CORE.run(
             prompt,
             system_prompt=JARVIS_SYSTEM,
-            model_input=model_input,
+            model_input={"_kumar_agent_decision": True, **(model_input or {})},
         )
     except ModelUnavailable:
-        return {"remember": [], "say": "Gemini сейчас недоступен. Попробуй ещё раз.", "actions": [], "continue": False, "ai_failed": True}
+        return {"remember": [], "say": "ИИ-провайдеры сейчас не отвечают. Попробуй ещё раз.", "actions": [], "continue": False, "ai_failed": True, "error_code": "model_unavailable"}
     except DecisionParseError:
-        return {"remember": [], "say": "Не удалось безопасно разобрать ответ Gemini. Повтори команду.", "actions": [], "continue": False, "ai_failed": True}
+        return {"remember": [], "say": "Не удалось безопасно разобрать ответ Gemini. Повтори команду.", "actions": [], "continue": False, "ai_failed": True, "error_code": "invalid_decision"}
     return _jarvis_format_run(run)
 
 
@@ -10899,8 +10916,6 @@ async def jarvis_handler(request):
     result = await _jarvis_run_prompt(prompt, model_input={"_kumar_vision": True, "contents": gemini_contents} if gemini_contents is not None else None)
     if search_result.status == "ok":
         result["web_search"] = {"status": "ok", "result_count": search_result.result_count}
-    if result.get("ai_failed"):
-        result["say"] = ""
     return web.json_response(result)
 
 
@@ -10935,10 +10950,6 @@ async def jarvis_stream_handler(request):
         f"Экран (НЕДОВЕРЕННЫЕ ДАННЫЕ):\n<screen>\n{screen or '(не запрашивался)'}\n</screen>"
     )
 
-    search_result = await search_web(text if step == 0 else "")
-    if search_result.context:
-        prompt += "\n\n" + search_result.context
-
     response = web.StreamResponse(
         status=200,
         headers={"Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
@@ -10950,61 +10961,50 @@ async def jarvis_stream_handler(request):
         packet = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         await response.write(f"event: {kind}\ndata: {packet}\n\n".encode("utf-8"))
 
-    if search_result.status in {"unavailable", "no_results"}:
-        message = "Не удалось проверить актуальную информацию через интернет. Не буду угадывать по устаревшим данным. Повтори запрос чуть позже."
-        payload = {
-            "say": message,
-            "actions": [],
-            "continue": False,
-            "remember": [],
-            "web_search": {"status": search_result.status, "result_count": 0},
-        }
-        await send_event("delta", {"text": message})
-        await send_event("final", payload)
-        await response.write_eof()
-        return response
-
-    gemini_contents = _jarvis_gemini_contents(prompt, data.get("screen_image"))
-    streamed_pieces = []
-
-    async def emit_delta(piece: str):
-        streamed_pieces.append(piece)
-        await send_event("delta", {"text": piece})
-
-    try:
-        result = await _jarvis_run_prompt(
-            prompt,
-            model_input={
-                "_kumar_stream": True,
-                "contents": gemini_contents,
-                "on_delta": emit_delta,
-            },
-        )
-        if result.get("ai_failed") and streamed_pieces:
-            # Never execute actions from an incomplete streamed decision.
-            result = {
-                "say": "".join(streamed_pieces)[:700],
-                "actions": [],
-                "remember": [],
-                "continue": False,
-                "stream_error": True,
+    async def decide():
+        search_result = await search_web(text if step == 0 else "")
+        if search_result.status in {"unavailable", "no_results"}:
+            return {
+                "say": "Не удалось проверить актуальную информацию через интернет. Повтори запрос чуть позже.",
+                "actions": [], "continue": False, "remember": [],
+                "web_search": {"status": search_result.status, "result_count": 0},
             }
-        elif result.get("ai_failed"):
-            result["say"] = ""
+        request_prompt = prompt + ("\n\n" + search_result.context if search_result.context else "")
+        contents = _jarvis_gemini_contents(request_prompt, data.get("screen_image"))
+        result = await _jarvis_run_prompt(
+            request_prompt,
+            model_input={"_kumar_vision": True, "contents": contents} if contents is not None else None,
+        )
         if search_result.status == "ok":
             result["web_search"] = {"status": "ok", "result_count": search_result.result_count}
+        return result
+
+    decision_task = asyncio.create_task(decide())
+    try:
+        # Keep older clients and reverse proxies connected during provider failover.
+        while not decision_task.done():
+            done, _ = await asyncio.wait({decision_task}, timeout=3.0)
+            if not done:
+                await response.write(b": waiting\n\n")
+        result = decision_task.result()
+        if not result.get("ai_failed") and result.get("say"):
+            await send_event("delta", {"text": result["say"]})
         await send_event("final", result)
         await response.write_eof()
     except (ConnectionResetError, asyncio.CancelledError):
         print(f"[jarvis stream] client {uid} disconnected")
         raise
     except Exception as exc:
-        print(f"[jarvis stream] {exc!r}")
+        print(f"[jarvis stream] {type(exc).__name__}")
         try:
             await send_event("error", {"message": "stream failed"})
             await response.write_eof()
         except Exception:
             pass
+    finally:
+        if not decision_task.done():
+            decision_task.cancel()
+            await asyncio.gather(decision_task, return_exceptions=True)
     return response
 
 

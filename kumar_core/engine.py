@@ -225,6 +225,8 @@ class KumarCore:
                 and (model_input.get("_kumar_stream") is True or model_input.get("_kumar_vision") is True)
                 and model_input.get("contents") is not None
             )
+            if isinstance(model_input, dict) and model_input.get("_kumar_agent_decision") is True:
+                raise ModelUnavailable("bounded_agent_providers_unavailable")
             if primary_streamed:
                 raise ModelUnavailable("primary_stream_interrupted_after_partial_output")
             if has_image_input:
