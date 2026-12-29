@@ -162,7 +162,20 @@ class KumarCore:
 
         if self._model is None:
             raise ModelUnavailable("model_adapter_not_configured")
-        tool_catalog = json.dumps(self._tools.describe(), ensure_ascii=False)
+        catalog = self._tools.describe()
+        if isinstance(model_input, dict) and model_input.get("_kumar_agent_decision") is True:
+            # Compact schema for repeated phone decisions. The registry still
+            # enforces the full original specification and confirmation policy.
+            tool_catalog = "\n".join(
+                spec["name"] + "(" + ",".join(
+                    key if key in spec["required_arguments"] else key + "?"
+                    for key in spec["allowed_arguments"]
+                ) + ")" + (" [требует подтверждения]" if spec["requires_confirmation"] else "")
+                for spec in catalog
+            )
+            tool_catalog = "Формат: имя(обязательный,необязательный?). Передавай поля плоско по имени; ? означает необязательное поле.\n" + tool_catalog
+        else:
+            tool_catalog = json.dumps(catalog, ensure_ascii=False)
         effective_system = (
             system_prompt.strip()
             + "\n\nДоступные инструменты (единственный разрешённый список): "
