@@ -20,6 +20,8 @@ def _text(value: str, field: str, limit: int) -> str:
 
 def _safe_press_target(text: str, risky_click: re.Pattern) -> dict[str, str]:
     value = _text(text, "text", 100)
+    if value.startswith("@ui:") and not re.fullmatch(r"@ui:[0-9a-f]{16}", value):
+        raise ValueError("invalid_ui_reference")
     if risky_click.search(value):
         raise ValueError("risky_long_press_target_is_not_allowed")
     return {"type": "long_press", "text": value}
@@ -303,6 +305,8 @@ def build_android_tool_registry() -> ToolRegistry:
 
     def click(text):
         value = _text(text, "text", 100)
+        if value.startswith("@ui:") and not re.fullmatch(r"@ui:[0-9a-f]{16}", value):
+            raise ValueError("invalid_ui_reference")
         if risky_click.search(value):
             raise ValueError("risky_click_target_is_not_allowed")
         return {"type": "click", "text": value}
@@ -310,7 +314,7 @@ def build_android_tool_registry() -> ToolRegistry:
     registry.register(
         ToolSpec(
             "click",
-            "Tap a visible on-screen element by its exact visible text (needs screen context). Never for sending, paying, deleting or confirming",
+            "Tap by exact visible text or a current @ui: reference from the screen snapshot (the phone revalidates the live label and reference). Never for sending, paying, deleting or confirming",
             ("text",),
             ("text",),
             RiskLevel.MEDIUM,
@@ -321,7 +325,7 @@ def build_android_tool_registry() -> ToolRegistry:
     registry.register(
         ToolSpec(
             "long_press",
-            "Long-press a visible on-screen element by exact visible text to open a context menu. Never for destructive or confirmation controls.",
+            "Long-press a visible element by exact visible text or a current @ui: reference; phone revalidates it. Never for destructive or confirmation controls.",
             ("text",), ("text",), RiskLevel.MEDIUM,
         ),
         lambda text: _safe_press_target(text, risky_click),

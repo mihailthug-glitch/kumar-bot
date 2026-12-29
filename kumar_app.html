@@ -1211,14 +1211,19 @@ function renderSearchResults(){
   return `<div class="search-results">${list.map(p=>`<button type="button" class="item k2-search-result" data-open-profile="${esc(p.id)}"><div class="rank-ava">${socialAvatar(p,true)}</div><div class="grow"><b>${renderPlayerName(p)}</b><div class="mu">${esc(p.title||'')}${p.authority!=null?' · 🔥 '+fmt(p.authority):''}${p.donor_label?' · '+esc(p.donor_label):''}</div></div></button>`).join('')}</div>`;
 }
 
+function refreshPlayerResults(){
+  if(S.shell==='kumar'&&S.tab==='player'&&String(S.gameProfileTarget||S.me.id)===String(S.me.id)){
+    const results=$('#k2-player-results');if(results)results.innerHTML=renderSearchResults();
+  }
+}
 async function runPlayerSearch(q){
-  const seq=(S.searchSeq||0)+1;S.searchSeq=seq;S.playerSearch=q;S.searchLoading=true;S.searchPlayers=[];S.searchMode='';render();
+  const seq=(S.searchSeq||0)+1;S.searchSeq=seq;S.playerSearch=q;S.searchLoading=true;S.searchPlayers=[];S.searchMode='';refreshPlayerResults();
   const r=await api('search',{_view:true,q:q||''});
   if(S.searchSeq!==seq)return;
   S.searchLoading=false;
-  if(!r.ok){toast(r.msg||'Ошибка поиска','err');if(S.shell==='kumar'&&S.tab==='player')render();return}
+  if(!r.ok){toast(r.msg||'Ошибка поиска','err');refreshPlayerResults();return}
   S.searchPlayers=r.players||[];S.searchMode=r.mode||(q?'search':'recommend');
-  if(S.shell==='kumar'&&S.tab==='player')render();
+  refreshPlayerResults();
 }
 async function loadGameProfile(targetId){
   const id=String(targetId||'').replace(/^p:/,'');
@@ -1230,13 +1235,19 @@ async function loadGameProfile(targetId){
   S.gameProfileLoading=false;
   if(r.ok&&r.profile&&String(r.profile.id)===id)S.gameProfile=r.profile;
   else S.gameProfileError=r.msg||'Не удалось загрузить профиль';
-  if(S.shell==='kumar'&&S.tab==='player')render();
+  if(S.shell==='kumar'&&S.tab==='player'){
+    const card=$('#k2-player-profile-content');
+    if(card)card.innerHTML=renderPlayerProfileContent();else render();
+  }
+}
+function renderPlayerProfileContent(){
+  return S.gameProfileLoading?'<div class="skel"></div>':S.gameProfileError?`<div class="card"><p>${esc(S.gameProfileError)}</p><button class="btn alt" data-k2-profile-retry="1">Повторить</button></div>`:renderGameProfileCard();
 }
 function viewPlayer(){
   const target=S.gameProfileTarget||String(S.me.id), own=target===String(S.me.id);
   const title=own?'Мой профиль':'Профиль игрока';
-  const search=own?`<section class="card k2-search"><h3>Найти игрока</h3><form id="k2-player-search-form" class="search-box"><input id="player-search" aria-label="Ник или ID игрока" placeholder="Ник или ID игрока" maxlength="40" value="${esc(S.playerSearch||'')}"><button type="submit" class="btn alt sm">Найти</button></form>${renderSearchResults()}</section>`:'';
-  const profile=S.gameProfileLoading?'<div class="skel"></div>':S.gameProfileError?`<div class="card"><p>${esc(S.gameProfileError)}</p><button class="btn alt" data-k2-profile-retry="1">Повторить</button></div>`:renderGameProfileCard();
+  const search=own?`<section class="card k2-search"><h3>Найти игрока</h3><form id="k2-player-search-form" class="search-box"><input id="player-search" aria-label="Ник или ID игрока" placeholder="Ник или ID игрока" maxlength="40" value="${esc(S.playerSearch||'')}"><button type="submit" class="btn alt sm">Найти</button></form><div id="k2-player-results">${renderSearchResults()}</div></section>`:'';
+  const profile=`<div id="k2-player-profile-content">${renderPlayerProfileContent()}</div>`;
   return `<div class="k2-section-title"><h1>${title}</h1>${!own?'<button class="k2-text-action" data-tab="player">Мой профиль</button>':''}</div>${profile}${own?`<div class="k2-quick-grid">${k2Tile('data-more="name"','🏷️','Ник','Изменить имя')}${k2Tile('data-more="appearance"','🎨','Стиль','Темы и значки')}${k2Tile('data-open-privacy="1"','🔒','Приватность','Видимость данных')}${k2Tile('data-tab="profile"','🍊','Kumreddit','Личная страница')}</div>${search}`:''}`;
 }
 
@@ -1631,7 +1642,7 @@ document.addEventListener('input',e=>{
   else if(t.id==='sl-bet'&&n>0){S.slBet=n;rememberBet('slots',n)}
   else if(t.id==='dk-amount'&&n>0){S.dk.amount=n;saveStore(DK_CFG_KEY,{amount:n})}
 });
-document.addEventListener('input',e=>{if(e.target.id==='k2-menu-search'){S.menuQuery=e.target.value;filterMenu(S.menuQuery)}});
+document.addEventListener('input',e=>{if(e.target.id==='k2-menu-search'){S.menuQuery=e.target.value;filterMenu(S.menuQuery)}else if(e.target.id==='player-search')S.playerSearch=e.target.value});
 document.addEventListener('submit',e=>{if(e.target.id==='k2-player-search-form'){e.preventDefault();runPlayerSearch(($('#player-search')?.value||'').trim())}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-apk-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref],[data-durak-skin],[data-durak-skin-buy]');if(!b)return;const d=b.dataset;

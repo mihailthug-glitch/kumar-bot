@@ -63,6 +63,15 @@ class MemorySuggestionTests(unittest.TestCase):
 
 
 class AndroidToolBridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ui_references_are_opaque_and_format_checked(self):
+        registry = build_android_tool_registry()
+        ref = "@ui:0123456789abcdef"
+        for action in ("click", "long_press"):
+            result = await registry.execute(ToolCall(action, {"text": ref}))
+            self.assertTrue(result.ok)
+            self.assertEqual(result.result, {"type": action, "text": ref})
+            self.assertFalse((await registry.execute(ToolCall(action, {"text": "@ui:malformed"}))).ok)
+
     async def test_dialer_only_opens_system_dialer(self):
         registry = build_android_tool_registry()
         result = await registry.execute(ToolCall("open_dialer", {"number": "+48123456789"}))
