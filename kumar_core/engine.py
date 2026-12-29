@@ -222,7 +222,7 @@ class KumarCore:
             # Gemini was supposed to analyse.
             has_image_input = (
                 isinstance(model_input, dict)
-                and model_input.get("_kumar_stream") is True
+                and (model_input.get("_kumar_stream") is True or model_input.get("_kumar_vision") is True)
                 and model_input.get("contents") is not None
             )
             if primary_streamed:
