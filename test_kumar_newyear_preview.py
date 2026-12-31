@@ -34,6 +34,14 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(result["me"]["balance"],56500)
         self.assertEqual(result["me"]["newyear"]["spoons"],1)
         self.assertEqual(self.call("reset")["me"]["balance"],55500)
+    def test_random_present_in_preview_is_isolated_and_resets(self):
+        first=self.call("game",game_action="present")["me"]
+        self.assertIsNotNone(first["newyear"]["present"])
+        repeated=self.call("game",game_action="present")["me"]
+        self.assertEqual(repeated["balance"],first["balance"])
+        self.assertEqual(repeated["authority"],first["authority"])
+        self.assertIsNone(self.call("reset")["me"]["newyear"]["present"])
+
     def test_simulated_agent_permission_plan_execution_and_no_real_calls(self):
         self.assertFalse(self.call("os")["os"]["ultra_agent_enabled"])
         with self.assertRaises(P.PreviewError):

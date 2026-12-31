@@ -84,6 +84,13 @@ class UltraAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b.client.calls[1][1],"me")
         await self.agent.execute(self.b,99,p["plan_id"])
         self.assertEqual(len(self.b.client.calls),3)
+    async def test_mark_read_and_unarchive(self):
+        p=await self.plan([{"action":"mark_read","target":"@test_friend"},{"action":"unarchive_chat","target":"@another"}])
+        self.assertEqual(self.b.client.calls,[])
+        result=await self.agent.execute(self.b,99,p["plan_id"])
+        self.assertEqual(result["state"],"done")
+        self.assertEqual(self.b.client.calls,[("read","peer:1"),("folder","peer:2",0)])
+
     async def test_schedule_and_reminder(self):
         future=datetime.fromtimestamp(U.time.time()+3600,timezone.utc).isoformat()
         p=await self.plan([{"action":"schedule_message","target":"@test_friend","text":"Встреча","schedule_at":future},

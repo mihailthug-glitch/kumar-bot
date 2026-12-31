@@ -86,6 +86,27 @@ class PlayerTests(unittest.TestCase):
         N.play(e,"start",newday)
         N.play(e,"claim",newday+10)
         self.assertEqual(e["balance"],initial+11000)
+    def test_random_present_once_per_player_even_after_reload_and_day_change(self):
+        e=self.make();N.grant(e,N.START)
+        money,auth=e["balance"],e["authority"]
+        result=N.open_present(e,N.MIDNIGHT+5,choose=lambda items:("napas",5000))
+        self.assertIn("5 000",result["msg"])
+        self.assertEqual(e["balance"],money+5000)
+        self.assertEqual(e["authority"],auth)
+        reloaded=copy.deepcopy(e)
+        result=N.open_present(reloaded,N.MIDNIGHT+86400+30,choose=lambda items:("authority",500))
+        self.assertEqual(reloaded,e)
+        self.assertEqual(result["newyear"]["present"]["amount"],5000)
+        with self.assertRaises(N.EventError):N.open_present(e,N.END)
+    def test_present_authority_reward_and_bad_choice(self):
+        e=self.make();N.grant(e,N.START)
+        initial=e["authority"]
+        with self.assertRaises(N.EventError):N.open_present(e,N.START,choose=lambda items:("napas",999999999))
+        self.assertIsNone(N.view(e,N.START)["present"])
+        N.open_present(e,N.START,choose=lambda items:("authority",250))
+        self.assertEqual(e["authority"],initial+250)
+        self.assertEqual(N.view(e,N.START)["present"]["kind"],"authority")
+
     def test_cross_day_and_expiry(self):
         e=self.make()
         with self.assertRaises(N.EventError):N.play(e,"start",N.START-1)

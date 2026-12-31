@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import secrets
 import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -25,6 +26,7 @@ GIFT_AUTH = 4999
 SPOON_REWARD = 1000
 SPOON_LIMIT = 10
 SPOON_SECONDS = 10
+PRESENTS = (("napas", 2500), ("napas", 5000), ("napas", 10000), ("authority", 250), ("authority", 500))
 KEY = "newyear_2026"
 PROMO = "newyear_2026_ultra"
 NOTICE = (
@@ -34,6 +36,7 @@ NOTICE = (
     "⚡ Ultra Agent: цепочки действий в Telegram — сообщения, черновики, напоминания и управление чатами после подтверждения плана.\n"
     "🥗 Новая игра «Оливье» в разделе «Движ»: +1 000 напасов за ложку, 10 секунд на ложку, до 10 ложек в сутки.\n"
     "🎁 Каждому игроку: +50 000 напасов, +4 999 авторитета, титул «🎄Легенда 2026» и KUMAR ULTRA на 30 дней.\n"
+    "🎁 Под ёлкой — ещё один бесплатный случайный подарок для каждого (один раз за ивент).\n"
     "Игра и подарки новым игрокам до 4 января, 00:00 по Польше.\n\n"
     "Залетай в Кумар, праздник начинается! 👑"
 )
@@ -153,17 +156,50 @@ def view(econ, now=None):
             "title": limited_title(econ), "ultra_until": promo.get("expires", 0),
             "spoons": int(st.get("spoons", 0)) if same else 0,
             "ready_at": float(st.get("ready_at", 0)) if same else 0,
-            "spoon_limit": SPOON_LIMIT, "seconds": SPOON_SECONDS, "reward": SPOON_REWARD}
+            "spoon_limit": SPOON_LIMIT, "seconds": SPOON_SECONDS, "reward": SPOON_REWARD,
+            "present": copy.deepcopy(st.get("present")) if isinstance(st.get("present"), dict) else None}
 
 
 class EventError(ValueError):
     pass
 
 
+def open_present(econ, now=None, *, track_dirty=True, choose=secrets.choice):
+    now = time.time() if now is None else float(now)
+    if not active(now):
+        raise EventError("Новогодний ивент закрыт.")
+    if not limited_title(econ):
+        grant(econ, now, track_dirty=track_dirty)
+    old = econ.get(KEY, {}).get("present")
+    if isinstance(old, dict):
+        return {"msg": "Подарок уже открыт.", "newyear": view(econ, now)}
+    draft = copy.deepcopy(econ)
+    kind, amount = choose(PRESENTS)
+    if (kind, amount) not in PRESENTS:
+        raise EventError("Не удалось выбрать подарок.")
+    field = "balance" if kind=="napas" else "authority"
+    before = int(draft.get(field, 0))
+    if kind=="napas":
+        credit(draft, amount, reason="🎁 Подарок под ёлкой",now=now)
+    else:
+        credit_auth(draft, amount)
+    actual = int(draft.get(field, 0))-before
+    label = "напасов" if kind=="napas" else "авторитета"
+    reward = {"kind":kind,"amount":actual,"label":f"+{actual:,} {label}".replace(",", " "),"at":now}
+    _state(draft)["present"] = reward
+    econ.clear()
+    econ.update(draft)
+    if track_dirty:
+        _changed()
+    return {"msg": "🎁 Твой подарок: "+reward["label"], "kind":"win","newyear":view(econ,now)}
+
+
 def play(econ, action, now=None, *, track_dirty=True):
     now = time.time() if now is None else float(now)
     if not active(now):
         raise EventError("Новогодний ивент закрыт.")
+    if action == "present":
+        return open_present(econ, now, track_dirty=track_dirty)
     if action not in ("start", "claim"):
         raise EventError("Неизвестное действие.")
     if not limited_title(econ):
