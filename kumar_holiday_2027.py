@@ -13,6 +13,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from html import escape
 
 START = datetime(2026, 12, 31, 23, 5, tzinfo=timezone.utc).timestamp()
 END = START + 30 * 60
@@ -36,6 +37,14 @@ def positive_id(raw):
         return None
     uid = int(raw)
     return uid if 0 < uid < 2**63 else None
+
+
+def mention(uid, label):
+    """Telegram inline mention of the exact recipient, without another API request."""
+    target = positive_id(uid)
+    if target is None:
+        raise ValueError("private recipient required")
+    return f'<a href="tg://user?id={target}">{escape(label)}</a>'
 
 
 def recipient_ids(memory):
@@ -195,7 +204,8 @@ async def send_one(app, ledger, uid, *, clock, sleep, can_send, end=END, deliver
         try:
             if deliver is None:
                 await asyncio.wait_for(app.bot.send_message(
-                    chat_id=uid, text=TEXT, parse_mode=None, disable_web_page_preview=True
+                    chat_id=uid, text=escape(TEXT).replace("легенда района", mention(uid, "легенда района"), 1),
+                    parse_mode="HTML", disable_web_page_preview=True
                 ), timeout=20)
             else:
                 result = await asyncio.wait_for(deliver(uid), timeout=20)

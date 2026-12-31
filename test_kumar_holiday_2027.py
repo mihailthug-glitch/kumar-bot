@@ -82,8 +82,11 @@ class HolidayTests(unittest.IsolatedAsyncioTestCase):
         await self.run_campaign()
         self.assertEqual([x[1]["chat_id"] for x in self.bot.calls],[11,12,13,17,99])
         self.assertTrue(all(ts>=H.START for ts,_ in self.bot.calls))
-        self.assertTrue(all(x[1]["text"]==H.TEXT for x in self.bot.calls[:-1]))
-        self.assertTrue(all(x[1]["parse_mode"] is None for x in self.bot.calls))
+        for _, kw in self.bot.calls[:-1]:
+            uid=kw["chat_id"]
+            self.assertEqual(kw["text"],H.TEXT.replace("легенда района",f'<a href="tg://user?id={uid}">легенда района</a>',1))
+            self.assertEqual(kw["parse_mode"],"HTML")
+        self.assertIsNone(self.bot.calls[-1][1]["parse_mode"])
         await self.run_campaign()
         self.assertEqual(len(self.bot.calls),5)
         l=H.Ledger(self.path)

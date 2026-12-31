@@ -119,6 +119,7 @@ async def owner_command(message, *, owner_id, action, path=None, clock=time.time
 
 async def _deliver(app, ledger, uid, *, clock, can_send, campaign=MIDNIGHT):
     """Check current identity/group authority; never mention a stale username."""
+    parse_mode = None
     if uid > 0:
         username = ""
         try:
@@ -130,8 +131,11 @@ async def _deliver(app, ledger, uid, *, clock, can_send, campaign=MIDNIGHT):
             if type(exc).__name__ in ("TelegramRetryAfter", "TelegramForbiddenError", "TelegramBadRequest"):
                 raise
             # A temporary lookup failure doesn't require a guessed mention.
-        target = "@" + username if re.fullmatch(r"[A-Za-z0-9_]{1,32}", username) else "легенда района"
-        caption = campaign.private_caption.format(target=target)
+        if re.fullmatch(r"[A-Za-z0-9_]{1,32}", username):
+            caption = campaign.private_caption.format(target="@"+username)
+        else:
+            caption = campaign.private_caption.format(target=H.mention(uid, "легенда района"))
+            parse_mode = "HTML"
     else:
         try:
             member = await asyncio.wait_for(app.bot.get_chat_member(uid, app.OWNER_TELEGRAM_ID), timeout=5)
@@ -145,7 +149,7 @@ async def _deliver(app, ledger, uid, *, clock, can_send, campaign=MIDNIGHT):
     # Re-check after the awaited lookups: no send after cancellation, expiry or opt-out.
     if ledger.get("cancelled") or not can_send() or clock() >= campaign.end or not eligible(app.LONG_TERM_MEMORY, uid):
         return False
-    options = dict(chat_id=uid, caption=caption, parse_mode=None, disable_notification=False)
+    options = dict(chat_id=uid, caption=caption, parse_mode=parse_mode, disable_notification=False)
     if ledger.get("media_kind") == "document":
         await app.bot.send_document(document=ledger.get("media_id"), **options)
     else:
