@@ -78,6 +78,13 @@ class Agent:
             if not stamps:
                 self.requests.pop(uid, None)
 
+    def _schedule_cleanup(self, session, delay):
+        def discard():
+            current=self.sessions.get(session.uid)
+            if current is session:
+                self._cleanup()
+        asyncio.get_running_loop().call_later(delay+1, discard)
+
     def _take(self, uid):
         self._cleanup()
         if uid in self.busy:
@@ -257,6 +264,7 @@ class Agent:
                 self._bind(steps,dialogs)
                 session=Session(uid,client,secrets.token_urlsafe(24),steps,time.monotonic())
                 self.sessions[uid]=session
+                self._schedule_cleanup(session,PLAN_TTL)
                 return self._public(session)
         finally:
             self.busy.discard(uid)
@@ -326,6 +334,7 @@ class Agent:
             return self._public(session)
         finally:
             session.created=time.monotonic()
+            self._schedule_cleanup(session,RESULT_TTL)
             self.busy.discard(uid)
 
     @staticmethod
