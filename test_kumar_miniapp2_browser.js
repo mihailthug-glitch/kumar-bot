@@ -58,6 +58,14 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   if(holiday){
    assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('ny-active')),true);
    await page.getByText('Новый год на районе!').waitFor();
+   await page.locator('[data-ny-collapse="1"]').click();
+   await page.locator('[data-ny-collapse="0"]').waitFor();
+   assert.equal(await page.locator('.ny-first-screen').count(),0);
+   assert.equal(calls.filter(([p])=>p==='/api/newyear').length,0);
+   await page.reload();
+   await page.getByRole('button',{name:/Войти в Кумар/}).click();
+   await page.locator('[data-ny-collapse="0"]').click();
+   await page.getByText('Новый год на районе!').waitFor();
    await page.getByText('🎄Легенда 2026',{exact:true}).first().waitFor();
    await page.locator('.ny-tree-hit').click();
    await page.getByText('Подарок открыт',{exact:true}).waitFor();
@@ -182,6 +190,8 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   await page.goto('https://test.kumar/app?newyear_preview=1');
   await page.getByRole('button',{name:/Войти в Кумар/}).click();
   await page.locator('#ny-preview-banner').waitFor();
+  await page.locator('[data-ny-collapse="1"]').click();
+  await page.locator('[data-ny-collapse="0"]').click();
   await page.locator('[data-ny-present]').click();
   await page.getByText('Подарок открыт',{exact:true}).waitFor();
   await page.locator('[data-ny-open]').click();
