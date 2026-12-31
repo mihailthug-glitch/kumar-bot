@@ -47,6 +47,18 @@ class MiniAppProfileTests(unittest.TestCase):
         self.assertEqual(calls, 0)
         self.assertNotIn('games', profile)
 
+    def test_preview_dispatch_never_touches_production_economy(self):
+        class PreviewBot:
+            OWNER_TELEGRAM_ID=99
+            BOT_TOKEN="fixture"
+            def get_user_economy(self,uid):raise AssertionError("real economy touched")
+            def accrue_kebab_shops(self):raise AssertionError("real accrual touched")
+        api=webapp.KumarWebApi(PreviewBot())
+        with patch("kumar_webapp.validate_init_data",return_value={"id":99}),patch("kumar_newyear_preview.handle",return_value={"me":{"preview":True}}):
+            status,result=asyncio.run(webapp.dispatch(api,webapp.RateLimiter(),"POST","newyear_preview","tma fixture",{"action":"me"}))
+            self.assertEqual(status,200)
+            self.assertTrue(result["me"]["preview"])
+
     def test_ultra_agent_execution_requires_explicit_confirmation(self):
         api=webapp.KumarWebApi(FakeBot())
         with patch("kumar_ultra_agent.AGENT.execute",new=AsyncMock(return_value={"state":"done"})) as execute:

@@ -333,11 +333,22 @@ class KumarWebApi:
             "gold_rain": (lambda r: {"amount": int(r.get("amount",0)), "ts": float(r.get("ts",0))} if r and time.time()-float(r.get("ts",0))<3600 and str(uid) not in r.get("claimed",{}) else None)(B.get_global_data().get("gold_rain")),
         }
 
+    async def act_newyear_preview(self, tg, body):
+        from kumar_newyear_preview import handle, PreviewError
+        try:
+            return handle(int(tg["id"]), self.B.OWNER_TELEGRAM_ID, body)
+        except PermissionError as exc:
+            raise ApiError(str(exc),403) from exc
+        except (PreviewError, NY.EventError) as exc:
+            raise ApiError(str(exc)) from exc
+
     async def act_ultra_agent(self, tg, body):
         from kumar_ultra_agent import AGENT, AgentError
         uid = int(tg["id"])
         action = body.get("action")
         try:
+            if action in ("enable", "disable"):
+                return {"access": await AGENT.set_access(self.B, uid, action == "enable", confirm=body.get("confirm"))}
             if action == "plan":
                 result = await AGENT.plan(self.B, uid, body.get("instruction"))
             elif action == "execute":
@@ -688,6 +699,7 @@ class KumarWebApi:
                 "version": "4.1", "role": resolve_os_role(uid,econ,self.B),
                 "notifications": econ["os_inbox"][-50:][::-1], "metrics": econ["os_metrics"],
                 "plan": plan,
+                "ultra_agent_enabled": __import__("kumar_ultra_agent").AGENT.access_enabled(self.B, uid),
                 "plan_label": PLAN_LABELS.get(plan, plan),
                 "plan_ts": float(econ.get("os_plan_ts") or 0),
                 "balance": int(econ.get("balance") or 0),
@@ -3758,6 +3770,8 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     is_sync = isinstance(body, dict) and body.get("action") == "sync" and name in ("wh_room", "lg_room")
     bucket = getattr(limiter, "sync", None) if is_sync else None
     if not (bucket or limiter).allow(tg["id"]):
+        if name == "newyear_preview":
+            return 429, {"ok": False, "msg": "Не так быстро, братан."}
         try:
             from kumar_os_audit import audit
             from kumar_os_roles import resolve_os_role
@@ -3769,6 +3783,8 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     try:
         if not isinstance(body, dict):
             raise ApiError("Неверный запрос.")
+        if name == "newyear_preview":
+            return 200, {**await fn(tg, body), "ok": True}
         if NY.active(time.time()) and NY.award_user(B, tg["id"], str(tg.get("first_name") or "")):
             await B.save_memory_to_storage(force=True, reason="Новогодний подарок")
         if name == "ultra_agent":
@@ -3891,7 +3907,7 @@ def register(app, B):
         status, data = await dispatch(api, limiter, request.method, request.match_info["name"],
                                       request.headers.get("Authorization", ""), body)
         response = reply(data, status)
-        if request.match_info["name"] == "ultra_agent":
+        if request.match_info["name"] in ("ultra_agent", "newyear_preview"):
             response.headers["Cache-Control"] = "private, no-store"
         return response
 

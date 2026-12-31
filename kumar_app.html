@@ -712,6 +712,27 @@ html.ny-active .k2-mark{background:linear-gradient(135deg,#d7394d,#9c192f)!impor
 .ua-step b{color:#c0ffe6}.ua-step p{white-space:pre-wrap;margin:6px 0;font-size:13px;overflow-wrap:anywhere}
 .ua-state{display:inline-block;padding:3px 8px;border-radius:9px;background:#1a4148;font-size:11px;color:#9cebd9}
 .ua-step small{display:block;color:#9fb7cd;margin-top:3px}.ua-err{color:#ffc99a!important}
+.ny-preview-banner{position:sticky;top:0;z-index:100;background:#442a04;color:#ffdfa0;border-bottom:1px solid #ffc96a;padding:6px 12px;display:flex;align-items:center;justify-content:space-between;font-size:11px;gap:8px}.ny-preview-banner button{border:1px solid #ffc96a;background:transparent;color:#ffe4ac;border-radius:8px;padding:5px 8px}
+
+.os-clean-head{padding:10px 12px 12px!important;margin-bottom:10px!important;border-radius:16px!important;background:var(--s1)!important;border:1px solid var(--bd)!important}
+.os-clean-head .brand{font-size:10px!important;letter-spacing:1.9px!important;opacity:.72}
+.os-clean-head h1{font-size:23px!important;margin:6px 0 0!important;letter-spacing:-.7px!important}
+.os-clean-head .os-back{padding:5px 8px!important;min-height:32px!important;font-size:12px!important}
+.os-dashboard{display:grid;gap:12px}.os-panel{border:1px solid var(--bd);background:var(--s1);border-radius:18px;padding:14px;min-width:0}
+.os-panel h3{margin:0 0 4px;font-size:16px;letter-spacing:-.25px}.os-panel p{margin:4px 0;line-height:1.4}.os-eyebrow{font-size:10px;letter-spacing:1.7px;font-weight:800;color:var(--mu)}
+.os-hero-clean{background:radial-gradient(ellipse at 100% 0,#63eac620,transparent 58%),var(--s1);padding:16px}
+.os-hero-clean h2{margin:6px 0 4px;font-size:25px;line-height:1.1;letter-spacing:-.9px;font-weight:850}
+.os-metrics-clean{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.os-metric-clean{min-width:0;border:1px solid var(--bd);background:var(--s2);padding:10px;border-radius:12px}
+.os-metric-clean small{display:block;color:var(--mu);font-size:10px;font-weight:650}.os-metric-clean strong{font-size:18px;line-height:1.2;overflow-wrap:anywhere}
+.os-flagship{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #61ecc355;border-radius:17px;background:linear-gradient(130deg,#194046,#302749);color:#effcff;padding:15px;text-align:left;width:100%;margin:0;min-height:78px}
+.os-flagship b{display:block;font-size:20px;letter-spacing:-.5px}.os-flagship small{color:#c4e6e5;font-size:12px}.os-flagship .os-arrow{font-size:24px;color:#95f0dc}
+.os-grid-clean{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.os-tile-clean{display:flex;align-items:center;gap:8px;text-align:left;padding:10px 9px;min-height:57px;border-radius:12px;background:var(--s2);border:1px solid var(--bd);color:var(--tx);min-width:0}
+.os-tile-clean span{flex:0 0 26px;font-size:18px;text-align:center}.os-tile-clean b{font-size:12px;line-height:1.25;overflow-wrap:anywhere}
+.os-panel details summary{cursor:pointer;list-style:none;padding:2px 0;color:var(--tx);font-weight:750}.os-panel details summary::-webkit-details-marker{display:none}.os-panel details summary::after{content:"＋";float:right;color:var(--mu)}.os-panel details[open] summary::after{content:"−"}
+.os-panel details>div{margin-top:10px}.os-panel .os-battery-actions{display:grid;gap:6px}
+@media(min-width:650px){.os-grid-clean{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style><style id="ks-css">
 </style>
 </head><body data-shell="gate">
@@ -741,6 +762,7 @@ html.ny-active .k2-mark{background:linear-gradient(135deg,#d7394d,#9c192f)!impor
 <div id="sheet"></div><div id="toast" role="status" aria-live="polite"></div><canvas id="fx"></canvas>
 <script>
 const tg=window.Telegram&&Telegram.WebApp,$=s=>document.querySelector(s);
+const NY_PREVIEW=new URLSearchParams(location.search).get("newyear_preview")==="1";
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('ru-RU');
 /* Ставки и настройки дурака помнятся между играми и перезагрузками (localStorage, best-effort) */
@@ -769,6 +791,15 @@ if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#0e0f11');tg.setBackgroundC
 const hap=(t)=>{try{t==='err'?tg.HapticFeedback.notificationOccurred('error'):t==='win'||t==='jackpot'?tg.HapticFeedback.notificationOccurred('success'):tg.HapticFeedback.impactOccurred('light')}catch(e){}};
 
 async function api(path,body){
+  if(NY_PREVIEW){
+    if(path==='me')body={action:'me'};
+    else if(path==='newyear')body={action:'game',game_action:body?.action};
+    else if(path==='os'&&(body===undefined||body?.theme))body={action:'os',theme:body?.theme};
+    else if(path==='ultra_agent')body={...body,action:'agent',agent_action:body?.action};
+    else if(path==='preview_reset')body={action:'reset'};
+    else return {ok:false,msg:'В закрытом тесте это действие отключено.'};
+    path='newyear_preview';
+  }
   const o={method:body===undefined?'GET':'POST',headers:{'Authorization':'tma '+(tg?tg.initData:''),'Content-Type':'application/json'}};
   if(body!==undefined)o.body=JSON.stringify(body);
   // Таймаут, чтобы зависший запрос не держал экран вечно. Долгий wait в Crash ждёт до 20 с на сервере.
@@ -1541,6 +1572,10 @@ function viewWork(){
 const VIEWS={world:viewWorld,home:viewHome,district:viewDistrictHub,player:viewPlayer,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
 function render(){
   if(!S.me)return;
+  if(NY_PREVIEW&&!document.getElementById('ny-preview-banner')){
+    const bar=document.createElement('div');bar.id='ny-preview-banner';bar.className='ny-preview-banner';
+    bar.innerHTML='<b>🧪 ЗАКРЫТЫЙ ТЕСТ · не реальные данные</b><button data-ny-reset="1">Сбросить</button>';document.body.prepend(bar);
+  }
   nyTheme();document.documentElement.dataset.osPalette=S.shell==='os'?(S.os?.v4?.theme||''):'';
   const app=$('#app');app.dataset.shell=S.shell;app.dataset.tab=S.tab;document.body.dataset.shell=S.shell;
   if(S.shell!=='kumar'){if(S.shell!=='os'){['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach(k=>document.documentElement.style.removeProperty(k));k2GameAccent(S.me);document.documentElement.style.fontFamily='';}if(RT.ws||RT.retryT||RT.status!=='idle')rtDisconnect();window.KumarLG?.unmount?.();$('#player-fab').style.display='none';$('#player-panel').classList.remove('on');}
@@ -1571,7 +1606,7 @@ function render(){
   ['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach(k=>document.documentElement.style.removeProperty(k));k2GameAccent(S.me);document.documentElement.style.fontFamily='';
   $('#tabs').style.display='';
   $('#top').style.display='';
-  if($('#player-fab'))$('#player-fab').style.display='';
+  if($('#player-fab'))$('#player-fab').style.display=NY_PREVIEW?'none':'';
   $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=(VIEWS[S.tab]||viewHome)();if(!TABS.some(t=>t[0]===S.tab))$('#view').insertAdjacentHTML('afterbegin',`<button class="k2-back" data-back="1">${k2Icon('back')} Назад</button>`);if(S.tab==='more'&&!S.sub.more)filterMenu(S.menuQuery||'');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>{k2Mount3D('warehouse')},0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}if(S.tab==='move'&&S.sub.move==='roulette')setTimeout(()=>k2Mount3D('roulette'),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();if(S.tab==='world'&&S.worldRoom)setTimeout(()=>{bindRoomJoystick();rtRenderRoomActors()},0);const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='contacts')need('contacts','contacts');
@@ -1701,6 +1736,10 @@ document.addEventListener('input',e=>{if(e.target.id==='k2-menu-search'){S.menuQ
 document.addEventListener('submit',e=>{if(e.target.id==='k2-player-search-form'){e.preventDefault();runPlayerSearch(($('#player-search')?.value||'').trim())}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-apk-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref],[data-durak-skin],[data-durak-skin-buy]');if(!b)return;const d=b.dataset;
+  if(NY_PREVIEW){
+    const allowed=(d.shell&&['gate','kumar','os'].includes(d.shell))||['home','move'].includes(d.tab)||['home','themes','ultra_agent'].includes(d.osView)||d.nyOpen!==undefined||d.nyPlay!==undefined||d.nyReset!==undefined||d.moveGame===''||d.moveGame==='olivier'||d.uaAccess!==undefined||d.uaAction!==undefined||d.uaExample!==undefined||d.uaStop!==undefined||d.v4==='theme'||d.back!==undefined;
+    if(!allowed){e.preventDefault();toast('В предпросмотре это действие отключено','err');return}
+  }
   if(d.donateOpen){await openDonate();return}
   if(d.donateBack){S.shell=S.donateFrom==='kumar'?'kumar':'gate';render();return}
   if(d.apkOpen){openLatestApk();return}
@@ -1859,7 +1898,7 @@ document.addEventListener('click',async e=>{
   if(d.osView){
     const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack',missions:'mission_hub',arena:'cyber_arena',games:'game_tools',exploit:'exploit_lab',ghost:'ghost_tools',crypto:'crypto_tracker',personal:'personal_kumar'};
     const appId=launchMap[d.osView];
-    if(appId && d.osView!=='personal' && S.os?.role!=='guest'){
+    if(appId && d.osView!=='personal' && S.os?.role!=='guest'&&!NY_PREVIEW){
       const launch=await act('os',{action:'v4_app_launch',app_id:appId});
       if(!launch.ok){toast(launch.msg||'Не удалось запустить приложение','err');return}
       await loadOs(true);
@@ -2035,8 +2074,10 @@ document.addEventListener('click',async e=>{
   if(d.back!==undefined){if(S.tab==='player'&&S.playerBackToOwn){S.playerBackToOwn=false;scrollTo(0,0);return loadGameProfile(S.me.id)}const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:DISTRICT_TABS.includes(S.tab)?'district':'home';S.prevTab='home';S.tab=t;if(t==='player'&&String(S.gameProfileTarget)!==String(S.me.id))return loadGameProfile(S.me.id);scrollTo(0,0);hap();return render()}
   if(d.uaExample!==undefined){S.ultraAgent=S.ultraAgent||{};S.ultraAgent.instruction=UA_EXAMPLES[Number(d.uaExample)]||'';return render()}
   if(d.uaAction!==undefined)return uaAction(d.uaAction);
+  if(d.uaAccess!==undefined){const a=S.ultraAgent||(S.ultraAgent={});if(a.busy)return;a.busy=true;const r=await api("ultra_agent",{action:d.uaAccess,confirm:d.uaAccess==="enable"});a.busy=false;if(r.ok&&r.access){S.os.ultra_agent_enabled=!!r.access.enabled;a.error="";a.plan=null}else a.error=r.msg||"Не удалось изменить доступ";return render()}
   if(d.uaStop!==undefined){const a=S.ultraAgent;if(!a?.plan?.plan_id)return;const r=await api("ultra_agent",{action:"cancel",plan_id:a.plan.plan_id});if(r.ok)toast("Остановлю после текущего шага");else toast(r.msg||"Не удалось остановить","err");return}
   if(d.uaLink){if(/^https:\/\/t\.me\/[A-Za-z0-9_]{1,32}$/.test(d.uaLink)){try{if(tg?.openTelegramLink)tg.openTelegramLink(d.uaLink);else window.open(d.uaLink,'_blank','noopener')}catch(e){toast('Открой чат вручную','err')}}return}
+  if(d.nyReset!==undefined){if(S.busy||S.nyWorking||S.ultraAgent?.busy)return toast("Дождись завершения текущего действия","err");const r=await api("preview_reset",{});if(r.ok){S.ultraAgent={};S.nyAuto=0;S.os=null;S.shell="kumar";S.tab="home";S.sub.move="";S.skew=r.me.now-Date.now()/1000;S.me=null;setMe(r.me,true)}return}
   if(d.nyOpen!==undefined){S.tab='move';S.sub.move='olivier';scrollTo(0,0);return render()}
   if(d.nyPlay!==undefined)return nyPlay(d.nyPlay);
   if(d.moveGame!==undefined){S.sub.move=d.moveGame;S.sub.mode='';scrollTo(0,0);hap();if(d.moveGame==='crash')loadCrash();if(d.moveGame==='mines')loadMines();if(d.moveGame==='slots')loadSlots();if(d.moveGame==='durak')loadDurak();return render()}
@@ -3965,7 +4006,7 @@ function viewOs(){
   if(!o)return `<div class="os-head"><button class="os-back" data-shell="gate">← Выход</button><div class="skel"></div></div>`;
   const v=S.osView||'home';
   let body='';
-  if(v==='home') body=osHome(o);
+  if(v==='home') body=nyReleased()?osHomeClean(o):osHome(o);
   else if(v==='modules') body=osModules(o);
   else if(v==='ai') body=osAi(o);
   else if(v==='autos') body=osAutos(o);
@@ -3994,7 +4035,7 @@ function viewOs(){
     body=`<button class="os-back" data-os-view="home">← Главная</button><div class="os-card"><h3>Уведомления</h3>${items.join('')||'Уведомлений пока нет.'}<button class="os-btn" data-os-read-all="1">Прочитать все</button><button class="os-btn alt" data-v4="notifications_clear">Очистить все системные</button></div>`;
   }
   else body=osHome(o);
-  return `<div class="os-head ${o.v4?.cpu>90?'os-hot':''}">
+  return `<div class="os-head ${nyReleased()?'os-clean-head':''} ${o.v4?.cpu>90?'os-hot':''}">
     <button class="os-back" data-shell="gate">← Лаунчер</button>
     <div class="brand">KUMAR OS 4.1</div>${o.v4?.cpu>90?'<div class="os-badge lock">⚠ CPU перегружен · интерфейс ограничен</div>':''}
     <h1>${OS_TITLES[v]||'Приложения и настройки'}</h1>
@@ -4004,9 +4045,10 @@ const UA_EXAMPLES=['Сохрани в Избранное заметку: зав�
 function osUltraAgent(o){
  if(o.plan!=='ultra'||!nyReleased())return osV4Back()+'<section class="os-card"><h3>Ultra Agent</h3><p>Доступен только ULTRA.</p></section>';
  const a=S.ultraAgent||{}, plan=a.plan, state=plan?.state;
+ if(!o.ultra_agent_enabled)return osV4Back()+`<section class="ua-panel"><div class="ua-tag">KUMAR ULTRA · AGENT MODE</div><h2>⚡ Ultra Agent</h2><p>Разреши агенту находить чаты в твоём подключённом Telegram и выполнять только подтверждённые тобой планы. Переписки не отправляются ИИ; Web Messenger не нужен.</p><button class="os-btn" data-ua-access="enable">Разрешить доступ Ultra Agent</button><button class="os-btn alt" data-os-view="personal">Подключить личный аккаунт</button>${a.error?`<p class="ua-err">${esc(a.error)}</p>`:''}</section>`;
  const labels={review:'Проверь план',running:'Выполняется',done:'Все шаги завершены',stopped:'Остановлено',cancelled:'Отменено'};
  const steps=(plan?.steps||[]).map((st,i)=>{const r=(plan?.results||[]).find(x=>x.index===i);return `<li class="ua-step"><b>${i+1}. ${esc(st.label)}</b><small>${esc(st.target)}</small>${st.text?`<p>${esc(st.text)}</p>`:''}${st.schedule_label?`<small>🕒 ${esc(st.schedule_label)}</small>`:''}${st.link&&state==='done'?`<button class="os-btn alt" data-ua-link="${esc(st.link)}">Открыть чат в Telegram</button>`:''}${r?`<small class="${r.status==='done'?'':'ua-err'}">${r.status==='done'?'✓':'⚠'} ${esc(r.msg)}</small>`:''}</li>`}).join('');
- return osV4Back()+`<section class="ua-panel"><div class="ua-tag">KUMAR ULTRA · AGENT MODE</div><h2>⚡ Управляй Telegram словами</h2><p class="os-muted">Команда → проверяемый план → выполнение. Один запуск, до пяти шагов. Отправка сообщений, отложенные сообщения, черновики, Избранное, напоминания, поиск и архив чатов.</p><textarea id="ua-instruction" maxlength="1200" placeholder="Например: создай напоминание через час и сохрани заметку…">${esc(a.instruction||'')}</textarea><div class="ua-examples">${UA_EXAMPLES.map((x,i)=>`<button class="ua-example" data-ua-example="${i}">${esc(x)}</button>`).join('')}</div><button class="os-btn" data-ua-action="plan" ${a.busy?'disabled':''}>${a.busy?'⚙ Работаю…':'Составить план'}</button><p class="os-muted">ИИ получает только введённую здесь команду; переписки в модель не отправляются. Требуется собственный запущенный аккаунт и разрешение Web Messenger.</p><button class="os-btn alt" data-os-view="personal">Настроить личный аккаунт</button>${a.error?`<p class="ua-err">${esc(a.error)}</p>`:''}</section>${plan?`<section class="os-card"><div class="os-row"><h3>Цепочка действий</h3><span class="ua-state">${labels[state]||'План'}</span></div><ol class="ua-chain">${steps}</ol>${state==='review'?`<p class="os-muted">Проверь имена, сообщения и время. После подтверждения действия выполняются от твоего аккаунта.</p><button class="os-btn" data-ua-action="execute" ${a.busy?'disabled':''}>Подтверждаю · выполнить ${plan.steps.length} шага</button><button class="os-btn alt" data-ua-action="cancel" ${a.busy?'disabled':''}>Отменить план</button>`:''}${state==='running'?`<button class="os-btn alt" data-ua-stop="1">Остановить после текущего шага</button>`:''}${state==='running'||a.error&&state==='review'?`<button class="os-btn alt" data-ua-action="status" ${a.busy?'disabled':''}>Проверить состояние</button>`:''}${state==='stopped'?'<p class="os-muted">Проверь Telegram перед повтором. Не подтверждённые операции автоматически не повторяются.</p>':''}</section>`:''}`;
+ return osV4Back()+`<section class="ua-panel"><div class="ua-tag">KUMAR ULTRA · AGENT MODE</div><h2>⚡ Управляй Telegram словами</h2><p class="os-muted">Команда → проверяемый план → выполнение. Один запуск, до пяти шагов. Отправка сообщений, отложенные сообщения, черновики, Избранное, напоминания, поиск и архив чатов.</p><textarea id="ua-instruction" maxlength="1200" placeholder="Например: создай напоминание через час и сохрани заметку…">${esc(a.instruction||'')}</textarea><div class="ua-examples">${UA_EXAMPLES.map((x,i)=>`<button class="ua-example" data-ua-example="${i}">${esc(x)}</button>`).join('')}</div><button class="os-btn" data-ua-action="plan" ${a.busy?'disabled':''}>${a.busy?'⚙ Работаю…':'Составить план'}</button><p class="os-muted">ИИ получает только введённую здесь команду; переписки в модель не отправляются. Требуется собственный запущенный аккаунт; доступ агента независим от Web Messenger.</p><button class="os-btn alt" data-os-view="personal">Настроить личный аккаунт</button><button class="os-btn alt" data-ua-access="disable" ${a.busy?'disabled':''}>Отключить доступ агента</button>${a.error?`<p class="ua-err">${esc(a.error)}</p>`:''}</section>${plan?`<section class="os-card"><div class="os-row"><h3>Цепочка действий</h3><span class="ua-state">${labels[state]||'План'}</span></div><ol class="ua-chain">${steps}</ol>${state==='review'?`<p class="os-muted">Проверь имена, сообщения и время. После подтверждения действия выполняются от твоего аккаунта.</p><button class="os-btn" data-ua-action="execute" ${a.busy?'disabled':''}>Подтверждаю · выполнить ${plan.steps.length} шага</button><button class="os-btn alt" data-ua-action="cancel" ${a.busy?'disabled':''}>Отменить план</button>`:''}${state==='running'?`<button class="os-btn alt" data-ua-stop="1">Остановить после текущего шага</button>`:''}${state==='running'||a.error&&state==='review'?`<button class="os-btn alt" data-ua-action="status" ${a.busy?'disabled':''}>Проверить состояние</button>`:''}${state==='stopped'?'<p class="os-muted">Проверь Telegram перед повтором. Не подтверждённые операции автоматически не повторяются.</p>':''}</section>`:''}`;
 }
 async function uaAction(action){
  const a=S.ultraAgent||(S.ultraAgent={});if(a.busy)return;
@@ -4016,6 +4058,23 @@ async function uaAction(action){
  a.busy=true;a.error='';if(action==='execute'&&a.plan)a.plan.state='running';render();
  try{const body=action==='plan'?{action,instruction}: {action,plan_id:a.plan.plan_id,...(action==='execute'?{confirm:true}:{})};const r=await api('ultra_agent',body);if(r.ok&&r.agent)a.plan=r.agent;else a.error=r.msg||'Агент недоступен. Проверь подключение.';if(action==='execute'&&!r.ok&&a.plan)a.plan.state='running';}
  finally{a.busy=false;if(S.shell==='os'&&S.osView==='ultra_agent')render()}
+}
+function osHomeClean(o){
+ const apps=o.v4?.apps||[], installed=(o.v4?.installed_apps||[]).map(id=>apps.find(a=>a.id===id)).filter(Boolean);
+ const route={settings:'settings',app_store:'store',defender:'defender',terminal:'terminal',vault:'vault',automations:'v4autos',theme_pack:'themes',mission_hub:'missions',cyber_arena:'arena',game_tools:'games',exploit_lab:'exploit',ghost_tools:'ghost',crypto_tracker:'crypto',personal_kumar:'personal'};
+ const battery=Math.round(o.v4?.battery??100),cap=o.v4?.battery_cap||100,color=battery<=15?'#fb7185':battery<=35?'#fbbf24':'var(--lime)';
+ const tile=(id,icon,label,extra='')=>`<button class="os-tile-clean" data-os-view="${id}" ${extra}><span>${esc(icon)}</span><b>${esc(label)}</b></button>`;
+ const grid=items=>`<div class="os-grid-clean">${items.map(x=>tile(...x)).join('')}</div>`;
+ const ultra=o.plan==='ultra';
+ return `<div class="os-dashboard">
+  <section class="os-panel os-hero-clean"><div class="os-row"><div><div class="os-eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</div><h2>${esc(o.name||'Пользователь')}</h2></div>${planBadge(o.plan)}</div><p class="os-muted">${ultra?'Ultra Space · премиальный доступ':'Kumar OS · твоя панель'}</p><div class="os-metrics-clean"><div class="os-metric-clean"><small>БАЛАНС</small><strong>${fmt(o.balance)}</strong></div><div class="os-metric-clean"><small>ЗАРЯД</small><strong style="color:${color}">${battery}%</strong><div class="v4-progress"><i style="width:${Math.min(100,battery*100/cap)}%;background:${color}"></i></div></div></div>${o.v4?.frozen?'<p class="os-muted">🔒 Система временно ограничена.</p>':''}</section>
+  ${ultra?`<button class="os-flagship" data-os-view="ultra_agent"><div><small>◈ ULTRA · AGENT MODE</small><b>Ultra Agent</b><small>Управление Telegram цепочками действий</small></div><span class="os-arrow">›</span></button>`:''}
+  <section class="os-panel"><h3>Главное</h3>${grid([['personal','🤖','Личный Кумар'],['themes','🎨','Оформление'],['v4autos','⚡','Автоматизации'],['vault','🔐','Сейф'],['inbox','🔔','Уведомления'],['plan','◈','Мой тариф']])}</section>
+  <section class="os-panel"><div class="os-row"><div><h3>Приложения</h3><p class="os-muted">Установленные · ${installed.length}</p></div><button class="os-btn alt" data-os-view="store">Каталог</button></div><details><summary>Все установленные</summary><div class="os-grid-clean">${installed.map(a=>tile(route[a.id]||'store',a.icon||'📦',a.name||a.id)).join('')||'<p class="os-muted">Открой каталог приложений.</p>'}</div></details><details style="margin-top:12px"><summary>Игры и задачи</summary><div>${grid([['missions','🎯','Задания'],['arena','🧩','Арена'],['games','🎮','Игры']])}<button class="os-btn alt" data-game="fortune" data-go="games">🔮 Предсказание дня</button><small class="os-muted">Задания сегодня: ${o.v4?.missions?.completed||0}/${o.v4?.missions?.total||3}</small></div></details></section>
+  <section class="os-panel"><details><summary>Устройство и безопасность</summary><div>${grid([['defender','🛡','Защита'],['terminal','⌨','Терминал'],['accounts','👤','Аккаунты'],['settings','⚙','Настройки'],['modules','🧩','Модули'],['autos','⚡','Сценарии'],['stats','📊','Статистика'],['history','📜','История'],['ai','◈','ИИ']])}<div class="os-row"><span class="os-muted">CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div><div class="os-row"><span class="os-muted">Угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div><div class="os-battery-actions"><button class="os-btn alt" data-v4="charge_full">⚡ Зарядить до ${cap}% · 15 000</button>${o.v4?.battery_2?'<span class="os-badge on">ВТОРАЯ БАТАРЕЯ ✓</span>':'<button class="os-btn alt" data-v4="battery_upgrade">🔋 Вторая батарея · 65 000</button>'}</div></div></details></section>
+  ${o.role==='owner'||o.role==='admin'?'<section class="os-panel"><button class="os-btn alt" data-os-view="admin">🛠 Админ-панель</button></section>':''}
+  <section class="os-panel"><details><summary>Справка</summary><div><p class="os-muted">Батарея восстанавливается со временем. Приложения устанавливаются из каталога, доступ зависит от тарифа. Все настройки и данные сохранены.</p></div></details></section>
+ </div>`;
 }
 function osHome(o){
   const apps=o.v4?.apps||[];
