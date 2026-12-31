@@ -27,9 +27,10 @@ from kumar_os_local_account import linked, configured, local_client
 from kumar_autoresponder import Autoresponder
 from kumar_autoresponder_outreach import Outreach
 import kumar_personal_qr as personal_qr
+from kumar_newyear import NewYearGreetings
 KNOWN_COMMANDS = {"help", "помощь", "пинг", "ping", "майди", "айди", "блок", "анблок", "бинфо", "поиск", "трек",
                   "вспомнить", "дел", "пик", "кратко", "контакт", "запомни", "сравни", "статус",
-                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама", "автоответчик", "автоответчикг"}
+                  "прочитай", "статистика", "голос", "перевод", "таблица", "чтоесли", "автокоманда", "кумар", "скачать", "набить", "обнять", "поцеловать", "датьпять", "пнуть", "укусить", "пожатьруку", "погладить", "прижать", "шлепнуть", "поддержать", "поздравить", "покормить", "напугать", "рассмешить", "реклама", "автоответчик", "автоответчикг", "поздр"}
 
 
 class AccountAIManager:
@@ -50,6 +51,11 @@ class AccountAIManager:
             persona=lambda: getattr(app, "BASE_SYSTEM_PROMPT", "") or "",
         )
         self.outreach = Outreach(self.autoreply)    # .автоответчикг: ЛС комментаторам канала
+        self.newyear = NewYearGreetings(
+            OWNER_ID, lambda system, user, max_chars: ask_llm(app, system, user, max_chars),
+            getattr(app, "bot", None), self.clients,
+        )
+        dp.callback_query.register(self.newyear.callback, F.data.startswith("nyg:"))
         dp.message.register(self.cmd_accountai, Command("accountai"))
         dp.message.register(self.cmd_apiss, Command("apiss"))
         dp.callback_query.register(self.callback_handler, F.data.startswith("aai:"))
@@ -580,6 +586,10 @@ class AccountAIManager:
                     except Exception:
                         pass
 
+        if cmd == "поздр":
+            await self.newyear.command(client, own_id, args, edit)
+            return True
+
         if cmd == "реклама":
             await self._handle_ads_command(event, client, own_id, args, edit)
             return True
@@ -684,6 +694,7 @@ class AccountAIManager:
                 "• <code>.автокоманда</code> — создать свои команды; подробности ниже\n"
                 "• <code>.кумар задача</code> — универсальный помощник с выбором инструмента\n"
                 "• <code>.статус</code> — состояние подключённого аккаунта\n"
+                "• <code>.поздр хелп</code> — персональные новогодние поздравления (владелец)\n"
                 "• <code>.автоответчик</code> — включить/выключить автоответы Кумара в этом чате (реплаем, раз в 5 сек.)\n"
                 "• <code>.автоответчикг</code> — в комментариях канала: писать в ЛС случайным комментаторам, после ответа включается автоответчик\n"
                 "• <code>.реклама 20 текст</code> — повторять текст в этой группе каждые 20 минут\n"
@@ -1322,6 +1333,8 @@ class AccountAIManager:
         await edit(f"✅ Реклама настроена в <b>{html.escape(str(title)[:100])}</b>.\nИнтервал: <b>{minutes} минут</b>.\nПервая публикация уходит сразу, дальше каждые {minutes} мин.\nПовторяется бессрочно, пока не остановишь командой <code>.реклама стоп</code>.{warn}")
 
     async def _stop_account(self, user_id: int):
+        if user_id == OWNER_ID:
+            await self.newyear.close()
         await self._stop_ads_loop(user_id)
         await self.outreach.stop(user_id)
         rec = self._records().get(str(user_id))
@@ -1364,6 +1377,7 @@ class AccountAIManager:
         await self.app.save_memory_to_storage(force=True, reason="Восстановление личных режимов аккаунтов")
 
     async def shutdown(self):
+        await self.newyear.close()
         # Отключаем сетевые клиенты при завершении процесса, но сохраняем enabled=True,
         # чтобы активные аккаунты автоматически восстановились после рестарта Render.
         for uid in list(self.ads_tasks):
