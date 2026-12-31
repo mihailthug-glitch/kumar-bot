@@ -78,7 +78,7 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
    await page.locator('[data-ua-action="execute"]').click();
    await page.getByText('Все шаги завершены').waitFor();
    assert.equal(calls.filter(([p,b])=>p==='/api/ultra_agent'&&b.action==='execute').length,1);
-   await page.locator('[data-shell="gate"]').click();
+   await page.locator('.os-back[data-shell="gate"]').click();
    await page.getByRole('button',{name:/Войти в Кумар/}).click();
    await page.getByText('Ежедневный подгон').waitFor();
   }else assert.equal(await page.locator('[data-ny-open]').count(),0);
