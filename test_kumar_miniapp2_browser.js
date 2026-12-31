@@ -11,9 +11,9 @@ const now=Math.floor(Date.now()/1000);
 const base={id:123,name:'Тестовый игрок',username:'tester',balance:1234567,authority:2345678,now,role:'user',status:'none',donor_tier:4,title:'Легенда района',title_next:'Герой',title_pct:37,title_left:123,free_ts:now-1,pet:{name:'Кот',hunger:12,level:2,bonus:3},quest:{desc:'Доставь коробки',progress:2,target:5,reward_napas:1000},badges:['🚲'],garage:[],kebabs:10,reputation:2,unread_notifications:2,privacy:{},items:[],shop:[],ledger:[{reason:'Тест',money:12,authority:0,ts:now,balance:1234567}],titles:[[0,'Новичок']],zamut:{chance:50,wait:3,ready_ts:0,authority:2,reward_min:60,reward_max:100},notify_prefs:{},gold_rain:null};
 (async()=>{
  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
- async function scenario(width,admin=false){
+ async function scenario(width,admin=false,holiday=false){
   const page=await browser.newPage({viewport:{width,height:820},isMobile:true,hasTouch:true,deviceScaleFactor:1});
-  const errors=[],calls=[],external3d=[];let releaseOwnProfile;const ownProfileGate=new Promise(resolve=>{releaseOwnProfile=resolve});let me={...base,is_owner:admin,role:admin?'owner':'user'};
+  const errors=[],calls=[],external3d=[];let releaseOwnProfile;const ownProfileGate=new Promise(resolve=>{releaseOwnProfile=resolve});let me={...base,is_owner:admin,role:admin?'owner':'user'};if(holiday)me={...me,ultra:true,limited_title:'🎄Легенда 2026',newyear:{start:now-60,end:now+3600,active:true,gift:true,ultra_until:now+2592000,spoons:0,ready_at:0,spoon_limit:10,seconds:10,reward:1000}};
   page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/*',async r=>{
    const u=new URL(r.request().url());
@@ -29,7 +29,8 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
     assert.equal(body._view,true);const id=String(body.target);if(id==='123')await ownProfileGate;result.profile=id==='777'?{id:777,hidden:true,name:'Скрытый профиль'}:{id:Number(id),name:id==='123'?me.name:'Другая персона',avatar:'👤',title:'Игрок',authority:24,reputation:3,donor_tier:id==='123'?4:0};
    }else if(u.pathname==='/api/search'){
     assert.equal(body._view,true);result.players=[{id:777,name:'Скрытый профиль',avatar:'🔒',title:'Игрок'},{id:456,name:'Другая персона',avatar:'👤',title:'Игрок'}];result.mode='search';
-   }else if(u.pathname==='/api/free'){me={...me,now:now+1,free_ts:now+86400,balance:me.balance+10000};result={ok:true,me,msg:'Подгон получен'}}
+   }else if(u.pathname==='/api/newyear'){if(body.action==='start')me={...me,newyear:{...me.newyear,ready_at:Date.now()/1000+1}};else if(body.action==='claim')me={...me,balance:me.balance+1000,newyear:{...me.newyear,spoons:me.newyear.spoons+1,ready_at:0}};result={ok:true,me,newyear:me.newyear,msg:'Оливье'};}
+   else if(u.pathname==='/api/free'){me={...me,now:now+1,free_ts:now+86400,balance:me.balance+10000};result={ok:true,me,msg:'Подгон получен'}}
    else if(u.pathname==='/api/notifications')result={ok:true,items:[],unread:0,prefs:{}};
    else if(u.pathname==='/api/warehouse')result={ok:true,warehouse:{level:1,balance:1234567,shift_active:false,message:'Склад готов'}};
    else if(u.pathname==='/api/rating')result={ok:true,top:[],total:0,rank:null};
@@ -48,6 +49,22 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   assert.equal(overflow,false,'horizontal overflow on home '+width);
   assert.equal(await page.locator('#tabs button').count(),5);
   assert.equal(await page.locator('#tabs [aria-current="page"]').count(),1);
+  if(holiday){
+   assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('ny-active')),true);
+   await page.getByText('2027 уже на районе!').waitFor();
+   await page.getByText('🎄Легенда 2026',{exact:true}).first().waitFor();
+   await page.locator('[data-ny-open]').click();
+   await page.getByRole('heading',{name:'Оливье от Дона'}).waitFor();
+   await page.locator('[data-ny-play="start"]').click();
+   await page.getByText('1/10 ложек сегодня').waitFor({timeout:15000});
+   assert.equal(calls.filter(([p,b])=>p==='/api/newyear'&&b.action==='claim').length,1);
+   await page.locator('[data-move-game=""]').click();
+   assert.equal(await page.locator('[data-move-game="olivier"]').count(),1);
+   await page.locator('#tabs [data-tab="home"]').click();
+   await page.getByText('2027 уже на районе!').waitFor();
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  }else assert.equal(await page.locator('[data-ny-open]').count(),0);
+
   if(width===390&&!admin)await page.screenshot({path:'/tmp/k2-home.png',fullPage:true});
   await page.locator('[data-do="free"]').click();
   await page.getByRole('button',{name:'Получено'}).waitFor();
@@ -111,5 +128,5 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   assert.deepEqual(errors,[],'browser errors '+errors.join('; '));
   await page.close();console.log(`PASS ${width}px ${admin?'owner':'player'}`);
  }
- try{await scenario(320);await scenario(390);await scenario(430,true);await scenario(768)}finally{await browser.close()}
+ try{await scenario(320);await scenario(390);await scenario(430,true);await scenario(768);await scenario(390,false,true)}finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exit(1)});

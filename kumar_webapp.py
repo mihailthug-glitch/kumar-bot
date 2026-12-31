@@ -25,6 +25,7 @@ from kumar_lg_room import (ROLE_SWEEP, ROLE_CONVEYOR, SWAP_SECONDS, LOAD_SECONDS
                            LOAD_REWARD, CONVEYOR, CONVEYOR_RADIUS)
 from kumar_rooms import GAMES as ROOM_GAMES, capacity as ROOM_CAPACITY
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
+import kumar_newyear_event as NY
 import kumar_moves as KM
 import kumar_slots as SL
 import kumar_city_life as CL
@@ -306,7 +307,8 @@ class KumarWebApi:
             "donor_theme": identity.get("donor_theme") or "default",
             "donor_label": identity.get("donor_label") or "",
             "status": identity.get("status") or "none", "role": identity.get("role") or "user",
-            "custom_title": identity.get("custom_title") or "", "temp_debuff": identity.get("temp_debuff") or "",
+            "custom_title": identity.get("custom_title") or "", "limited_title": identity.get("limited_title") or "", "temp_debuff": identity.get("temp_debuff") or "",
+            "newyear": NY.view(econ), "ultra": bool(identity.get("ultra")),
             "god_mode": bool(econ.get("god_mode")), "wanted": int(econ.get("wanted", 0) or 0),
             "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
             "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
@@ -330,6 +332,16 @@ class KumarWebApi:
             "notify_prefs": __import__("kumar_notify", fromlist=["ensure_prefs"]).ensure_prefs(econ),
             "gold_rain": (lambda r: {"amount": int(r.get("amount",0)), "ts": float(r.get("ts",0))} if r and time.time()-float(r.get("ts",0))<3600 and str(uid) not in r.get("claimed",{}) else None)(B.get_global_data().get("gold_rain")),
         }
+
+    async def act_newyear(self, tg, body):
+        econ = self._econ(tg)
+        try:
+            result = NY.play(econ, str(body.get("action", "")))
+        except NY.EventError as exc:
+            raise ApiError(str(exc)) from exc
+        # Acknowledging a spoon requires a durable fenced save.
+        await self.B.save_memory_to_storage(force=True, reason="Новогоднее оливье")
+        return result
 
     async def get_warehouse(self, tg, _):
         economy = self._econ(tg)
@@ -617,7 +629,7 @@ class KumarWebApi:
               "vault": {"configured": bool((econ.get("os_vault") or {}).get("pin_hash")),
                         "balance": int((econ.get("os_vault") or {}).get("balance", 0)),
                         "notes_count": len((econ.get("os_vault") or {}).get("notes", []))},
-              "rules": list(econ.get("os_automations_v4", [])), "themes": THEMES,
+              "rules": list(econ.get("os_automations_v4", [])), "themes": {k:v for k,v in THEMES.items() if k != "aurora_ultra" or time.time() >= NY.START},
               "shortcuts": list(econ.get("os_custom_shortcuts", [])), "sound": bool(econ.get("os_ui_sounds", True)),
               "battery_cap": battery_cap(econ), "battery_2": bool(econ.get("os_battery_2")),
               "daily_uses": today_uses(econ), "crypto": crypto_snapshot(econ)}
@@ -3590,7 +3602,7 @@ class KumarWebApi:
                 'authority': int(e.get('authority', 0)),
                 'status': str(e.get('status') or 'none'),
                 'role': str(e.get('role') or 'user'),
-                'custom_title': str(e.get('custom_title') or '')[:20],
+                'custom_title': str(e.get('custom_title') or '')[:20], 'limited_title': NY.limited_title(e),
             })
         rows.sort(key=lambda r: (-r['authority'], -r['balance'], r['id']))
         total = len(rows)
@@ -3733,6 +3745,8 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     try:
         if not isinstance(body, dict):
             raise ApiError("Неверный запрос.")
+        if NY.active(time.time()) and NY.award_user(B, tg["id"], str(tg.get("first_name") or "")):
+            await B.save_memory_to_storage(force=True, reason="Новогодний подарок")
         if name == "os":
             result = await fn(tg, body)
             if not is_get:

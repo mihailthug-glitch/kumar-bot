@@ -104,7 +104,7 @@ class Kumreddit:
                     'meme_flair': self.data.get('meme_flair', {}).get('author') == key and self.data['meme_flair']['until'] > self.now,
                     'role': card.get('role') or 'user',
                     'priv_status': card.get('status') or 'none',
-                    'custom_title': card.get('custom_title') or '',
+                    'custom_title': card.get('custom_title') or '', 'limited_title': card.get('limited_title') or '', 'ultra': bool(card.get('ultra')),
                     'temp_debuff': card.get('temp_debuff') or '',
                     'donor_tier': int(card.get('donor_tier') or 0),
                     'donor_label': card.get('donor_label') or '',

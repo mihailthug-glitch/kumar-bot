@@ -53,6 +53,7 @@ from aiogram.exceptions import TelegramBadRequest
 import kumar_chat
 import kumar_welcome
 import kumar_holiday_2027
+import kumar_newyear_event as NY
 import kumar_holiday_video_2027
 import kumar_account_ai
 import jarviss_auth
@@ -597,6 +598,9 @@ def format_player_prefix(e: dict) -> str:
     name = _PREFIX_RE.sub("", str(e.get("nickname") or e.get("name") or "").strip()) or "Братан"
     if title and (role in ("admin", "owner") or st == "premium"):
         name = f"{name} «{title}»"
+    limited = NY.limited_title(e)
+    if limited:
+        name = f"{name} «{limited}»"
     prefix = " ".join(parts)
     out = f"{prefix} {name}".strip() if prefix else name
     if debuff:
@@ -11377,6 +11381,25 @@ async def _send_admin_restart_report_if_pending() -> None:
 
 dp.update.outer_middleware(WF.update_guard)   # обновления после потери блокировки отбрасываются
 
+async def newyear_award_middleware(handler, event, data):
+    if NY.active(time.time()) and not WF.is_closed():
+        context = getattr(event, "message", None) or getattr(event, "callback_query", None)
+        user = getattr(context, "from_user", None)
+        if user is not None and not getattr(user, "is_bot", False):
+            chat = getattr(context, "chat", None) or getattr(getattr(context, "message", None), "chat", None)
+            text = getattr(context, "text", "") or ""
+            if getattr(chat, "type", None) == "private" or text.startswith("/") or getattr(event, "callback_query", None):
+                try:
+                    if NY.award_user(sys.modules[__name__], user.id, user.first_name):
+                        await save_memory_to_storage(force=True, reason="Новогодний подарок")
+                except Exception as exc:
+                    print(f"[New Year event] user award: {type(exc).__name__}", flush=True)
+    return await handler(event, data)
+
+
+dp.update.outer_middleware(newyear_award_middleware)
+
+
 
 async def _disconnect_personal_clients():
     """Только сетевые отключения личных аккаунтов, без записи состояния."""
@@ -11502,6 +11525,8 @@ async def main():
         can_send=lambda: not INSTANCE_LOST and not WF.is_closed(),
         campaign=kumar_holiday_video_2027.CLUB,
     ))
+    newyear_event_task = asyncio.create_task(NY.watch(sys.modules[__name__],
+        can_send=lambda: not INSTANCE_LOST and not WF.is_closed()))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если
@@ -11523,7 +11548,9 @@ async def main():
             holiday_video_task.cancel()
         if not holiday_club_task.done():
             holiday_club_task.cancel()
-        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, return_exceptions=True)
+        if not newyear_event_task.done():
+            newyear_event_task.cancel()
+        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:

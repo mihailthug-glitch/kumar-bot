@@ -47,7 +47,8 @@ def ensure_v4_fields(econ:dict, now:float|None=None)->dict:
     if not isinstance(econ['os_terminal'].get('cooldowns'),dict): econ['os_terminal']['cooldowns']={}
     for k in ('stealth','defense','power_save'): econ['os_modes'][k]=bool(econ['os_modes'].get(k,False))
     econ['os_vault']['balance']=max(0,int(econ['os_vault'].get('balance',0) or 0))
-    if econ.get('os_theme') not in {'kumar_dark','kumar_light','cyberpunk','retro_terminal','kumar_gold'}: econ['os_theme']='kumar_dark'
+    if econ.get('os_theme') not in {'kumar_dark','kumar_light','cyberpunk','retro_terminal','kumar_gold','aurora_ultra'}: econ['os_theme']='kumar_dark'
+    if econ.get('os_theme')=='aurora_ultra' and str(econ.get('os_plan','free')).lower()!='ultra' and econ.get('os_role') not in ('owner','admin'): econ['os_theme']='kumar_dark'
     return econ
 def battery_level(econ,now=None):
     ensure_v4_fields(econ,now); now=time.time() if now is None else float(now); b=econ['os_battery']
