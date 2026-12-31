@@ -76,8 +76,10 @@ class VideoTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(ts>=V.START and kw["video"]=="uploaded-video" and kw["disable_notification"] is False for ts,kw in sent))
         caps={kw["chat_id"]:kw["caption"] for _,kw in sent}
         self.assertIn("@Legend_11",caps[11])
-        self.assertNotIn("@",caps[12])
+        self.assertIn('<a href="tg://user?id=12">легенда района</a>',caps[12])
+        self.assertEqual(next(kw["parse_mode"] for _,kw in sent if kw["chat_id"]==12),"HTML")
         self.assertNotIn("@",caps[-1])
+        self.assertNotIn("tg://",caps[-1])
         await self.run_campaign()
         self.assertEqual(len(self.bot.calls),4)
     async def test_upload_restricted_to_owner_private_and_before_start(self):

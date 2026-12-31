@@ -170,7 +170,9 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
             await N.notice(b,path=path,clock=lambda:b.now,sleep=b.sleep)
             self.assertEqual([x[1]["chat_id"] for x in b.calls],[11,99])
             self.assertTrue(all(ts<N.MIDNIGHT for ts,_ in b.calls))
-            self.assertEqual(b.calls[0][1]["text"],N.NOTICE)
+            self.assertEqual(b.calls[0][1]["text"],N.NOTICE.replace("Легенды",'<a href="tg://user?id=11">Легенда</a>',1))
+            self.assertEqual(b.calls[0][1]["parse_mode"],"HTML")
+            self.assertIsNone(b.calls[-1][1]["parse_mode"])
             await N.notice(b,path=path,clock=lambda:b.now,sleep=b.sleep)
             self.assertEqual(len(b.calls),2)
     async def test_notice_cutoff(self):

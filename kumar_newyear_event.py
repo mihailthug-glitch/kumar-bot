@@ -8,6 +8,7 @@ import asyncio
 import copy
 import secrets
 import time
+from html import escape
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -241,7 +242,8 @@ async def notice(B, *, clock=time.time, sleep=asyncio.sleep, can_send=lambda: Tr
         async def deliver(uid):
             if clock() >= NOTICE_END or not can_send():
                 return False
-            await asyncio.wait_for(B.bot.send_message(chat_id=uid, text=NOTICE, parse_mode=None,
+            await asyncio.wait_for(B.bot.send_message(chat_id=uid, text=escape(NOTICE).replace("Легенды", H.mention(uid, "Легенда"), 1),
+                                     parse_mode="HTML",
                                      disable_web_page_preview=True), timeout=min(6, max(.1, NOTICE_END-clock())))
             return True
         while clock() < NOTICE_END and can_send():
