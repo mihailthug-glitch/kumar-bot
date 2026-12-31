@@ -38,7 +38,7 @@ APP_CATALOG={
 }
 CATEGORY_LABELS={'games':'Игры','system':'Система','security':'Безопасность','tools':'Инструменты','finance':'Финансы','personalization':'Оформление','ultra':'ULTRA'}
 SYSTEM_APPS={k for k,v in APP_CATALOG.items() if v.get('system')}
-THEMES={'kumar_dark':{'title':'Kumar Dark','min_plan':PLAN_FREE},'kumar_light':{'title':'Kumar Light','min_plan':PLAN_FREE},'cyberpunk':{'title':'Cyberpunk Neon','min_plan':PLAN_FREE},'retro_terminal':{'title':'Retro Terminal 90s','min_plan':PLAN_PRO},'kumar_gold':{'title':'Kumar Gold','min_plan':PLAN_ULTRA}}
+THEMES={'kumar_dark':{'title':'Kumar Dark','min_plan':PLAN_FREE},'kumar_light':{'title':'Kumar Light','min_plan':PLAN_FREE},'cyberpunk':{'title':'Cyberpunk Neon','min_plan':PLAN_FREE},'retro_terminal':{'title':'Retro Terminal 90s','min_plan':PLAN_PRO},'kumar_gold':{'title':'Kumar Gold','min_plan':PLAN_ULTRA},'aurora_ultra':{'title':'Ultra Aurora · Северное сияние','min_plan':PLAN_ULTRA}}
 
 def catalog_for(econ):
  plan=econ.get('os_plan',PLAN_FREE); installed=set(econ.get('os_installed_apps',[]))

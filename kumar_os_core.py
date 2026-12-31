@@ -144,6 +144,9 @@ def ensure_os_fields(econ: dict, user_id: int | None = None) -> dict:
     # KUMAR OS 4.0 fields are repaired lazily for every legacy profile.
     from kumar_os_v4_state import ensure_v4_fields
     ensure_v4_fields(econ)
+    if econ.get("newyear_2026_ultra"):
+        from kumar_newyear_event import expire_ultra
+        expire_ultra(econ)
     return econ
 
 
@@ -176,9 +179,14 @@ def set_plan(econ: dict, plan: str, *, by_admin: bool = False, admin_id: int | N
     if econ.get("os_role") == ROLE_OWNER and plan != PLAN_ULTRA:
         raise ValueError("Тариф OWNER защищён.")
     if old == plan:
+        if by_admin and plan == PLAN_ULTRA:
+            econ.pop("newyear_2026_ultra", None)
         return
+    econ.pop("newyear_2026_ultra", None)
     econ["os_plan"] = plan
     econ["os_plan_ts"] = _now()
+    if plan != PLAN_ULTRA and econ.get("os_theme") == "aurora_ultra":
+        econ["os_theme"] = "kumar_dark"
     # Revoke plan-gated OS 4.0 app and automation capabilities immediately on downgrade.
     try:
         from kumar_os_modules_v4 import APP_CATALOG, SYSTEM_APPS

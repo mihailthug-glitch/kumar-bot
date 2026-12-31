@@ -673,6 +673,35 @@ body[data-shell="kumar"] #tabs{background:#101a20f5;border-top:1px solid #ffffff
 @media(max-width:360px){.k2-quick-grid .k2-tile{gap:6px;padding:9px 7px}.k2-quick-grid .k2-tile>svg{display:none}.k2-quick-grid .k2-tile-icon{width:30px;height:30px;font-size:17px}.k2-today .card{padding:12px}.k2-balances .chip{padding:7px}.k2-gate-grid .gate-card h2{font-size:16px}.k2-today h3{font-size:14px}}
 @media(prefers-reduced-motion:reduce){.k2-welcome:not(.premium-frame),.k2-today .card,.k2-tile,.k2-gate .gate-card{animation:none!important;transition:none!important}}
 
+
+/* One-time New Year Edition, gated by signed server snapshot timestamps. */
+html.ny-active{--bg:#081a17!important;--s1:#102b25!important;--s2:#173c31!important;--bd:#d9b86635!important;--tx:#fff9eb!important;--mu:#c2d5ce!important;--lime:#f8cc6f!important;--or:#ed756b!important;--gold:#ffdf92!important;color-scheme:dark}
+html.ny-active[data-os-palette="aurora_ultra"]{--bg:#071a24!important;--s1:#10333c!important;--s2:#263454!important;--bd:#63eac655!important;--tx:#effdff!important;--mu:#b7d9de!important;--lime:#6aeec1!important}
+html.ny-active body{background:radial-gradient(ellipse at 12% 0,#294e3b 0,transparent 47%),radial-gradient(ellipse at 95% 15%,#4a1f2c 0,transparent 45%),#081a17}
+html.ny-active #app{background:radial-gradient(ellipse at 100% 0,#7d2c2f26,transparent 50%),radial-gradient(ellipse at 4% 5%,#1b654940,transparent 48%),var(--bg)}
+html.ny-active #app::before{content:"";position:fixed;top:0;left:0;right:0;height:5px;z-index:90;pointer-events:none;background:repeating-linear-gradient(90deg,#ffce72 0 12px,#ce525a 12px 24px,#8ad8ad 24px 36px,#e6f4f0 36px 48px);box-shadow:0 0 12px #f7c16088}
+html.ny-active #app[data-shell="kumar"] .card,html.ny-active #app[data-shell="kumar"] .k2-tile,html.ny-active #app[data-shell="kumar"] .work-job{border-color:#e4c37835;background-color:#123027}
+html.ny-active #top,html.ny-active #tabs{background:#0b211c!important;border-color:#e8c37844!important}
+html.ny-active .k2-mark{background:linear-gradient(135deg,#d7394d,#9c192f)!important;color:#fff4db!important;box-shadow:0 0 14px #f3b77b44}
+.ny-hero{position:relative;overflow:hidden;padding:18px;border:1px solid #f5cc7e70;border-radius:22px;background:linear-gradient(125deg,#183d2d,#174834 55%,#5a2534);color:#fff7e2;box-shadow:0 10px 24px #0005;margin:12px 0}
+.ny-hero:before{content:"✦  ·  ❄  ·  ✧  ·  ❄  ·  ✦";position:absolute;inset:5px 8px auto auto;letter-spacing:5px;color:#ffecc77a;font-size:13px;pointer-events:none}
+.ny-kicker{font-size:10px;font-weight:900;letter-spacing:2px;color:#ffdd91}
+.ny-hero h2,.ny-hero h1{color:#fff7e3;margin:10px 0 6px;font-size:26px;line-height:1.04;font-weight:900;letter-spacing:-.7px}
+.ny-hero p{color:#e2e8cf;margin:8px 0;font-size:13px}
+.ny-gifts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}
+.ny-gifts span{border:1px solid #ffffff25;background:#060d1235;padding:8px;border-radius:10px;font-size:11px;line-height:1.4}
+.ny-gifts b{display:block;color:#ffdb8d;font-size:14px}
+.ny-hero .btn,.ny-game .btn:not(.alt){background:linear-gradient(135deg,#ffdf94,#d9a64a)!important;color:#2d2816!important;border:0!important;font-weight:900}
+.ultra-emblem{display:inline-block;border:1px solid #61ecc3aa;background:linear-gradient(125deg,#0f574e,#3e356e);color:#eaffff!important;border-radius:8px;padding:2px 6px;font-size:10px;font-weight:800;box-shadow:0 0 8px #64e6bb55;white-space:nowrap}.ultra-frame{border-color:#65e8c2!important;box-shadow:0 0 18px #42e7bd30!important}.ultra-center{background:linear-gradient(140deg,#103c40,#2e2850)!important;color:#f5fcff;border:1px solid #61ecc355!important}.ultra-center .os-muted{color:#c3dfec}.ultra-center button{min-height:44px}.ny-title{display:inline-block;font-size:10px;color:#ffde9e!important;border:1px solid #dbb46b88;border-radius:8px;background:#574124;padding:2px 6px;vertical-align:middle;white-space:nowrap}
+.ny-game{text-align:center}.ny-bowl{position:relative;max-width:290px;margin:5px auto 10px;filter:drop-shadow(0 10px 15px #0006)}
+.ny-bowl svg{width:100%;height:auto}.ny-spoon{transform-origin:75% 30%}
+.ny-eating .ny-spoon{animation:ny-eat 1.15s ease-in-out infinite alternate}
+@keyframes ny-eat{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(-23px,28px) rotate(15deg)}}
+.ny-spoons{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin:15px 0}.ny-spoons span{height:8px;background:#ffffff20;border-radius:6px}.ny-spoons span.on{background:#ffd47d;box-shadow:0 0 6px #ffcb7088}
+.ny-timer{font-size:30px;font-weight:900;color:#ffdc91;font-variant-numeric:tabular-nums;margin:10px}
+.ny-snow{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.24;background-image:radial-gradient(circle,#fff 1px,transparent 1.8px),radial-gradient(circle,#fff 1.6px,transparent 2.4px);background-size:95px 115px,171px 181px;background-position:11px 33px,57px 6px;animation:ny-snowfall 18s linear infinite}
+@keyframes ny-snowfall{to{background-position:106px 148px,228px 187px}}
+@media(prefers-reduced-motion:reduce){.ny-snow,.ny-eating .ny-spoon{animation:none}}
 </style><style id="ks-css">
 </style>
 </head><body data-shell="gate">
@@ -821,13 +850,25 @@ function tick(){
   document.querySelectorAll('.cd').forEach(e=>{const s=Math.max(0,Math.floor(e.dataset.end-(Date.now()/1000+S.skew)));e.textContent=s>=3600?`${Math.floor(s/3600)}ч ${Math.floor(s%3600/60)}м`:`${Math.floor(s/60)}м ${String(s%60).padStart(2,'0')}с`});
 }
 setInterval(tick,1000);
+setInterval(nyTick,1000);
 
 /* ---------- экраны ---------- */
+function nyReleased(){const n=S.me?.newyear;return !!n&&Date.now()/1000+S.skew>=n.start}
+function nyActive(){const n=S.me?.newyear,t=Date.now()/1000+S.skew;return !!n&&t>=n.start&&t<n.end}
+function nyTheme(){const on=nyActive();document.documentElement.classList.toggle('ny-active',on);let snow=document.getElementById('ny-snow');if(on&&!snow){snow=document.createElement('div');snow.id='ny-snow';snow.className='ny-snow';snow.setAttribute('aria-hidden','true');document.body.appendChild(snow)}else if(!on&&snow)snow.remove();if(snow)snow.style.display=S.reduceMotion?'none':'';return on}
+function nyHero(){if(!nyActive())return '';const n=S.me.newyear;return `<section class="ny-hero"><span class="ny-kicker">KUMAR · NEW YEAR EDITION</span><h2>2027 уже на районе! 🎄</h2><p>Подарки от Дона ${n.gift?'начислены':'готовятся'}.</p><div class="ny-gifts"><span><b>+50 000</b>напасов</span><span><b>+4 999</b>авторитета</span><span><b>🎄 Легенда 2026</b>лимитированный титул</span><span><b>ULTRA · 30 дней</b>подарочный доступ</span></div><button class="btn" data-ny-open="1">🥗 Поесть оливье · +1 000 за ложку</button><p>До 4 января · 10 ложек в сутки</p></section>`}
+function nyBowl(){return `<svg viewBox="0 0 300 210" role="img" aria-label="Миска оливье и ложка"><defs><linearGradient id="nyb" x2="0" y2="1"><stop stop-color="#f8eee0"/><stop offset="1" stop-color="#9ab2a6"/></linearGradient><radialGradient id="nys"><stop stop-color="#f5e1b4"/><stop offset="1" stop-color="#be935c"/></radialGradient></defs><ellipse cx="149" cy="170" rx="112" ry="15" fill="#04130c" opacity=".5"/><path d="M37 99 Q45 178 150 178 Q255 178 263 99Z" fill="url(#nyb)"/><ellipse cx="150" cy="96" rx="113" ry="47" fill="#f3e7d0"/><ellipse cx="150" cy="96" rx="102" ry="37" fill="url(#nys)"/>${Array.from({length:42},(_,i)=>{const a=i*2.399963, r=Math.sqrt((i+.5)/42),x=150+91*r*Math.cos(a),y=96+30*r*Math.sin(a),c=['#dfc975','#65a75c','#e89362','#f7e4c2','#ba7670'][i%5];return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="13" height="9" rx="3" fill="${c}" transform="rotate(${i*37%180} ${x.toFixed(1)} ${y.toFixed(1)})"/>`}).join('')}<g class="ny-spoon" transform="rotate(-27 216 55)"><rect x="208" y="12" width="14" height="91" rx="7" fill="#dce8e7" stroke="#698a86" stroke-width="2"/><ellipse cx="215" cy="113" rx="24" ry="33" fill="#dce8e7" stroke="#698a86" stroke-width="2"/><ellipse cx="215" cy="113" rx="17" ry="24" fill="#b5cfca"/></g></svg>`}
+function viewOlivier(back){if(!nyActive())return back+`<div class="card">Ивент завершён.</div>`;const n=S.me.newyear,ready=Number(n.ready_at)||0,remain=Math.max(0,Math.ceil(ready-(Date.now()/1000+S.skew))),done=n.spoons>=n.spoon_limit;return back+`<section class="ny-hero ny-game ${remain?'ny-eating':''}"><span class="ny-kicker">НОВОГОДНИЙ ДВИЖ</span><h1>Оливье от Дона</h1><p>Одна ложка = +1 000 напасов</p><div class="ny-bowl">${nyBowl()}</div><div class="ny-spoons">${Array.from({length:10},(_,i)=>`<span class="${i<n.spoons?'on':''}"></span>`).join('')}</div><b>${n.spoons}/10 ложек сегодня</b>${ready?`<div id="ny-countdown" class="ny-timer">${remain?remain+' сек':'Готово!'}</div>`:''}<button class="btn" data-ny-play="${ready?'claim':'start'}" ${done||remain?'disabled':''}>${done?'На сегодня всё!':remain?'Едим…':ready?'Забрать +1 000':'🥄 Съесть ложку'}</button><p>Лимит: 10 ложек в сутки · 10 секунд на ложку</p></section>`}
+async function nyPlay(action){if(S.busy||S.nyWorking)return;S.nyWorking=true;try{const r=await act('newyear',{action});if(S.tab==='move'&&S.sub.move==='olivier')render();}finally{S.nyWorking=false}}
+function nyTick(){if(!S.me?.newyear)return;const phase=nyTheme();if(S.nyPhase!==undefined&&S.nyPhase!==phase){S.nyPhase=phase;if(!phase&&S.tab==='move'&&S.sub.move==='olivier')S.sub.move='';render();refreshBalance()}else S.nyPhase=phase;if(!phase||S.tab!=='move'||S.sub.move!=='olivier'||document.hidden)return;const n=S.me.newyear,ready=Number(n.ready_at)||0;if(!ready)return;const left=Math.max(0,Math.ceil(ready-(Date.now()/1000+S.skew))),el=document.getElementById('ny-countdown');if(el)el.textContent=left?left+' сек':'Готово!';if(!left&&!S.nyWorking&&!S.busy){const button=document.querySelector('[data-ny-play="claim"]');if(button){button.disabled=false;button.textContent='Забрать +1 000'}if(S.nyAuto!==ready){S.nyAuto=ready;nyPlay('claim')}}}
+
 function viewHome(){
   const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,ev=m.event,p=m.pet||{};
   const pct=k2Percent(m.title_pct),questPct=q?k2Percent(q.completed?100:100*(q.progress||0)/Math.max(1,q.target||0)):0;
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
-  return `<section class="k2-welcome card ${frameCls}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><div class="ava ${donorCls(m)}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
+  return `<section class="k2-welcome card ${frameCls} ${m.ultra&&nyReleased()?'ultra-frame':''}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><div class="ava ${donorCls(m)}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
+  ${nyHero()}
+  ${m.ultra&&nyReleased()?'<section class="card ultra-center"><h3>◈ ULTRA SPACE</h3><p>Эксклюзивное оформление, персональный Кумар, автоматизации и защищённый сейф.</p><button class="btn alt" data-shell="os">Открыть Ultra Space →</button></section>':''}
   <div class="k2-section-title"><h2>Сегодня</h2><span>${free?'Подгон доступен':'Твой прогресс'}</span></div>
   ${m.police?'<div class="card k2-alert"><h3>🚨 Облава</h3><button class="btn alt" data-tab="move">Открыть событие</button></div>':''}
   <div class="k2-today"><div class="card k2-daily"><span class="k2-tile-icon">🎁</span><h3>Ежедневный подгон</h3><p class="mu">${free?'До 10 000 напасов':'Следующий через '+cd(m.free_ts)}</p><button class="btn" data-do="free" ${free?'':'disabled'}>${free?'Забрать':'Получено'}</button></div><div class="card k2-quest"><span class="k2-tile-icon">🎯</span><h3>Квест дня</h3>${q?`<p class="mu">${esc(q.desc)}</p><div class="bar"><div style="width:${questPct}%"></div></div><small>${q.completed?'✓ Выполнен':`${fmt(q.progress)}/${fmt(q.target)} · ${fmt(q.reward_napas)} 🚬`}</small>`:'<p class="mu">Нет активного квеста</p>'}</div></div>
@@ -858,6 +899,7 @@ function viewMove(){
   <div class="col"><button class="btn c-red" data-spin="red">🔴 Красное</button><button class="btn c-blk" data-spin="black">⚫ Чёрное</button><button class="btn c-grn" data-spin="green">🟢 ×36</button></div>
   ${c.last?`<div class="res ${c.last.kind==='err'?'err':'win'}">${esc(c.last.msg)}</div>`:''}</div>`;
   const back=`<button class="btn alt sm" data-move-game="" style="margin-bottom:12px">← Движ</button>`;
+  if(S.sub.move==='olivier')return viewOlivier(back);
   if(S.sub.move==='zamut')return police+back+zamutHtml;
   if(S.sub.move==='roulette')return back+casinoHtml;
   if(S.sub.move==='nards')return viewNardsPage(back);
@@ -865,7 +907,7 @@ function viewMove(){
   if(S.sub.move==='crash')return viewCrashPage(back);
   if(S.sub.move==='mines')return viewMinesPage(back);
   if(S.sub.move==='slots')return viewSlotsPage(back);
-  return police+`<h2 style="margin:4px 0 10px">🎮 Движ</h2><div class="work-list">${MOVE_GAMES.map(g=>`<button class="work-job" data-move-game="${g.id}"><div class="work-preview ${g.cls}">${g.icon}</div><div class="work-body"><b>${g.title}</b><p class="mu">${g.desc}</p></div></button>`).join('')}</div>`;
+  return police+`<h2 style="margin:4px 0 10px">🎮 Движ</h2><div class="work-list">${nyActive()?'<button class="work-job" data-move-game="olivier"><div class="work-preview">🥗</div><div class="work-body"><b>Оливье от Дона</b><p class="mu">Новогодняя игра · 1 000 напасов за ложку</p></div></button>':''}${MOVE_GAMES.map(g=>`<button class="work-job" data-move-game="${g.id}"><div class="work-preview ${g.cls}">${g.icon}</div><div class="work-body"><b>${g.title}</b><p class="mu">${g.desc}</p></div></button>`).join('')}</div>`;
 }
 const ICON_ZAMUT=`<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true"><path d="M4 30 H14 M1 37 H11 M7 44 H15" stroke="#b8f23c" stroke-width="3" stroke-linecap="round"/><path d="M16 40 L19 29 Q21 24 27 24 L40 24 Q46 24 50 29 L56 32 Q60 34 60 39 L60 42 L16 42 Z" fill="#ff5d6c"/><path d="M26 25 L31 16 L41 16 L45 25 Z" fill="#ffc2c9"/><circle cx="27" cy="43" r="6" fill="#16191e" stroke="#e8edf2" stroke-width="2"/><circle cx="49" cy="43" r="6" fill="#16191e" stroke="#e8edf2" stroke-width="2"/></svg>`;
 const ICON_ROULETTE=(()=>{let p='';for(let i=0;i<12;i++){const a0=(i*30-90)*Math.PI/180,a1=((i+1)*30-90)*Math.PI/180;const r=28;const x0=32+r*Math.cos(a0),y0=32+r*Math.sin(a0),x1=32+r*Math.cos(a1),y1=32+r*Math.sin(a1);const col=i%3===0?'#1f9d62':i%2?'#2b3038':'#d63a4a';p+=`<path d="M32 32 L${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${col}"/>`}return `<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true">${p}<circle cx="32" cy="32" r="28" fill="none" stroke="#f5c542" stroke-width="2.5"/><circle cx="32" cy="32" r="5" fill="#f5c542"/></svg>`})();
@@ -934,7 +976,7 @@ function socialAvatar(a,small=false){return a.avatar_photo?`<img class="social-a
 function socialAccount(a){
   if(!a||!a.id) return `<b>🎭 Аноним района</b>`;
   const nameHtml = (typeof renderPlayerName==='function')
-    ? renderPlayerName({name:a.name,nickname:a.name,role:a.role,status:a.priv_status||a.status,custom_title:a.custom_title,temp_debuff:a.temp_debuff,donor_tier:a.donor_tier})
+    ? renderPlayerName({name:a.name,nickname:a.name,role:a.role,status:a.priv_status||a.status,custom_title:a.custom_title,ultra:a.ultra,limited_title:a.limited_title,temp_debuff:a.temp_debuff,donor_tier:a.donor_tier})
     : esc(a.name);
   return `<button class="social-name" data-social-user="${esc(a.id)}">${socialAvatar(a,true)} ${nameHtml} ${a.black_mark?'⚫':''} ${a.meme_flair?'🏆 Мем недели':''}<span class="mu">${a.virtual?' · Вымышленный':''}</span></button>`;
 }
@@ -1336,6 +1378,8 @@ function renderPlayerName(p){
   else if(st==='vip'){prefix='[VIP] ';style='color:#FFD700;font-weight:700';}
   let html = `<span style="${style}">${prefix}${name}</span>`;
   html += donorMark;
+  if(p.ultra&&nyReleased())html+=' <span class="ultra-emblem">◈ ULTRA</span>';
+  if(p.limited_title)html+=` <span class="ny-title">${esc(p.limited_title)}</span>`;
   if(title && (role==='owner'||role==='admin'||st==='premium')) html += ` <span class="mu">«${esc(title)}»</span>`;
   if(debuff) html += ` <span class="mu">(${esc(debuff)})</span>`;
   if(p.id!==undefined && p.id!==null){const key=String(p.id).startsWith('p:')||String(p.id).startsWith('v:')?String(p.id):'p:'+String(p.id);html=`<span class="profile-link" data-social-user="${esc(key)}">${html}</span>`;}
@@ -1487,6 +1531,7 @@ function viewWork(){
 const VIEWS={world:viewWorld,home:viewHome,district:viewDistrictHub,player:viewPlayer,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
 function render(){
   if(!S.me)return;
+  nyTheme();document.documentElement.dataset.osPalette=S.shell==='os'?(S.os?.v4?.theme||''):'';
   const app=$('#app');app.dataset.shell=S.shell;app.dataset.tab=S.tab;document.body.dataset.shell=S.shell;
   if(S.shell!=='kumar'){if(S.shell!=='os'){['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach(k=>document.documentElement.style.removeProperty(k));k2GameAccent(S.me);document.documentElement.style.fontFamily='';}if(RT.ws||RT.retryT||RT.status!=='idle')rtDisconnect();window.KumarLG?.unmount?.();$('#player-fab').style.display='none';$('#player-panel').classList.remove('on');}
   if(S.shell==='donate'){app.classList.remove('os-mode');$('#tabs').style.display='none';$('#top').style.display='none';if($('#player-fab'))$('#player-fab').style.display='none';if($('#player-panel'))$('#player-panel').classList.remove('on');$('#view').innerHTML=viewDonate(S.donate);return}
@@ -1504,7 +1549,7 @@ function render(){
     app.classList.toggle('os-low-power',Number(S.os?.v4?.battery??100)<=5);
     app.classList.toggle('os-overheated',Number(S.os?.v4?.cpu??0)>90);
     const theme=S.os?.v4?.theme||'kumar_dark';
-    const palettes={kumar_dark:['#0e0f11','#14181d','#1c2128','rgba(255,255,255,.07)','#f2f4f7','#8a93a0','#b8f23c'],kumar_light:['#f3f5f8','#ffffff','#e9edf3','rgba(20,30,50,.12)','#151a22','#667080','#2867d8'],cyberpunk:['#09051a','#170d2b','#24113d','rgba(0,245,255,.20)','#f7eaff','#b8a6d9','#ff38d1'],retro_terminal:['#020b05','#07190d','#0c2413','rgba(100,255,130,.2)','#b5ffc1','#63b879','#55ff77'],kumar_gold:['#100d07','#21190b','#30230c','rgba(255,205,90,.2)','#fff3cf','#c4a96a','#ffd45a']};
+    const palettes={kumar_dark:['#0e0f11','#14181d','#1c2128','rgba(255,255,255,.07)','#f2f4f7','#8a93a0','#b8f23c'],kumar_light:['#f3f5f8','#ffffff','#e9edf3','rgba(20,30,50,.12)','#151a22','#667080','#2867d8'],cyberpunk:['#09051a','#170d2b','#24113d','rgba(0,245,255,.20)','#f7eaff','#b8a6d9','#ff38d1'],retro_terminal:['#020b05','#07190d','#0c2413','rgba(100,255,130,.2)','#b5ffc1','#63b879','#55ff77'],kumar_gold:['#100d07','#21190b','#30230c','rgba(255,205,90,.2)','#fff3cf','#c4a96a','#ffd45a'],aurora_ultra:['#071a24','#10333c','#263454','rgba(99,234,198,.24)','#effdff','#b7d9de','#6aeec1']};
     const palette=palettes[theme]||palettes.kumar_dark;['--bg','--s1','--s2','--bd','--tx','--mu','--lime'].forEach((k,i)=>document.documentElement.style.setProperty(k,palette[i]));
     document.documentElement.style.fontFamily=theme==='retro_terminal'?'ui-monospace,monospace':'';
     $('#tabs').style.display='none';
@@ -1978,6 +2023,8 @@ document.addEventListener('click',async e=>{
   if(d.evoClaimEvent!==undefined)return evoCall('claim_event','-');
   if(d.evoOpen!==undefined){S.evoTab='city';S.evoSel=d.evoOpen;S.evoAmt='';return render()}
   if(d.back!==undefined){if(S.tab==='player'&&S.playerBackToOwn){S.playerBackToOwn=false;scrollTo(0,0);return loadGameProfile(S.me.id)}const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:DISTRICT_TABS.includes(S.tab)?'district':'home';S.prevTab='home';S.tab=t;if(t==='player'&&String(S.gameProfileTarget)!==String(S.me.id))return loadGameProfile(S.me.id);scrollTo(0,0);hap();return render()}
+  if(d.nyOpen!==undefined){S.tab='move';S.sub.move='olivier';scrollTo(0,0);return render()}
+  if(d.nyPlay!==undefined)return nyPlay(d.nyPlay);
   if(d.moveGame!==undefined){S.sub.move=d.moveGame;S.sub.mode='';scrollTo(0,0);hap();if(d.moveGame==='crash')loadCrash();if(d.moveGame==='mines')loadMines();if(d.moveGame==='slots')loadSlots();if(d.moveGame==='durak')loadDurak();return render()}
   if(d.crashAct!==undefined)return crashAct(d.crashAct);
   if(d.minesAct!==undefined)return minesAct(d.minesAct);
@@ -3950,6 +3997,7 @@ function osHome(o){
     <div class="os-row"><div class="grow"><small class="os-muted">ТВОЁ ПРОСТРАНСТВО</small><h1 style="margin:4px 0 2px;font-size:25px">Привет, ${esc(o.name||'пользователь')} 👋</h1><p class="os-muted" style="margin:0">Всё важное — под рукой.</p></div>${planBadge(o.plan)}</div>
   </section>
   ${osOnboardHtml()}
+  ${o.plan==='ultra'&&nyReleased()?`<section class="os-card ultra-center"><div class="os-row"><div><small class="ny-kicker">ULTRA SPACE</small><h3>Северное сияние</h3></div><span class="ultra-emblem">◈ ULTRA</span></div><p class="os-muted">${S.me?.newyear?.ultra_until?'Подарочный доступ до '+new Date(S.me.newyear.ultra_until*1000).toLocaleDateString('ru-RU'):'Эксклюзивный уровень доступа'}</p><div class="os-actions"><button data-os-view="themes">🎨 Стили ULTRA</button><button data-os-view="personal">🤖 Личный Кумар</button><button data-os-view="v4autos">⚡ Автоматизации</button><button data-os-view="vault">🔐 Сейф</button></div></section>`:''}
   <section class="os-card os-home-balance">
     <small class="os-muted">ТВОЙ БАЛАНС</small><div class="os-row" style="align-items:end"><strong style="font-size:30px;letter-spacing:-1px">${fmt(o.balance)} <small style="font-size:13px">🚬</small></strong><span class="os-muted">${esc(o.plan_label||o.plan||'FREE')}</span></div>
     <div class="os-row" style="margin-top:12px"><span class="os-muted">Заряд устройства</span><b style="color:${batteryColor}">🔋 ${battery}% из ${cap}%</b></div><div class="v4-progress"><i style="width:${Math.min(100,battery*100/cap)}%;background:${batteryColor}"></i></div><div class="os-battery-actions"><button class="os-btn" data-v4="charge_full">⚡ Зарядить до ${cap}% · 15 000</button>${o.v4?.battery_2?'<span class="os-badge on">ВТОРАЯ БАТАРЕЯ ✓ · ДО 200%</span>':'<button class="os-btn alt" data-v4="battery_upgrade">🔋 Вторая батарея · 65 000</button>'}</div>

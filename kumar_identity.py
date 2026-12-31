@@ -357,6 +357,8 @@ def public_user(
         "donor_theme": DONOR_THEME.get(d_tier, "default"),
         "support_until": support_until if support_until > now else 0,
         "custom_title": custom_title,
+        "limited_title": __import__("kumar_newyear_event").limited_title(econ),
+        "ultra": str(econ.get("os_plan") or "").lower() == "ultra",
         "temp_debuff": temp_debuff,
         "title": title,
         "avatar": avatar,
