@@ -35,7 +35,12 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
    else if(u.pathname==='/api/warehouse')result={ok:true,warehouse:{level:1,balance:1234567,shift_active:false,message:'Склад готов'}};
    else if(u.pathname==='/api/rating')result={ok:true,top:[],total:0,rank:null};
    else if(u.pathname==='/api/music')result={ok:true,tracks:[]};
-   else if(u.pathname==='/api/os') result={ok:false,msg:'Тест: OS недоступна'};
+   else if(u.pathname==='/api/os') result=holiday?{ok:true,os:{plan:'ultra',plan_label:'KUMAR ULTRA',name:'Тестовый игрок',role:'user',balance:me.balance,v4:{battery:100,cpu:5,apps:[],installed_apps:[],missions:{completed:0,total:3},viruses:[],modes:{},theme:'aurora_ultra',battery_cap:100}}}:{ok:false,msg:'Тест: OS недоступна'};
+   else if(u.pathname==='/api/ultra_agent'){
+    const state=body.action==='plan'?'review':body.action==='execute'?'done':'cancelled';
+    if(body.action==='execute')assert.equal(body.confirm,true);
+    result={ok:true,agent:{plan_id:'fake-plan-token',state,steps:[{action:'save_note',label:'Сохранить в Избранное',target:'Избранное',text:'Тестовая заметка'}],results:state==='done'?[{index:0,status:'done',msg:'Подтверждено Telegram.'}]:[]}};
+   }
    else if(u.pathname==='/api/donate')result={ok:true,my:{},top:[]};
    return r.fulfill({contentType:'application/json',body:JSON.stringify(result)});
   });
@@ -63,6 +68,19 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
    await page.locator('#tabs [data-tab="home"]').click();
    await page.getByText('2027 уже на районе!').waitFor();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await page.locator('.ultra-center [data-shell="os"]').click();
+   await page.locator('[data-os-view="ultra_agent"]').waitFor();
+   await page.locator('[data-os-view="ultra_agent"]').click();
+   await page.locator('#ua-instruction').fill('Сохрани тестовую заметку в Избранное');
+   await page.locator('[data-ua-action="plan"]').click();
+   await page.getByText('Тестовая заметка',{exact:true}).waitFor();
+   assert.equal(calls.filter(([p,b])=>p==='/api/ultra_agent'&&b.action==='execute').length,0);
+   await page.locator('[data-ua-action="execute"]').click();
+   await page.getByText('Все шаги завершены').waitFor();
+   assert.equal(calls.filter(([p,b])=>p==='/api/ultra_agent'&&b.action==='execute').length,1);
+   await page.locator('[data-shell="gate"]').click();
+   await page.getByRole('button',{name:/Войти в Кумар/}).click();
+   await page.getByText('Ежедневный подгон').waitFor();
   }else assert.equal(await page.locator('[data-ny-open]').count(),0);
 
   if(width===390&&!admin)await page.screenshot({path:'/tmp/k2-home.png',fullPage:true});

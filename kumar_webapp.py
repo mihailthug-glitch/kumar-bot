@@ -333,6 +333,30 @@ class KumarWebApi:
             "gold_rain": (lambda r: {"amount": int(r.get("amount",0)), "ts": float(r.get("ts",0))} if r and time.time()-float(r.get("ts",0))<3600 and str(uid) not in r.get("claimed",{}) else None)(B.get_global_data().get("gold_rain")),
         }
 
+    async def act_ultra_agent(self, tg, body):
+        from kumar_ultra_agent import AGENT, AgentError
+        uid = int(tg["id"])
+        action = body.get("action")
+        try:
+            if action == "plan":
+                result = await AGENT.plan(self.B, uid, body.get("instruction"))
+            elif action == "execute":
+                if body.get("confirm") is not True:
+                    raise AgentError("Подтверди точный план перед запуском.")
+                result = await AGENT.execute(self.B, uid, body.get("plan_id"))
+            elif action == "status":
+                result = AGENT.status(self.B, uid, body.get("plan_id"))
+            elif action == "cancel":
+                result = AGENT.cancel(self.B, uid, body.get("plan_id"))
+            else:
+                raise AgentError("Неизвестное действие.")
+            return {"agent": result}
+        except AgentError as exc:
+            raise ApiError(str(exc)) from exc
+        except Exception as exc:
+            print(f"[Ultra Agent] {type(exc).__name__}", flush=True)
+            raise ApiError("Агент или Telegram сейчас недоступны. Проверь подключение.", 503) from exc
+
     async def act_newyear(self, tg, body):
         econ = self._econ(tg)
         try:
@@ -3747,6 +3771,8 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
             raise ApiError("Неверный запрос.")
         if NY.active(time.time()) and NY.award_user(B, tg["id"], str(tg.get("first_name") or "")):
             await B.save_memory_to_storage(force=True, reason="Новогодний подарок")
+        if name == "ultra_agent":
+            return 200, {**await fn(tg, body), "ok": True}
         if name == "os":
             result = await fn(tg, body)
             if not is_get:
@@ -3864,7 +3890,10 @@ def register(app, B):
                 body = None
         status, data = await dispatch(api, limiter, request.method, request.match_info["name"],
                                       request.headers.get("Authorization", ""), body)
-        return reply(data, status)
+        response = reply(data, status)
+        if request.match_info["name"] == "ultra_agent":
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
 
 
     async def music_file(request):

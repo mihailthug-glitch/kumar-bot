@@ -1,7 +1,7 @@
 """Kumar 2.0: profile read path and privacy regressions, without real accounts."""
 import asyncio
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 from pathlib import Path
 import kumar_webapp as webapp
 
@@ -46,6 +46,16 @@ class MiniAppProfileTests(unittest.TestCase):
         self.assertTrue(profile['hidden'])
         self.assertEqual(calls, 0)
         self.assertNotIn('games', profile)
+
+    def test_ultra_agent_execution_requires_explicit_confirmation(self):
+        api=webapp.KumarWebApi(FakeBot())
+        with patch("kumar_ultra_agent.AGENT.execute",new=AsyncMock(return_value={"state":"done"})) as execute:
+            with self.assertRaises(webapp.ApiError):
+                asyncio.run(api.act_ultra_agent({"id":1},{"action":"execute","plan_id":"fake"}))
+            execute.assert_not_awaited()
+            result=asyncio.run(api.act_ultra_agent({"id":1},{"action":"execute","plan_id":"fake","confirm":True}))
+            self.assertEqual(result["agent"]["state"],"done")
+            execute.assert_awaited_once()
 
     def test_markup_has_one_game_launcher_and_five_navigation_items(self):
         html = Path(__file__).with_name('kumar_app.html').read_text(encoding='utf-8')
