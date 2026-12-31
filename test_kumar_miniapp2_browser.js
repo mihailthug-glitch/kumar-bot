@@ -150,7 +150,8 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
  }
  async function previewScenario(){
   const page=await browser.newPage({viewport:{width:390,height:820},isMobile:true,hasTouch:true,deviceScaleFactor:1});
-  let me={...base,preview:true,balance:55500,authority:5009,ultra:true,limited_title:'🎄Легенда 2026',newyear:{start:now-60,end:now+3600,active:true,gift:true,ultra_until:now+2592000,spoons:0,ready_at:0,spoon_limit:10,seconds:10,reward:1000}};
+  const previewNow=Date.now()/1000;
+  let me={...base,now:previewNow,preview:true,balance:55500,authority:5009,ultra:true,limited_title:'🎄Легенда 2026',newyear:{start:previewNow-60,end:previewNow+3600,active:true,gift:true,ultra_until:previewNow+2592000,spoons:0,ready_at:0,spoon_limit:10,seconds:10,reward:1000}};
   const calls=[],errors=[];let access=false;
   page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/*',async r=>{
