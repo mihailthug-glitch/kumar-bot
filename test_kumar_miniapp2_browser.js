@@ -9,6 +9,26 @@ const {chromium}=require('playwright');
 const root=__dirname;
 const now=Math.floor(Date.now()/1000);
 const base={id:123,name:'Тестовый игрок',username:'tester',balance:1234567,authority:2345678,now,role:'user',status:'none',donor_tier:4,title:'Легенда района',title_next:'Герой',title_pct:37,title_left:123,free_ts:now-1,pet:{name:'Кот',hunger:12,level:2,bonus:3},quest:{desc:'Доставь коробки',progress:2,target:5,reward_napas:1000},badges:['🚲'],garage:[],kebabs:10,reputation:2,unread_notifications:2,privacy:{},items:[],shop:[],ledger:[{reason:'Тест',money:12,authority:0,ts:now,balance:1234567}],titles:[[0,'Новичок']],zamut:{chance:50,wait:3,ready_ts:0,authority:2,reward_min:60,reward_max:100},notify_prefs:{},gold_rain:null};
+// Compare actual CSS boxes: no sideways panning, equal outer gutters,
+// equal wallet columns, and neither a large total nor the collapsed holiday
+// card may push the content beyond its column.
+async function assertHomeAlignment(page,label){
+ const g=await page.evaluate(()=>{
+  const rect=sel=>{const el=document.querySelector(sel),r=el.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,top:r.top,bottom:r.bottom}};
+  const cells=[...document.querySelectorAll('.k2-balances .chip')].map(e=>{const r=e.getBoundingClientRect();const b=e.querySelector('b');return {left:r.left,right:r.right,width:r.width,overflow:b.scrollWidth>b.clientWidth+1}});
+  return {viewport:innerWidth,documentWidth:document.documentElement.scrollWidth,bodyWidth:document.body.scrollWidth,view:rect('#view'),line:rect('.k2-topline'),wallet:rect('.k2-balances'),profile:rect('.k2-welcome'),holiday:document.querySelector('.ny-first-screen,.ny-reopen')?rect('.ny-first-screen,.ny-reopen'):null,cells};
+ });
+ const near=(a,b,msg)=>assert.ok(Math.abs(a-b)<=1.5,label+' '+msg+': '+JSON.stringify(g));
+ assert.ok(g.documentWidth<=g.viewport+1&&g.bodyWidth<=g.viewport+1,label+' horizontal overflow '+JSON.stringify(g));
+ near(g.view.left,g.viewport-g.view.right,'equal outer gutters');
+ for(const [name,r] of Object.entries({header:g.line,wallet:g.wallet,profile:g.profile,...(g.holiday?{holiday:g.holiday}:{})})){
+  near(r.left,g.view.left,name+' left');near(r.right,g.view.right,name+' right');
+ }
+ near(g.cells[0].width,g.cells[1].width,'equal balance widths');
+ near(g.cells[0].left,g.view.left,'balance left');
+ near(g.cells[1].right,g.view.right,'authority right');
+ assert.ok(g.cells.every(c=>!c.overflow),label+' balance text overflow '+JSON.stringify(g));
+}
 (async()=>{
  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  async function scenario(width,admin=false,holiday=false){
@@ -53,6 +73,7 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   await page.getByText('Ежедневный подгон').waitFor();
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
   assert.equal(overflow,false,'horizontal overflow on home '+width);
+  await assertHomeAlignment(page,'home '+width);
   assert.equal(await page.locator('#tabs button').count(),5);
   assert.equal(await page.locator('#tabs [aria-current="page"]').count(),1);
   if(holiday){
@@ -60,6 +81,7 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
    await page.getByText('Новый год на районе!').waitFor();
    await page.locator('[data-ny-collapse="1"]').click();
    await page.locator('[data-ny-collapse="0"]').waitFor();
+   await assertHomeAlignment(page,'collapsed holiday '+width);
    assert.equal(await page.locator('.ny-first-screen').count(),0);
    assert.equal(calls.filter(([p])=>p==='/api/newyear').length,0);
    await page.reload();
@@ -160,9 +182,9 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   await page.close();console.log(`PASS ${width}px ${admin?'owner':'player'}`);
  }
  async function previewScenario(){
-  const page=await browser.newPage({viewport:{width:390,height:820},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  const page=await browser.newPage({viewport:{width:320,height:820},isMobile:true,hasTouch:true,deviceScaleFactor:1});
   const previewNow=Date.now()/1000;
-  let me={...base,now:previewNow,preview:true,balance:55500,authority:5009,ultra:true,limited_title:'🎄Легенда 2026',newyear:{start:previewNow-60,end:previewNow+3600,active:true,gift:true,ultra_until:previewNow+2592000,spoons:0,ready_at:0,spoon_limit:10,seconds:10,reward:1000}};
+  let me={...base,now:previewNow,preview:true,balance:987654321012345,authority:123456789012345,wanted:12,ultra:true,limited_title:'🎄Легенда 2026',newyear:{start:previewNow-60,end:previewNow+3600,active:true,gift:true,ultra_until:previewNow+2592000,spoons:0,ready_at:0,spoon_limit:10,seconds:10,reward:1000}};
   const calls=[],errors=[],qaCalls=[];let access=false;
   page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/*',async r=>{
@@ -190,7 +212,12 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   await page.goto('https://test.kumar/app?newyear_preview=1');
   await page.getByRole('button',{name:/Войти в Кумар/}).click();
   await page.locator('#ny-preview-banner').waitFor();
+  await assertHomeAlignment(page,'320px preview with large totals and wanted card');
   await page.locator('[data-ny-collapse="1"]').click();
+  await assertHomeAlignment(page,'320px collapsed preview');
+  await page.evaluate(()=>window.scrollTo(0,250));
+  const tops=await page.evaluate(()=>({banner:document.querySelector('#ny-preview-banner').getBoundingClientRect().bottom,header:document.querySelector('#top').getBoundingClientRect().top}));
+  assert.ok(tops.header>=tops.banner-1,'header must not slide beneath preview banner');
   await page.locator('[data-ny-collapse="0"]').click();
   await page.locator('[data-ny-present]').click();
   await page.getByText('Подарок открыт',{exact:true}).waitFor();
