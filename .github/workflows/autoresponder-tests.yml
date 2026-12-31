@@ -5,6 +5,8 @@ on:
     paths:
       - "kumar_autoresponder.py"
       - "kumar_holiday_2027.py"
+      - "kumar_holiday_video_2027.py"
+      - "test_kumar_holiday_video_2027.py"
       - "test_kumar_holiday_2027.py"
       - "test_kumar_autoresponder.py"
       - "kumar_os_personal.py"
@@ -17,6 +19,8 @@ on:
     paths:
       - "kumar_autoresponder.py"
       - "kumar_holiday_2027.py"
+      - "kumar_holiday_video_2027.py"
+      - "test_kumar_holiday_video_2027.py"
       - "test_kumar_holiday_2027.py"
       - "test_kumar_autoresponder.py"
       - "kumar_os_personal.py"
@@ -37,6 +41,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile changed Python files
-        run: python -m py_compile kumar_holiday_2027.py test_kumar_holiday_2027.py kumar_autoresponder.py test_kumar_autoresponder.py kumar_os_personal.py kumar_webapp.py test_kumar_personal_dialogs.py
+        run: python -m py_compile kumar_holiday_2027.py test_kumar_holiday_2027.py kumar_holiday_video_2027.py test_kumar_holiday_video_2027.py kumar_autoresponder.py test_kumar_autoresponder.py kumar_os_personal.py kumar_webapp.py test_kumar_personal_dialogs.py
       - name: Run autoresponder tests
-        run: python -m unittest -v test_kumar_autoresponder test_kumar_personal_dialogs test_kumar_holiday_2027
+        run: python -m unittest -v test_kumar_autoresponder test_kumar_personal_dialogs test_kumar_holiday_2027 test_kumar_holiday_video_2027

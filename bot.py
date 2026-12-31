@@ -53,6 +53,7 @@ from aiogram.exceptions import TelegramBadRequest
 import kumar_chat
 import kumar_welcome
 import kumar_holiday_2027
+import kumar_holiday_video_2027
 import kumar_account_ai
 import jarviss_auth
 import jarviss_accounts
@@ -5304,6 +5305,22 @@ async def cmd_newyear_status(message: types.Message):
 @dp.message(Command("newyear_cancel"))
 async def cmd_newyear_cancel(message: types.Message):
     await kumar_holiday_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, cancel=True)
+
+
+@dp.message(F.chat.type == "private", F.from_user.id == OWNER_TELEGRAM_ID, F.caption == "/newyear_video", F.video | F.document)
+@dp.message(Command("newyear_video"))
+async def cmd_newyear_video(message: types.Message):
+    await kumar_holiday_video_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, action="upload")
+
+
+@dp.message(Command("newyear_video_status"))
+async def cmd_newyear_video_status(message: types.Message):
+    await kumar_holiday_video_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, action="status")
+
+
+@dp.message(Command("newyear_video_cancel"))
+async def cmd_newyear_video_cancel(message: types.Message):
+    await kumar_holiday_video_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, action="cancel")
 
 
 @dp.message(Command("start"))
@@ -11460,6 +11477,10 @@ async def main():
         sys.modules[__name__],
         can_send=lambda: not INSTANCE_LOST and not WF.is_closed(),
     ))
+    holiday_video_task = asyncio.create_task(kumar_holiday_video_2027.watch(
+        sys.modules[__name__],
+        can_send=lambda: not INSTANCE_LOST and not WF.is_closed(),
+    ))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если
@@ -11477,7 +11498,9 @@ async def main():
     finally:
         if not holiday_task.done():
             holiday_task.cancel()
-        await asyncio.gather(holiday_task, return_exceptions=True)
+        if not holiday_video_task.done():
+            holiday_video_task.cancel()
+        await asyncio.gather(holiday_task, holiday_video_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:
