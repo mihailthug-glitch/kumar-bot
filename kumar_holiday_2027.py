@@ -185,17 +185,22 @@ def status_text(ledger, now):
     )
 
 
-async def send_one(app, ledger, uid, *, clock, sleep, can_send):
+async def send_one(app, ledger, uid, *, clock, sleep, can_send, end=END, deliver=None, eligible=opted_in):
     """Retry explicit Telegram flood-wait only; do not retry an uncertain call."""
     for attempt in range(2):
-        if ledger.get("cancelled") or clock() >= END or not can_send():
+        if ledger.get("cancelled") or clock() >= end or not can_send():
             return "cancelled" if ledger.get("cancelled") else "expired"
-        if not opted_in(app.LONG_TERM_MEMORY, uid):
+        if not eligible(app.LONG_TERM_MEMORY, uid):
             return "skipped"
         try:
-            await asyncio.wait_for(app.bot.send_message(
-                chat_id=uid, text=TEXT, parse_mode=None, disable_web_page_preview=True
-            ), timeout=20)
+            if deliver is None:
+                await asyncio.wait_for(app.bot.send_message(
+                    chat_id=uid, text=TEXT, parse_mode=None, disable_web_page_preview=True
+                ), timeout=20)
+            else:
+                result = await asyncio.wait_for(deliver(uid), timeout=20)
+                if result is False:
+                    return "skipped"
             return "sent"
         except asyncio.CancelledError:
             raise
@@ -208,7 +213,7 @@ async def send_one(app, ledger, uid, *, clock, sleep, can_send):
                     wait = max(1.0, float(exc.retry_after)) + 0.5
                 except (TypeError, ValueError, AttributeError):
                     return "failed"
-                if attempt or clock() + wait >= END:
+                if attempt or clock() + wait >= end:
                     # Do not keep sending to other peers while rate-limited.
                     return "rate_limited"
                 await sleep(wait)
