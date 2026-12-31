@@ -52,6 +52,7 @@ import kumar_monitor
 from aiogram.exceptions import TelegramBadRequest
 import kumar_chat
 import kumar_welcome
+import kumar_holiday_2027
 import kumar_account_ai
 import jarviss_auth
 import jarviss_accounts
@@ -5294,6 +5295,16 @@ async def menu_callback_handler(callback: types.CallbackQuery):
 
 
 # ==================== ОСНОВНЫЕ КОМАНДЫ, НИКНЕЙМ, РЕЙТИНГ И ДУЭЛИ ====================
+
+@dp.message(Command("newyear_status"))
+async def cmd_newyear_status(message: types.Message):
+    await kumar_holiday_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, memory=LONG_TERM_MEMORY)
+
+
+@dp.message(Command("newyear_cancel"))
+async def cmd_newyear_cancel(message: types.Message):
+    await kumar_holiday_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, cancel=True)
+
 
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
@@ -11444,6 +11455,11 @@ async def main():
     # Announce the newest signed Jarviss APK to registered FCM devices and Telegram users.
     import jarviss_updates
     asyncio.create_task(jarviss_updates.watch(sys.modules[__name__], save_memory_to_storage))
+    # Owner-authorized, one-time New Year notification. No recurring nudge.
+    holiday_task = asyncio.create_task(kumar_holiday_2027.watch(
+        sys.modules[__name__],
+        can_send=lambda: not INSTANCE_LOST and not WF.is_closed(),
+    ))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если
@@ -11459,6 +11475,9 @@ async def main():
     try:
         await dp.start_polling(bot)
     finally:
+        if not holiday_task.done():
+            holiday_task.cancel()
+        await asyncio.gather(holiday_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:
