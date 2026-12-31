@@ -5323,6 +5323,22 @@ async def cmd_newyear_video_cancel(message: types.Message):
     await kumar_holiday_video_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, action="cancel")
 
 
+@dp.message(F.chat.type == "private", F.from_user.id == OWNER_TELEGRAM_ID, F.caption == "/newyear_club", F.video | F.document)
+@dp.message(Command("newyear_club"))
+async def cmd_newyear_club(message: types.Message):
+    await kumar_holiday_video_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, action="upload", campaign=kumar_holiday_video_2027.CLUB)
+
+
+@dp.message(Command("newyear_club_status"))
+async def cmd_newyear_club_status(message: types.Message):
+    await kumar_holiday_video_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, action="status", campaign=kumar_holiday_video_2027.CLUB)
+
+
+@dp.message(Command("newyear_club_cancel"))
+async def cmd_newyear_club_cancel(message: types.Message):
+    await kumar_holiday_video_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, action="cancel", campaign=kumar_holiday_video_2027.CLUB)
+
+
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
     update_chat_meta(message)
@@ -11481,6 +11497,11 @@ async def main():
         sys.modules[__name__],
         can_send=lambda: not INSTANCE_LOST and not WF.is_closed(),
     ))
+    holiday_club_task = asyncio.create_task(kumar_holiday_video_2027.watch(
+        sys.modules[__name__],
+        can_send=lambda: not INSTANCE_LOST and not WF.is_closed(),
+        campaign=kumar_holiday_video_2027.CLUB,
+    ))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если
@@ -11500,7 +11521,9 @@ async def main():
             holiday_task.cancel()
         if not holiday_video_task.done():
             holiday_video_task.cancel()
-        await asyncio.gather(holiday_task, holiday_video_task, return_exceptions=True)
+        if not holiday_club_task.done():
+            holiday_club_task.cancel()
+        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:

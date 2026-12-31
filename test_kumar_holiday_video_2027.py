@@ -116,3 +116,38 @@ class VideoTests(unittest.IsolatedAsyncioTestCase):
         self.now=V.END+1
         await self.run_campaign()
         self.assertEqual(self.bot.calls,[])
+    async def test_club_separate_schedule_media_and_ledger(self):
+        club_path=self.path.with_name(V.CLUB.ledger_name)
+        self.assertEqual(V.default_path().name,"holiday-video-2027.sqlite3")
+        self.assertNotEqual(V.default_path(V.CLUB),V.default_path())
+        await self.upload()
+        msg=Message(video=T(file_id="club-video"))
+        await V.owner_command(msg,owner_id=99,action="upload",path=club_path,clock=lambda:self.now,campaign=V.CLUB)
+        self.assertIn("02:00",msg.answers[0])
+        expected=datetime(2027,1,1,2,0,tzinfo=ZoneInfo("Europe/Warsaw")).timestamp()
+        self.assertEqual(V.CLUB.start,expected)
+        self.assertEqual(V.CLUB.end,expected+1800)
+        await self.run_campaign()
+        self.now=H.START
+        await V.run(self.app,path=club_path,clock=lambda:self.now,sleep=self.sleep,campaign=V.CLUB)
+        videos=[(ts,kw) for ts,kind,kw in self.bot.calls if kind=="video"]
+        first=[(ts,kw) for ts,kw in videos if kw["video"]=="uploaded-video"]
+        second=[(ts,kw) for ts,kw in videos if kw["video"]=="club-video"]
+        self.assertEqual(len(first),3)
+        self.assertEqual(len(second),3)
+        self.assertTrue(all(ts>=V.START and ts<V.END for ts,_ in first))
+        self.assertTrue(all(ts>=expected and ts<V.CLUB.end for ts,_ in second))
+        self.assertTrue(all("всё только начинается" in kw["caption"] for _,kw in second))
+        self.assertIn("@Legend_11",next(kw["caption"] for _,kw in second if kw["chat_id"]==11))
+        await V.run(self.app,path=club_path,clock=lambda:self.now,sleep=self.sleep,campaign=V.CLUB)
+        self.assertEqual(len(self.bot.calls),8)
+
+    async def test_club_cancel_does_not_cancel_midnight_video(self):
+        club_path=self.path.with_name(V.CLUB.ledger_name)
+        await self.upload()
+        await V.owner_command(Message(video=T(file_id="club-video")),owner_id=99,action="upload",path=club_path,clock=lambda:self.now,campaign=V.CLUB)
+        await V.owner_command(Message(),owner_id=99,action="cancel",path=club_path,clock=lambda:self.now,campaign=V.CLUB)
+        await V.run(self.app,path=club_path,clock=lambda:self.now,sleep=self.sleep,campaign=V.CLUB)
+        self.assertEqual(self.bot.calls,[])
+        await self.run_campaign()
+        self.assertEqual(len(self.bot.calls),4)
