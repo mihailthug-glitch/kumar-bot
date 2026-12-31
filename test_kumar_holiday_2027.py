@@ -3,6 +3,8 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import kumar_holiday_2027 as H
 
@@ -66,6 +68,16 @@ class HolidayTests(unittest.IsolatedAsyncioTestCase):
         await H.run(self.app,path=self.path,clock=lambda:self.now,sleep=self.sleep)
     def test_recipients_private_only_deduplicated_and_opted_in(self):
         self.assertEqual(H.recipient_ids(self.memory),[11,12,13,17])
+    async def test_warsaw_schedule_and_status(self):
+        expected = datetime(2027,1,1,0,5,tzinfo=ZoneInfo("Europe/Warsaw")).timestamp()
+        self.assertEqual(H.START,expected)
+        self.assertEqual(H.END,expected+1800)
+        self.now=expected-300
+        msg=OwnerMessage(99)
+        await H.owner_command(msg,owner_id=99,path=self.path,clock=lambda:self.now,memory=self.memory)
+        self.assertIn("01.01.2027, 00:05",msg.answers[0])
+        await self.run_campaign()
+        self.assertEqual(self.bot.calls[0][0],expected)
     async def test_no_early_send_and_one_attempt_per_recipient(self):
         await self.run_campaign()
         self.assertEqual([x[1]["chat_id"] for x in self.bot.calls],[11,12,13,17,99])
