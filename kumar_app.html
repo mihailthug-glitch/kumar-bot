@@ -751,6 +751,40 @@ html.ny-active .k2-mark{background:linear-gradient(135deg,#d7394d,#9c192f)!impor
 .ny-collapse{position:absolute;z-index:5;right:9px;top:9px;width:36px;height:36px;min-height:36px;min-width:36px;display:grid;place-items:center;border:1px solid #e8d5a74d;border-radius:12px;background:#0b211cd9;color:#fff4d7;font-size:23px;line-height:1;font-weight:600;box-shadow:0 3px 10px #0002}
 .ny-reopen{display:flex;width:100%;align-items:center;text-align:left;gap:12px;padding:12px 14px;margin:12px 0;border-radius:16px;border:1px solid #e4c37855;background:linear-gradient(115deg,#183d2d,#123127);color:#fff7e2;min-height:66px}
 .ny-reopen .ny-mini-icon{font-size:30px;flex-shrink:0}.ny-reopen b{font-size:14px;display:block}.ny-reopen small{font-size:11px;color:#c7e4cf;display:block;margin-top:3px}.ny-reopen .ny-reopen-arrow{margin-left:auto;font-size:23px;color:#ffe4a0}
+/* Shared mobile gutters: keep header, wallet and every home card on one grid.
+   Avoid WebView font inflation and intrinsic-width overflow without hiding content. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#app[data-shell="kumar"],#app[data-shell="gate"]{
+  --k2-gutter:max(clamp(12px,4vw,24px),env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+  width:100%;min-width:0;padding-inline:var(--k2-gutter)
+}
+#app[data-shell="kumar"] #top{
+  top:var(--k2-preview-inset,0px);align-items:stretch;
+  margin-inline:calc(-1 * var(--k2-gutter));padding-inline:var(--k2-gutter);
+  padding-top:calc(10px + env(safe-area-inset-top,0px));min-width:0
+}
+body[data-shell="kumar"]{overscroll-behavior-x:none}
+#app[data-shell="kumar"] #view{width:100%;min-width:0}
+.k2-topline,.k2-balances{width:100%;min-width:0}
+.k2-brand{min-width:0}.k2-brand strong{min-width:0;overflow-wrap:anywhere}
+.k2-header-actions{flex:none}
+.k2-balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.k2-balances .chip{width:100%;min-width:0;max-width:100%;margin:0;text-align:left}
+.k2-balances .chip small{white-space:normal;overflow-wrap:anywhere}
+.k2-balances .chip b{max-width:100%;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+.k2-balances .k2-wanted{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.k2-balances .k2-wanted b{margin:0}
+#app[data-tab="home"][data-shell="kumar"] #view>*{max-width:100%;min-width:0}
+#app[data-tab="home"][data-shell="kumar"] #view{overflow-wrap:anywhere}
+.k2-welcome .row>.grow,.k2-progress .row>span{min-width:0}
+.k2-progress .row>b{flex:none}
+.k2-welcome h1 .profile-link{overflow-wrap:anywhere}
+.k2-welcome h1 .ny-title,.k2-welcome h1 .ultra-emblem,.k2-welcome h1 .donor-name{max-width:100%;white-space:normal;vertical-align:middle}
+.ny-reopen>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.ny-reopen .ny-reopen-arrow{flex:none}
+.ny-preview-banner>b{min-width:0;overflow-wrap:anywhere}
+.ny-preview-banner button{flex:none;min-height:36px}
+@media(max-width:360px){.k2-welcome.card{padding:14px}.k2-welcome .row{gap:8px}.k2-welcome .ava{width:42px;height:42px}.k2-brand strong{font-size:13px}}
 </style><style id="ks-css">
 </style>
 </head><body data-shell="gate">
@@ -1612,6 +1646,11 @@ function render(){
   if(NY_PREVIEW&&!document.getElementById('ny-preview-banner')){
     const bar=document.createElement('div');bar.id='ny-preview-banner';bar.className='ny-preview-banner';
     bar.innerHTML='<b>🧪 ЗАКРЫТЫЙ ТЕСТ · не реальные данные</b><button data-ny-reset="1">Сбросить</button>';document.body.prepend(bar);
+    // The preview banner is sticky too. Reserve its measured height, not a
+    // fixed value (font size, narrow phones and rotation can change it).
+    const syncPreviewInset=()=>document.documentElement.style.setProperty('--k2-preview-inset',bar.offsetHeight+'px');
+    syncPreviewInset();window.addEventListener('resize',syncPreviewInset);
+    try{new ResizeObserver(syncPreviewInset).observe(bar)}catch(e){}
   }
   nyTheme();document.documentElement.dataset.osPalette=S.shell==='os'?(S.os?.v4?.theme||''):'';
   const app=$('#app');app.dataset.shell=S.shell;app.dataset.tab=S.tab;document.body.dataset.shell=S.shell;
