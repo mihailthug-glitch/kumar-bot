@@ -11542,6 +11542,8 @@ async def main():
     ))
     newyear_event_task = asyncio.create_task(NY.watch(sys.modules[__name__],
         can_send=lambda: not INSTANCE_LOST and not WF.is_closed()))
+    import kumar_ultra_qa
+    ultra_qa_task = asyncio.create_task(kumar_ultra_qa.provider_probe(sys.modules[__name__]))
     _sync_sushnyak_active()
     print("Кумар Напасович с прокачанным стилем и кросс-обучением на связи!")
     # При rolling deploy старый релиз может ещё удерживать Telegram long-poll, даже если
@@ -11565,7 +11567,9 @@ async def main():
             holiday_club_task.cancel()
         if not newyear_event_task.done():
             newyear_event_task.cancel()
-        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, return_exceptions=True)
+        if not ultra_qa_task.done():
+            ultra_qa_task.cancel()
+        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, ultra_qa_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:

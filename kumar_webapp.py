@@ -333,6 +333,15 @@ class KumarWebApi:
             "gold_rain": (lambda r: {"amount": int(r.get("amount",0)), "ts": float(r.get("ts",0))} if r and time.time()-float(r.get("ts",0))<3600 and str(uid) not in r.get("claimed",{}) else None)(B.get_global_data().get("gold_rain")),
         }
 
+    async def act_ultra_agent_qa(self,tg,body):
+        from kumar_ultra_qa import live, QAError
+        try:
+            return {"qa": await live(self.B,int(tg["id"]),body)}
+        except PermissionError as exc:
+            raise ApiError(str(exc),403) from exc
+        except QAError as exc:
+            raise ApiError(str(exc)) from exc
+
     async def act_newyear_preview(self, tg, body):
         from kumar_newyear_preview import handle, PreviewError
         try:
@@ -3770,7 +3779,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     is_sync = isinstance(body, dict) and body.get("action") == "sync" and name in ("wh_room", "lg_room")
     bucket = getattr(limiter, "sync", None) if is_sync else None
     if not (bucket or limiter).allow(tg["id"]):
-        if name == "newyear_preview":
+        if name in ("newyear_preview", "ultra_agent_qa"):
             return 429, {"ok": False, "msg": "Не так быстро, братан."}
         try:
             from kumar_os_audit import audit
@@ -3783,7 +3792,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     try:
         if not isinstance(body, dict):
             raise ApiError("Неверный запрос.")
-        if name == "newyear_preview":
+        if name in ("newyear_preview", "ultra_agent_qa"):
             return 200, {**await fn(tg, body), "ok": True}
         if NY.active(time.time()) and NY.award_user(B, tg["id"], str(tg.get("first_name") or "")):
             await B.save_memory_to_storage(force=True, reason="Новогодний подарок")
@@ -3907,7 +3916,7 @@ def register(app, B):
         status, data = await dispatch(api, limiter, request.method, request.match_info["name"],
                                       request.headers.get("Authorization", ""), body)
         response = reply(data, status)
-        if request.match_info["name"] in ("ultra_agent", "newyear_preview"):
+        if request.match_info["name"] in ("ultra_agent", "newyear_preview", "ultra_agent_qa"):
             response.headers["Cache-Control"] = "private, no-store"
         return response
 
@@ -4094,5 +4103,10 @@ def register(app, B):
     app.router.add_get("/launcher-photo", launcher_photo)
     app.router.add_get("/music/{tid}", music_file)
     app.router.add_post("/music_upload", music_upload)
+    async def ultra_agent_health(request):
+        from kumar_ultra_qa import health
+        return web.json_response({"ok":True,"planner":health()},headers={"Cache-Control":"no-store"})
+
+    app.router.add_get("/api/ultra_agent_health", ultra_agent_health)
     app.router.add_get("/api/{name}", handle)
     app.router.add_post("/api/{name}", handle)
