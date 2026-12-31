@@ -98,7 +98,7 @@ class Agent:
         self.busy.add(uid)
 
     @staticmethod
-    def _client(B, uid):
+    def _client(B, uid, *, require_permission=True):
         if time.time() < RELEASE_START:
             raise AgentError("Ultra Agent откроется с новогодним обновлением.")
         from kumar_os_core import get_plan
@@ -108,11 +108,47 @@ class Agent:
         mgr = getattr(B, "ACCOUNT_AI", None)
         rec = mgr._records().get(str(uid), {}) if mgr else {}
         client = mgr.clients.get(uid) if mgr else None
-        if not rec.get("web_messenger_enabled"):
-            raise AgentError("Включи доступ Web Messenger в разделе «Личный Kumar».")
+        if require_permission and rec.get("ultra_agent_enabled") is not True:
+            raise AgentError("Включи отдельный доступ Ultra Agent.")
         if not rec.get("enabled") or rec.get("telegram_user_id") != uid or client is None or not client.is_connected():
             raise AgentError("Подключи и запусти свой аккаунт в «Личном Kumar».")
         return client
+
+    @staticmethod
+    def access_enabled(B, uid):
+        mgr=getattr(B,"ACCOUNT_AI",None)
+        rec=mgr._records().get(str(uid),{}) if mgr else {}
+        return bool(rec.get("ultra_agent_enabled") is True and rec.get("telegram_user_id")==uid)
+
+    async def set_access(self,B,uid,enabled,*,confirm=False):
+        mgr=getattr(B,"ACCOUNT_AI",None)
+        rec=mgr._records().get(str(uid)) if mgr else None
+        if enabled:
+            if confirm is not True:
+                raise AgentError("Подтверди разрешение Ultra Agent.")
+            self._client(B,uid,require_permission=False)
+        if not isinstance(rec,dict):
+            if enabled:
+                raise AgentError("Сначала подключи личный аккаунт.")
+            return {"enabled":False}
+        old=rec.get("ultra_agent_enabled")
+        rec["ultra_agent_enabled"]=bool(enabled)
+        try:
+            await B.save_memory_to_storage(force=True,reason="Разрешение Ultra Agent")
+        except Exception:
+            if old is None:
+                rec.pop("ultra_agent_enabled",None)
+            else:
+                rec["ultra_agent_enabled"]=old
+            raise AgentError("Не удалось сохранить разрешение.")
+        if not enabled:
+            session=self.sessions.get(uid)
+            if session:
+                if session.state=="review":
+                    session.state="cancelled"
+                elif session.state=="running":
+                    session.stop_requested=True
+        return {"enabled":bool(enabled)}
 
     @staticmethod
     def _public(session):

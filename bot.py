@@ -5301,6 +5301,21 @@ async def menu_callback_handler(callback: types.CallbackQuery):
 
 # ==================== ОСНОВНЫЕ КОМАНДЫ, НИКНЕЙМ, РЕЙТИНГ И ДУЭЛИ ====================
 
+@dp.message(Command("newyear_preview"))
+async def cmd_newyear_preview(message: types.Message):
+    if not message.from_user or message.from_user.id != OWNER_TELEGRAM_ID or message.chat.type != "private":
+        return
+    if time.time() >= NY.START:
+        await message.answer("Новогодняя редакция уже доступна в обычном мини-аппе.")
+        return
+    if not WEBAPP_URL:
+        await message.answer("Адрес мини-аппа не настроен.")
+        return
+    kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="🎄 Открыть закрытый тест",web_app=WebAppInfo(url=f"{WEBAPP_URL}/app?newyear_preview=1"))]])
+    await message.answer("Закрытый тест New Year Edition · только для владельца. Тестовые напасы, агент симулирован, рассылки не запускаются.",reply_markup=kb)
+
+
 @dp.message(Command("newyear_status"))
 async def cmd_newyear_status(message: types.Message):
     await kumar_holiday_2027.owner_command(message, owner_id=OWNER_TELEGRAM_ID, memory=LONG_TERM_MEMORY)

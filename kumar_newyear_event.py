@@ -62,7 +62,7 @@ def limited_title(econ):
     return TITLE if isinstance(st, dict) and st.get("gift") is True else ""
 
 
-def grant(econ, now=None):
+def grant(econ, now=None, *, track_dirty=True):
     """Atomic synchronous mutation of one record; no privilege multiplier."""
     now = time.time() if now is None else float(now)
     if not active(now) or limited_title(econ):
@@ -81,7 +81,8 @@ def grant(econ, now=None):
     st.update(gift=True, gift_at=now)
     econ.clear()
     econ.update(draft)
-    _changed()
+    if track_dirty:
+        _changed()
     return True
 
 
@@ -159,14 +160,14 @@ class EventError(ValueError):
     pass
 
 
-def play(econ, action, now=None):
+def play(econ, action, now=None, *, track_dirty=True):
     now = time.time() if now is None else float(now)
     if not active(now):
         raise EventError("Новогодний ивент закрыт.")
     if action not in ("start", "claim"):
         raise EventError("Неизвестное действие.")
     if not limited_title(econ):
-        grant(econ, now)
+        grant(econ, now, track_dirty=track_dirty)
     st = _state(econ)
     day = _day(now)
     if st.get("day") != day:
@@ -180,13 +181,15 @@ def play(econ, action, now=None):
         if now + SPOON_SECONDS >= END or _day(now + SPOON_SECONDS) != day:
             raise EventError("До окончания дня осталось меньше 10 секунд.")
         st["ready_at"] = now + SPOON_SECONDS
-        _changed()
+        if track_dirty:
+            _changed()
         return {"msg": "🥄 Приятного аппетита!", "newyear": view(econ, now)}
     if not ready or now < ready:
         raise EventError("Ложка ещё не съедена.")
     credit(econ, SPOON_REWARD, reason="🥗 Новогоднее оливье", now=now)
     st.update(spoons=int(st.get("spoons", 0)) + 1, ready_at=0)
-    _changed()
+    if track_dirty:
+        _changed()
     return {"msg": "🥗 +1 000 напасов!", "kind": "win", "newyear": view(econ, now)}
 
 

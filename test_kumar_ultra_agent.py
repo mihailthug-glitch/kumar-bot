@@ -44,10 +44,11 @@ class B:
     def __init__(self):
         self.client=Client()
         self.econs={99:{"os_plan":"ultra"},98:{"os_plan":"ultra"}}
-        self.records={"99":{"enabled":True,"web_messenger_enabled":True,"telegram_user_id":99},
-                      "98":{"enabled":True,"web_messenger_enabled":True,"telegram_user_id":98}}
+        self.records={"99":{"enabled":True,"web_messenger_enabled":False,"ultra_agent_enabled":True,"telegram_user_id":99},
+                      "98":{"enabled":True,"web_messenger_enabled":False,"ultra_agent_enabled":True,"telegram_user_id":98}}
         self.ACCOUNT_AI=T(clients={99:self.client,98:Client()},_records=lambda:self.records)
     def get_user_economy(self,uid):return self.econs[uid]
+    async def save_memory_to_storage(self,**kw):return True
 
 
 class UltraAgentTests(unittest.IsolatedAsyncioTestCase):
@@ -99,13 +100,32 @@ class UltraAgentTests(unittest.IsolatedAsyncioTestCase):
         r=await self.agent.execute(self.b,99,p["plan_id"])
         self.assertEqual(r["state"],"cancelled")
         self.assertEqual(self.b.client.calls,[])
+    async def test_agent_permission_independent_of_web_messenger(self):
+        rec=self.b.records["99"]
+        rec["ultra_agent_enabled"]=False
+        rec["web_messenger_enabled"]=True
+        with self.assertRaises(U.AgentError):
+            await self.plan([{"action":"save_note","text":"Тест"}])
+        with self.assertRaises(U.AgentError):
+            await self.agent.set_access(self.b,99,True,confirm=False)
+        rec["web_messenger_enabled"]=False
+        self.assertEqual(await self.agent.set_access(self.b,99,True,confirm=True),{"enabled":True})
+        self.assertFalse(rec["web_messenger_enabled"])
+        p=await self.plan([{"action":"save_note","text":"Тест"}])
+        self.assertEqual(await self.agent.set_access(self.b,99,False),{"enabled":False})
+        self.assertEqual(self.agent.sessions[99].state,"cancelled")
+        with self.assertRaises(U.AgentError):await self.agent.execute(self.b,99,p["plan_id"])
+        self.assertEqual(self.b.client.calls,[])
+
     async def test_permission_and_account_recheck(self):
         self.b.econs[99]["os_plan"]="free"
         with self.assertRaises(U.AgentError):await self.plan([{"action":"save_note","text":"Тест"}])
         self.b.econs[99]["os_plan"]="ultra"
-        self.b.records["99"]["web_messenger_enabled"]=False
-        with self.assertRaises(U.AgentError):await self.plan([{"action":"save_note","text":"Тест"}])
         self.b.records["99"]["web_messenger_enabled"]=True
+        self.b.records["99"]["ultra_agent_enabled"]=False
+        with self.assertRaises(U.AgentError):await self.plan([{"action":"save_note","text":"Тест"}])
+        self.b.records["99"]["ultra_agent_enabled"]=True
+        self.b.records["99"]["web_messenger_enabled"]=False
         p=await self.plan([{"action":"save_note","text":"Тест"}])
         self.b.ACCOUNT_AI.clients[99]=Client()
         with self.assertRaises(U.AgentError):await self.agent.execute(self.b,99,p["plan_id"])

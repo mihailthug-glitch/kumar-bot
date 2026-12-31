@@ -35,8 +35,9 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
    else if(u.pathname==='/api/warehouse')result={ok:true,warehouse:{level:1,balance:1234567,shift_active:false,message:'Склад готов'}};
    else if(u.pathname==='/api/rating')result={ok:true,top:[],total:0,rank:null};
    else if(u.pathname==='/api/music')result={ok:true,tracks:[]};
-   else if(u.pathname==='/api/os') result=holiday?{ok:true,os:{plan:'ultra',plan_label:'KUMAR ULTRA',name:'Тестовый игрок',role:'user',balance:me.balance,v4:{battery:100,cpu:5,apps:[],installed_apps:[],missions:{completed:0,total:3},viruses:[],modes:{},theme:'aurora_ultra',battery_cap:100}}}:{ok:false,msg:'Тест: OS недоступна'};
+   else if(u.pathname==='/api/os') result=holiday?{ok:true,os:{plan:'ultra',plan_label:'KUMAR ULTRA',name:'Тестовый игрок',role:'user',balance:me.balance,ultra_agent_enabled:false,v4:{battery:100,cpu:5,apps:[],installed_apps:[],missions:{completed:0,total:3},viruses:[],modes:{},theme:'aurora_ultra',battery_cap:100}}}:{ok:false,msg:'Тест: OS недоступна'};
    else if(u.pathname==='/api/ultra_agent'){
+    if(body.action==='enable'||body.action==='disable')return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,access:{enabled:body.action==='enable'}})});
     const state=body.action==='plan'?'review':body.action==='execute'?'done':'cancelled';
     if(body.action==='execute')assert.equal(body.confirm,true);
     result={ok:true,agent:{plan_id:'fake-plan-token',state,steps:[{action:'save_note',label:'Сохранить в Избранное',target:'Избранное',text:'Тестовая заметка'}],results:state==='done'?[{index:0,status:'done',msg:'Подтверждено Telegram.'}]:[]}};
@@ -71,6 +72,7 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
    await page.locator('.ultra-center [data-shell="os"]').click();
    await page.locator('[data-os-view="ultra_agent"]').waitFor();
    await page.locator('[data-os-view="ultra_agent"]').click();
+   await page.locator('[data-ua-access="enable"]').click();
    await page.locator('#ua-instruction').fill('Сохрани тестовую заметку в Избранное');
    await page.locator('[data-ua-action="plan"]').click();
    await page.getByText('Тестовая заметка',{exact:true}).waitFor();
@@ -146,5 +148,46 @@ const base={id:123,name:'Тестовый игрок',username:'tester',balance:
   assert.deepEqual(errors,[],'browser errors '+errors.join('; '));
   await page.close();console.log(`PASS ${width}px ${admin?'owner':'player'}`);
  }
- try{await scenario(320);await scenario(390);await scenario(430,true);await scenario(768);await scenario(390,false,true)}finally{await browser.close()}
+ async function previewScenario(){
+  const page=await browser.newPage({viewport:{width:390,height:820},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  let me={...base,preview:true,balance:55500,authority:5009,ultra:true,limited_title:'🎄Легенда 2026',newyear:{start:now-60,end:now+3600,active:true,gift:true,ultra_until:now+2592000,spoons:0,ready_at:0,spoon_limit:10,seconds:10,reward:1000}};
+  const calls=[],errors=[];let access=false;
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.route('**/*',async r=>{
+    const u=new URL(r.request().url());
+    if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:`window.Telegram={WebApp:{initData:'fixture',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},onEvent(){},HapticFeedback:{notificationOccurred(){},impactOccurred(){}}}}`});
+    if(u.hostname!=='test.kumar')return r.abort();
+    if(u.pathname==='/app')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'kumar_app.html'))});
+    if(u.pathname==='/launcher-photo')return r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(root,'kumar_launcher_hero.png'))});
+    if(!u.pathname.startsWith('/api/'))return r.abort();
+    calls.push(u.pathname);
+    assert.equal(u.pathname,'/api/newyear_preview','preview must never contact real APIs');
+    const body=r.request().postDataJSON()||{};let result={ok:true,me};
+    if(body.action==='game'){
+      if(body.game_action==='start')me={...me,newyear:{...me.newyear,ready_at:Date.now()/1000+1}};
+      if(body.game_action==='claim')me={...me,balance:me.balance+1000,newyear:{...me.newyear,ready_at:0,spoons:1}};
+      result={ok:true,me,newyear:me.newyear};
+    }else if(body.action==='os')result={ok:true,os:{plan:'ultra',role:'user',name:'Тестовый игрок',balance:me.balance,ultra_agent_enabled:access,v4:{theme:'aurora_ultra',battery:100,cpu:5,apps:[],installed_apps:[],missions:{}}}};
+    else if(body.action==='agent'&&body.agent_action==='enable'){access=true;result={ok:true,access:{enabled:true}};}
+    else if(body.action==='reset'){me={...me,balance:55500,newyear:{...me.newyear,spoons:0,ready_at:0}};result={ok:true,me};}
+    return r.fulfill({contentType:'application/json',body:JSON.stringify(result)});
+  });
+  await page.goto('https://test.kumar/app?newyear_preview=1');
+  await page.getByRole('button',{name:/Войти в Кумар/}).click();
+  await page.locator('#ny-preview-banner').waitFor();
+  await page.locator('[data-ny-open]').click();
+  await page.locator('[data-ny-play="start"]').click();
+  await page.getByText('1/10 ложек сегодня').waitFor({timeout:15000});
+  await page.locator('[data-ny-reset]').click();
+  await page.getByText('2027 уже на районе!').waitFor();
+  await page.locator('.ultra-center [data-shell="os"]').click();
+  await page.locator('[data-os-view="ultra_agent"]').click();
+  await page.locator('[data-ua-access="enable"]').click();
+  await page.locator('#ua-instruction').waitFor();
+  assert.ok(calls.length>=5);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS isolated owner preview');
+ }
+ try{await scenario(320);await scenario(390);await scenario(430,true);await scenario(768);await scenario(390,false,true);await previewScenario()}finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exit(1)});
