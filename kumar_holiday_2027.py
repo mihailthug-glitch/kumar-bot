@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-START = datetime(2026, 12, 31, 23, 0, tzinfo=timezone.utc).timestamp()
+START = datetime(2026, 12, 31, 23, 5, tzinfo=timezone.utc).timestamp()
 END = START + 30 * 60
 PACE = 0.15  # 6–7 sends/s, leaving capacity for ordinary interactive traffic.
 TEXT = (
@@ -170,7 +170,7 @@ def status_text(ledger, now):
     elif ledger.get("done"):
         phase = "Завершено"
     elif now < START:
-        phase = "Запланировано на 01.01.2027, 00:00 (Польша)"
+        phase = "Запланировано на 01.01.2027, 00:05 (Польша)"
     elif now >= END:
         phase = "Время рассылки истекло"
     else:
@@ -226,7 +226,7 @@ async def run(app, *, path=None, clock=time.time, sleep=asyncio.sleep, can_send=
         if ledger.get("done") or ledger.get("cancelled"):
             return
         if clock() < START:
-            print("[Holiday 2027] Waiting for 00:00 Europe/Warsaw", flush=True)
+            print("[Holiday 2027] Waiting for 00:05 Europe/Warsaw", flush=True)
         while clock() < START:
             if ledger.get("cancelled") or not can_send():
                 return
