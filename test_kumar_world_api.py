@@ -13,6 +13,7 @@ import sys
 import time
 import types
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
@@ -107,8 +108,11 @@ class WorldApiTests(unittest.IsolatedAsyncioTestCase):
         return "tma " + make_init(uid, name)
 
     async def call(self, method, uid, body=None, name="world"):
-        return await W.dispatch(self.api, self.limiter, method, name,
-                                self.auth(uid) if uid else "", body if body is not None else {})
+        # World-only fixture deliberately has no holiday persistence. Holiday
+        # integration has its own tests with a fixed Warsaw clock.
+        with patch.object(W.NY, "active", return_value=False):
+            return await W.dispatch(self.api, self.limiter, method, name,
+                                    self.auth(uid) if uid else "", body if body is not None else {})
 
     async def test_unauthenticated_request_is_rejected(self):
         status, data = await W.dispatch(self.api, self.limiter, "GET", "world", "", {})

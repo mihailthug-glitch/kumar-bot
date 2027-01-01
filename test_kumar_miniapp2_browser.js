@@ -55,7 +55,7 @@ async function assertHomeAlignment(page,label){
    else if(u.pathname==='/api/warehouse')result={ok:true,warehouse:{level:1,balance:1234567,shift_active:false,message:'Склад готов'}};
    else if(u.pathname==='/api/rating')result={ok:true,top:[],total:0,rank:null};
    else if(u.pathname==='/api/music')result={ok:true,tracks:[]};
-   else if(u.pathname==='/api/os') result=holiday?{ok:true,os:{plan:'ultra',plan_label:'KUMAR ULTRA',name:'Тестовый игрок',role:'user',balance:me.balance,ultra_agent_enabled:false,v4:{battery:100,cpu:5,apps:[],installed_apps:[],missions:{completed:0,total:3},viruses:[],modes:{},theme:'aurora_ultra',battery_cap:100}}}:{ok:false,msg:'Тест: OS недоступна'};
+   else if(u.pathname==='/api/os') result=holiday?{ok:true,os:{plan:'ultra',plan_label:'KUMAR ULTRA',name:'Тестовый игрок',role:'user',balance:me.balance,ultra_agent_enabled:false,v4:{battery:100,cpu:5,apps:[{id:'settings',name:'Настройки',icon:'⚙️'},{id:'mission_hub',name:'Центр заданий',icon:'🎯'},{id:'cyber_arena',name:'Кибер-арена',icon:'🧩'},{id:'game_tools',name:'Игровые утилиты',icon:'🎮'},{id:'terminal',name:'Терминал',icon:'⌨️'},{id:'app_store',name:'App Store',icon:'🛍️'}],installed_apps:['settings','mission_hub','cyber_arena','game_tools','terminal','app_store'],missions:{completed:0,total:3,items:[{id:'fixture',title:'Тестовый контракт',reward:100,description:'Проверка',progress:0,target:1}]},viruses:[],modes:{},theme:'aurora_ultra',battery_cap:100}}}:{ok:false,msg:'Тест: OS недоступна'};
    else if(u.pathname==='/api/ultra_agent'){
     if(body.action==='enable'||body.action==='disable')return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,access:{enabled:body.action==='enable'}})});
     const state=body.action==='plan'?'review':body.action==='execute'?'done':'cancelled';
@@ -104,6 +104,27 @@ async function assertHomeAlignment(page,label){
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.locator('.ultra-center [data-shell="os"]').click();
    await page.locator('[data-os-view="ultra_agent"]').waitFor();
+   // Android WebView regression: expand each dashboard section in place,
+   // with no OS API action, no scroll-to-top, and preserved state on return.
+   for(const id of ['installed','games','device','help']){
+    const fold=page.locator('[data-os-fold="'+id+'"]');
+    await fold.scrollIntoViewIfNeeded();
+    const beforeScroll=await page.evaluate(()=>scrollY),n=calls.length;
+    await fold.click();
+    assert.equal(await fold.getAttribute('aria-expanded'),'true');
+    assert.equal(await page.locator('#os-fold-'+id).isVisible(),true);
+    assert.ok(Math.abs((await page.evaluate(()=>scrollY))-beforeScroll)<60,'OS fold jumped scroll '+id);
+    assert.equal(calls.length,n,'Expanding OS fold must not launch app or save');
+   }
+   await page.locator('#os-fold-games [data-os-view="missions"]').click();
+   await page.getByText('Тестовый контракт',{exact:true}).waitFor();
+   assert.ok(calls.some(([p,b])=>p==='/api/os'&&b.action==='v4_app_launch'&&b.app_id==='mission_hub'));
+   await page.locator('[data-os-view="home"]').click();
+   assert.equal(await page.locator('[data-os-fold="games"]').getAttribute('aria-expanded'),'true');
+   await page.locator('#os-fold-games [data-os-view="games"]').click();
+   await page.locator('.os-head h1').getByText('Игры',{exact:true}).waitFor();
+   assert.ok(calls.some(([p,b])=>p==='/api/os'&&b.action==='v4_app_launch'&&b.app_id==='game_tools'));
+   await page.locator('[data-os-view="home"]').click();
    await page.locator('[data-os-view="ultra_agent"]').click();
    await page.locator('[data-ua-access="enable"]').click();
    await page.locator('#ua-instruction').fill('Сохрани тестовую заметку в Избранное');
