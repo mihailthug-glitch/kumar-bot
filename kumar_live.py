@@ -531,7 +531,12 @@ def health(B, now, territory=True):
     root = B.get_global_data()
     day = day_at(now).isoformat()
     record = (root.get("live_territory_director_2027" if territory else "live_director_2027") or {}).get(day)
-    return {"ok": True, "build": "live-2027.3", "territory": "territory-2027.2", "chapter": {"day": day,
+    from kumar_live_don import record as don_record
+    npc=don_record(root)
+    don={"active":bool(npc),"decisions":int(npc.get("decisions",0)) if npc else 0,
+         "ai_decisions":int(npc.get("ai_decisions",0)) if npc else 0,
+         "source":(npc.get("history") or [{}])[-1].get("source","pending") if npc else "pending"}
+    return {"ok": True, "build": "live-2027.4", "territory": "territory-2027.3", "don":don, "chapter": {"day": day,
             "source": record.get("source", "script") if record else "pending"},
             "last_week_settled": (root.get("live_awards_2027") or {}).get("through")}
 

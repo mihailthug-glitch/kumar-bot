@@ -12,7 +12,8 @@ const row={id:cid,name:'Тестовый квартал',emoji:'🏴',member_cou
 const team={...row,treasury:777,clan_level:4,today:{score:2,participants:2,roles:{architect:1,merchant:1,organizer:0},choices:{build:1,trade:1,community:0}},history:[{day:'2026-12-31',winner:'trade',score:2,participants:2}],roster:[{name:'Тестовый игрок',me:true,role:'boss',participated:false},{name:'Друг',role:'deputy',participated:true}],invite};
 const roles=[{id:'architect',label:'Строитель',description:'Подготовь проект.',contract:{title:'Подготовить площадку',count:3,cards:[{id:'3',label:'Начать работы'},{id:'4',label:'Заказать вывеску'},{id:'2',label:'Разметить план'},{id:'1',label:'Осмотреть площадку'}]}},{id:'merchant',label:'Предприниматель',description:'Открой бизнес.',contract:{title:'План',count:3,cards:[{id:'1',label:'Первый'},{id:'2',label:'Второй'},{id:'3',label:'Третий'},{id:'4',label:'Лишний'}]}},{id:'organizer',label:'Организатор',description:'Собери идеи.',contract:{title:'План',count:3,cards:[{id:'1',label:'Первый'},{id:'2',label:'Второй'},{id:'3',label:'Третий'},{id:'4',label:'Лишний'}]}}];
 const chapter={day:'2027-01-01',number:1,arc:'Новая эпоха',title:'Пустырь у старого рынка',source:'ai',scene:'Кумар собирает жителей. Ваша команда решит, какой новый проект появится в районе.',roles,choices:[{id:'build',label:'Мастерская',track:'Инфраструктура'},{id:'trade',label:'Новый рынок',track:'Бизнес'},{id:'community',label:'Культурный центр',track:'Сообщество'}]};
-const cityFixture={buildings:[{id:'restaurant',name:'Ресторан',emoji:'🍽️',category:'commercial',tier:'medium',x:460,y:620,level:1,status:'active',claimable:true,control:{clan:row,kind:'owned',mine:true,locked_until:0},base:true,shield_until:0,operation:null}],city_level:4,city_name:'KUMAR LIVE',npcs:[],today:'2027-01-01',now,battle_seconds:21600,max_control:3,max_owned:2,roles:[],daily_done:false,supports_left:3,ranks:[{...row,controlled:1,owned:1,influence:5,wins:1}],history:[],briefing:{title:'Город',scene:'Сигналы на карте.',source:'script'}};
+const donClan={id:'npc-don',name:'Бригада Дона',emoji:'👑',member_count:3,ai:true,badge:{emoji:'👑',tone:'gold',name:'Бригада Дона'},description:'Виртуальная команда'};
+const cityFixture={don:{name:'Дон Кумар',ai:true,clan:donClan,wallet:5500,decisions:1,controlled:0,owned:0,next_at:now+2700,history:[{action:'start',source:'ai',text:'Дон открыл операцию за район.',at:now}],members:[{name:'Дон Кумар',role:'boss',ai:true}]},buildings:[{id:'restaurant',name:'Ресторан',emoji:'🍽️',category:'commercial',tier:'medium',x:460,y:620,level:1,status:'active',claimable:true,control:{clan:row,kind:'owned',mine:true,locked_until:0},base:true,shield_until:0,operation:null}],city_level:4,city_name:'KUMAR LIVE',npcs:[],today:'2027-01-01',now,battle_seconds:21600,max_control:3,max_owned:2,roles:[],daily_done:false,supports_left:3,ranks:[{...row,controlled:1,owned:1,influence:5,wins:1},{...donClan,controlled:0,owned:0,influence:0,wins:0}],history:[],briefing:{title:'Город',scene:'Сигналы на карте.',source:'script'}};
 const legacy={clan:{id:cid,name:row.name,level:4,balance:777,owner_id:123,members:[{id:123,name:'Тестовый игрок',role:'boss',contribution:20},{id:456,name:'Друг',role:'deputy',contribution:2}],tasks:[]},roles:{boss:'Босс',deputy:'Заместитель'},wars:[],players:[],pet:{},clan_tasks:{}};
 (async()=>{
  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
@@ -58,8 +59,15 @@ const legacy={clan:{id:cid,name:row.name,level:4,balance:777,owner_id:123,member
   assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');
   assert.equal(await page.getByText('Открыть основной Кумаргород',{exact:false}).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('.tc-don-link').tap();
+  await page.getByText('Виртуальный аккаунт · без недельных призов',{exact:true}).waitFor();
+  await page.getByText('Дон открыл операцию за район.',{exact:true}).waitFor();
+  await page.locator('[data-tc-close]').tap();
   await page.locator('[data-live-panel="rank"]').click();
   await page.getByRole('heading',{name:'Самые сильные бригады'}).waitFor();
+  await page.locator('.tc-ai-rank').tap();
+  await page.getByText('АВТОНОМНЫЙ ИИ-ИГРОК',{exact:true}).waitFor();
+  await page.locator('[data-tc-close]').tap();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('[data-live-panel="hq"]').click();
   await page.locator('[data-tc-action="hq-detail"][data-detail="territory"]').tap();

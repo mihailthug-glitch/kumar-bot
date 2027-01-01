@@ -861,6 +861,8 @@ body.motion-paused .ny-snow,body.motion-paused .premium-frame,body.motion-paused
 #app[data-tab="more"] .more-item b,#app[data-tab="district"] .k2-hub-list .k2-tile b{font-size:11px;line-height:1.15;overflow-wrap:anywhere}#app[data-tab="more"] .more-icon,#app[data-tab="district"] .k2-hub-list .k2-tile-icon{width:30px;height:30px;font-size:19px}
 #app[data-tab="more"] .os-cat-title{margin:8px 0 5px}#app[data-tab="district"] .k2-district-hero{padding:10px 12px}#app[data-tab="district"] .k2-district-hero .k2-eyebrow{margin-bottom:3px}#app[data-tab="district"] .k2-district-hero h1{font-size:21px}#app[data-tab="district"] .k2-district-hero p{margin:4px 0;font-size:12px}
 #app.os-mode .os-head{padding-top:8px;padding-bottom:5px}#app.os-mode .os-head h1{font-size:18px}#app.os-mode .os-card{padding:10px;margin-bottom:7px}#app.os-mode .os-back{margin-bottom:6px}#app.os-mode .os-app-grid{gap:6px;margin-top:8px}#app.os-mode .os-app-tile{padding:8px 4px;gap:4px}#app.os-mode .os-fold{margin-top:5px}
+
+.tc-don-link{display:flex;align-items:center;gap:7px;min-height:44px;width:100%;border:1px solid #6ea6ae6e;border-radius:12px;padding:7px 9px;background:#19353b;color:#caede9;text-align:left}.tc-don-link b{font-size:12px;flex:1;min-width:0}.tc-don-link small{font-size:10px;color:#a6cac9}.tc-ai-tag{font-size:9px;white-space:nowrap;color:#c5f7df;border:1px solid #77c8aa77;background:#234b42;padding:2px 5px;border-radius:6px;vertical-align:middle}.tc-ai-rank{width:100%;background:transparent;color:var(--tx);text-align:left}.tc-don-history{display:grid;gap:4px;padding-top:5px}.tc-don-history>b{font-size:13px}.tc-don-history .tc-log-row b{font-size:12px;line-height:1.3}
 </style>
 </head><body data-shell="gate">
 <div id="app" data-shell="gate" data-kumar-build="2.0"><div id="top"></div><main id="view"></main></div>
@@ -888,7 +890,7 @@ body.motion-paused .ny-snow,body.motion-paused .premium-frame,body.motion-paused
 <audio id="player-audio" preload="metadata"></audio>
 <div id="sheet"></div><div id="toast" role="status" aria-live="polite"></div><canvas id="fx"></canvas>
 <script src="/city_map.js?v=compact-2027.2"></script>
-<script src="/live_city.js?v=compact-2027.2"></script>
+<script src="/live_city.js?v=don-2027.3"></script>
 <script>
 const tg=window.Telegram&&Telegram.WebApp,$=s=>document.querySelector(s);
 const NY_PREVIEW=new URLSearchParams(location.search).get("newyear_preview")==="1";
@@ -1118,7 +1120,7 @@ function liveHQDetail(detail){
  }else if(detail==='history'&&t){
   title='Недельное участие';content=(t.history||[]).map(h=>'<div class="tc-log-row"><span>'+esc(h.day)+'</span><small>'+fmt(h.participants)+' уч.</small><b>'+fmt(h.score)+'/3</b></div>').join('')||'<p class="mu">История появится после первых операций.</p>';
  }else if(detail==='directory'){
-  title='Бригады';const rows=d.directory||d.candidates||d.map||[];
+  title='Бригады';const dir=d.directory||d.candidates||d.map||[],don=TC.state?.don?.clan;const match=!S.liveSearch||don?.name?.toLocaleLowerCase('ru').includes(S.liveSearch.toLocaleLowerCase('ru'));const rows=don&&match?[don,...dir.filter(r=>r.id!==don.id)]:dir;
   const p=Math.max(0,Math.min(TC.directoryPage||0,Math.max(0,Math.ceil(rows.length/9)-1)));TC.directoryPage=p;
   content='<div class="row"><input id="tc-directory-search" maxlength="32" aria-label="Поиск бригады" placeholder="Поиск" value="'+esc(S.liveSearch||'')+'"><button class="btn alt sm" data-tc-action="directory-search">Найти</button></div><div class="tc-hq-grid">'+(rows.slice(p*9,p*9+9).map(r=>tcHQTile(clanBadge(r.badge||{emoji:r.emoji},true),r.name,fmt(r.member_count)+'/15','data-tc-action="clan-detail" data-clan-id="'+esc(r.id)+'"')).join('')||'<p class="mu">Бригад пока нет.</p>')+'</div>'+(rows.length>9?'<div class="tc-pagination"><button data-tc-action="directory-page" data-page="'+(p-1)+'" '+(p===0?'disabled':'')+'>‹</button><small>'+fmt(p+1)+' / '+fmt(Math.ceil(rows.length/9))+'</small><button data-tc-action="directory-page" data-page="'+(p+1)+'" '+((p+1)*9>=rows.length?'disabled':'')+'>›</button></div>':'');
  }else return;
@@ -1132,6 +1134,7 @@ async function tcDirectorySearch(){
  if(r.ok&&r.live){S.live=r.live;TC.directoryPage=0;liveHQDetail('directory')}else toast(r.msg||'Поиск не удался','err');
 }
 function tcClanDetail(id){
+ if(id===TC.state?.don?.clan?.id)return tcDonProfile();
  const d=S.live,t=[d?.team,...(d?.directory||[]),...(d?.candidates||[]),...(TC.state?.ranks||[])].find(x=>x?.id===id);if(!t)return;
  const content='<div class="tc-clan-profile">'+clanBadge(t.badge||{emoji:t.emoji},true)+'<p>'+esc(t.description||'Описание не задано')+'</p><small>'+fmt(t.member_count)+' / 15 участников</small></div>'+(!d?.team&&t.member_count<15?'<button class="btn live-primary" data-live-join-open="'+esc(t.id)+'">Вступить</button>':'')+tcBtn('Назад','hq-detail','data-detail="directory"','secondary');
  tcShow({kind:'clan-detail'},tcDialogHtml(t.name,'БРИГАДА',content,false));

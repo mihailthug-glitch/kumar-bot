@@ -323,7 +323,7 @@ class TerritoryEngine(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(T.briefing(self.b.root,DAY)["source"],"ai")
         self.assertEqual(self.b.root["live_director_2027"][DAY.isoformat()]["scene"],"old")
         self.assertEqual(L.health(self.b,NOW)["chapter"]["source"],"ai")
-        self.assertEqual(L.health(self.b,NOW)["territory"],"territory-2027.2")
+        self.assertEqual(L.health(self.b,NOW)["territory"],"territory-2027.3")
 
     async def test_api_authenticated_dispatch_and_ephemeral_base_no_generic_save(self):
         # Actual route /api/live_city dispatch with signed initData.

@@ -97,18 +97,26 @@ def _state(root):
     return st
 
 
+def _lookup_clan(root,cid):
+    from kumar_live_don import CLAN_ID, clan
+    return clan(root) if cid == CLAN_ID else root.get("clans", {}).get(cid)
+
+
 def _clans(root):
-    return root.get("clans", {})
+    from kumar_live_don import CLAN_ID, clan
+    real = root.get("clans", {})
+    virtual = clan(root)
+    return {**real, CLAN_ID:virtual} if virtual else real
 
 
 def _clan(root, uid, econ):
     cid = str(econ.get("clan_id") or "")
-    c = _clans(root).get(cid)
+    c = _lookup_clan(root,cid)
     return (cid, c) if isinstance(c, dict) and uid in c.get("members", []) else (None, None)
 
 
 def _exists(root, cid):
-    c = _clans(root).get(cid)
+    c = _lookup_clan(root,cid)
     return bool(isinstance(c, dict) and c.get("members"))
 
 
@@ -117,12 +125,12 @@ def _officer(uid, c):
 
 
 def _public(root, cid):
-    c = _clans(root).get(cid)
+    c = _lookup_clan(root,cid)
     if not isinstance(c, dict) or not c.get("members"):
         return None
     from kumar_clan_brand import badge, description
     return {"badge": badge(c), "description": description(c), "id": cid, "name": str(c.get("name", "Бригада"))[:32], "emoji": str(c.get("emoji", "🏴"))[:8],
-            "member_count": len(c.get("members", []))}
+            "member_count": len(c.get("members", [])), "ai": bool(c.get("ai"))}
 
 
 def _counts(st, cid):
@@ -169,7 +177,7 @@ def hourly_income(site):
 
 
 def _income_members(root, cid):
-    clan = _clans(root).get(cid) or {}
+    clan = _lookup_clan(root,cid) or {}
     economy = root.get("economy", {})
     return sorted({str(uid) for uid in clan.get("members", [])
                    if isinstance(economy.get(str(uid)), dict)
@@ -194,7 +202,10 @@ def _pay_income(root, site, ctl, through):
         ticks = max(0, int(ctl.get("income_ticks", 0)))
     except (ValueError,TypeError,OverflowError):
         ticks = 0
-    if members:
+    from kumar_live_don import CLAN_ID, virtual_credit
+    if ctl["clan"]==CLAN_ID:
+        virtual_credit(root,hourly_income(site)*hours)
+    elif members:
         from kumar_tx import credit
         total = hourly_income(site)
         n = len(members)
@@ -378,7 +389,7 @@ def _site_view(root, st, site, cid, now):
                             "locked_until":ctl.get("locked_until", 0),
                             "mine":ctl["clan"]==cid,
                             "income_next":ctl.get("income_next",0),
-                            "income_members":len(_income_members(root,ctl["clan"]))} if ctl else None,
+                            "income_members":len((_lookup_clan(root,ctl["clan"]) or {}).get("members",[])) if (_lookup_clan(root,ctl["clan"]) or {}).get("ai") else len(_income_members(root,ctl["clan"]))} if ctl else None,
                 "hourly_income":hourly_income(site),
                 "base":bool(base.get("site")==site),
                 "shield_until":base.get("shield_until",0) if base.get("site")==site else 0,
@@ -409,7 +420,7 @@ def city_view(B, uid, econ, now):
         key = str(key)
         count, owned = _counts(st,key)
         base = st["bases"].get(key)
-        if count or key in st["stats"] or key == cid:
+        if count or key in st["stats"] or key == cid or c.get("ai"):
             ranks.append({**_public(root,key), "controlled":count,"owned":owned,
                           "base":base.get("site") if base else None,
                           "influence":count+owned*2+(2 if base else 0),
@@ -430,7 +441,8 @@ def city_view(B, uid, econ, now):
                      "starts_left":max(0,MAX_STARTS-int(day.get("starts",{}).get(cid,0)))} if clan else None,
             "daily_done":LIVE._personal(econ).get("day")==LIVE.day_at(now).isoformat(),
             "supports_left":max(0,MAX_SUPPORT-int(day.get("support",{}).get(str(uid),0))),
-            "ranks":ranks[:20],"history":history,"briefing":briefing(root,LIVE.day_at(now))}
+            "ranks":ranks[:20],"history":history,"briefing":briefing(root,LIVE.day_at(now)),
+            "don":__import__("kumar_live_don").public_profile(root,now)}
 
 
 def _pattern(role):
