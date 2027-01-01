@@ -37,3 +37,4 @@ jobs:
           export CHROMIUM_PATH="$(node --input-type=module -e "import chromium from '@sparticuz/chromium';console.log(await chromium.executablePath());")"
           node test_kumar_miniapp2_browser.js
           node test_live_browser.js
+          node test_launcher_motion_browser.js
