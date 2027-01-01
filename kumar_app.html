@@ -730,7 +730,7 @@ html.ny-active .k2-mark{background:linear-gradient(135deg,#d7394d,#9c192f)!impor
 .os-grid-clean{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .os-tile-clean{display:flex;align-items:center;gap:8px;text-align:left;padding:10px 9px;min-height:57px;border-radius:12px;background:var(--s2);border:1px solid var(--bd);color:var(--tx);min-width:0}
 .os-tile-clean span{flex:0 0 26px;font-size:18px;text-align:center}.os-tile-clean b{font-size:12px;line-height:1.25;overflow-wrap:anywhere}
-.os-panel details summary{cursor:pointer;list-style:none;padding:2px 0;color:var(--tx);font-weight:750}.os-panel details summary::-webkit-details-marker{display:none}.os-panel details summary::after{content:"＋";float:right;color:var(--mu)}.os-panel details[open] summary::after{content:"−"}
+.os-fold{border-top:1px solid var(--bd);margin-top:10px;padding-top:4px}.os-fold-button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:transparent;color:var(--tx);font-weight:750;min-height:44px;padding:8px 0;border:0;touch-action:manipulation}.os-fold-symbol{font-size:22px;color:var(--mu);flex:none}.os-fold-content{padding-top:8px;min-width:0}.os-fold-content[hidden]{display:none!important}.os-fold-button:focus-visible{outline:2px solid var(--lime);outline-offset:3px;border-radius:8px}.os-panel details summary{cursor:pointer;list-style:none;padding:2px 0;color:var(--tx);font-weight:750}.os-panel details summary::-webkit-details-marker{display:none}.os-panel details summary::after{content:"＋";float:right;color:var(--mu)}.os-panel details[open] summary::after{content:"−"}
 .os-panel details>div{margin-top:10px}.os-panel .os-battery-actions{display:grid;gap:6px}
 @media(min-width:650px){.os-grid-clean{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
@@ -787,6 +787,15 @@ body[data-shell="kumar"]{overscroll-behavior-x:none}
 @media(max-width:360px){.k2-welcome.card{padding:14px}.k2-welcome .row{gap:8px}.k2-welcome .ava{width:42px;height:42px}.k2-brand strong{font-size:13px}}
 </style><style id="ks-css">
 </style>
+<style id="kumar-live-style">
+.live-wrap{display:grid;gap:10px;min-width:0}.live-wrap .card{animation:none;margin-bottom:0}.live-wrap .item .grow small{display:block;margin-top:3px}.live-wrap>.card,.live-wrap>section{min-width:0;overflow-wrap:anywhere}
+.live-teaser{width:100%;display:flex;align-items:center;text-align:left;gap:11px;padding:14px;border:1px solid #477f77;border-radius:20px;background:linear-gradient(125deg,#142c34,#153a37);color:#e9fff7;margin:0 0 12px;min-width:0;overflow:hidden}.live-teaser .grow{min-width:0;display:grid;gap:4px}.live-teaser small,.live-eyebrow{font-size:10px;font-weight:800;letter-spacing:1.6px;color:#81dcc9}.live-teaser b{font-size:19px}.live-teaser .grow>span{font-size:12px;color:#b1cec9}.live-teaser-art{font-size:30px}.live-teaser>svg{width:18px;flex-shrink:0}.live-dot{height:8px;width:8px;flex:0 0 8px;display:inline-block;background:#7ce6bc;border-radius:50%;box-shadow:0 0 10px #6fffc16b}.live-heading{display:flex;justify-content:space-between;align-items:center;padding:3px 4px;font-size:19px;letter-spacing:2px}.live-heading b{color:#69d8ba}.live-heading button{letter-spacing:0;font-size:12px}.live-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;border:1px solid var(--bd);padding:4px;border-radius:15px;background:var(--s1)}.live-nav button{background:transparent;color:var(--mu);border:0;border-radius:11px;padding:12px 4px;font-weight:700}.live-nav button.active{background:#234e48;color:#b4ffed}
+.live-hero{position:relative;background:radial-gradient(ellipse at 70% 20%,#2b6563 0%,#173b42 43%,#10232d 90%);border:1px solid #44766e;border-radius:23px;padding:17px;color:#f2fdf6;overflow:hidden}.live-hero h1{font-size:clamp(25px,6.4vw,36px);line-height:1.12;margin:12px 0 6px;overflow-wrap:anywhere}.live-hero p{color:#bdd9d4;font-size:13px;margin:0}.live-hero .live-skyline{width:100%;max-height:116px;display:block;margin:8px 0 0}.live-clock{border-top:1px solid #497975;display:flex;justify-content:space-between;gap:8px;align-items:center;padding-top:10px;font-size:13px;color:#cde5df}.live-clock .cd{color:#e9d7a2;font-weight:700}.live-chapter p{line-height:1.5}.live-continuation{display:grid;gap:5px;background:#1b3d38;border-left:3px solid #73d6b7;border-radius:10px;padding:12px}.live-continuation small{color:#c3dfd8;line-height:1.4}.live-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.live-metrics>div{border:1px solid var(--bd);border-radius:14px;background:var(--s1);padding:12px 8px;min-width:0;display:grid;gap:4px}.live-metrics small{font-size:11px;color:var(--mu)}.live-metrics b{font-size:clamp(14px,4vw,23px);overflow-wrap:anywhere;color:#75d7b8}
+.live-choice{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px;border:1px solid var(--bd);border-radius:13px;background:var(--s2);color:var(--tx);padding:12px;margin:7px 0;min-width:0}.live-choice>span:first-child{min-width:0;display:grid;gap:4px}.live-choice small{font-size:12px;color:var(--mu);line-height:1.3}.live-choice.selected{border-color:#57d3ab;background:#234b42;color:#d9fff0}.live-role-count{border-radius:50%;background:#102c2b;min-width:27px;height:27px;display:grid;place-items:center;color:#8ce4c5;font-weight:bold}.live-primary{margin-top:10px;background:linear-gradient(100deg,#80e9c4,#64bda8)!important;color:#102b27!important;font-weight:800}.live-primary:disabled{opacity:.42}.live-done{padding:13px;border-radius:14px;background:#20483a;color:#a6f2c8;margin:12px 0}.live-map-grid{padding:10px;background:repeating-linear-gradient(90deg,transparent 0,transparent 47%,#44615d40 48%,#44615d40 52%,transparent 53%,transparent 100%),linear-gradient(145deg,#10242a,#193d39);border-radius:20px;border:1px solid #335753;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.live-map-tile{min-width:0;background:#172b32;border:1px solid #3c5a5a;border-radius:16px;padding:11px;display:grid;gap:5px;color:#e3f7ef;overflow-wrap:anywhere}.live-map-tile.mine{border-color:#80d9ac}.live-map-tile svg{width:100%;height:auto}.live-map-tile small{font-size:11px;color:#aac6bd}.live-score{font-size:12px;color:#85e0bc}.live-track{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--bd);color:var(--mu)}.live-track b{color:#74dfbc}.live-share{border-color:#409d84!important}.live-share .btn,.live-wrap .btn.alt{margin-top:8px}.live-invited{border-color:#80d7ae!important}.live-hq-link{background:#203c39!important;color:#b8eadb!important}
+@media(min-width:640px){.live-map-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:350px){.live-teaser-art{display:none}.live-hero{padding:15px}.live-metrics>div{padding:10px 6px}.live-choice{padding:10px}}
+.miniapp-seen{display:inline-block;font-size:10px;font-weight:450;color:var(--mu);margin-left:4px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;vertical-align:baseline;letter-spacing:0}.k2-top-rank{color:#f3d37e!important}.k2-header-actions .k2-top-rank svg{width:21px;height:21px}@media(max-width:360px){.k2-header-actions{gap:5px}.k2-header-actions .k2-icon-btn{width:39px;height:39px;border-radius:13px}.k2-brand strong{letter-spacing:.07em;font-size:13px}.k2-brand{gap:6px}}.live-find-team{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--bd)}.live-find-team .grow{display:grid;min-width:0;gap:4px;overflow-wrap:anywhere}.live-find-team small{font-size:11px;color:var(--mu)}.live-find-team button{flex:none}.live-find-list{margin-top:8px}.live-prize{display:grid;gap:6px;border:1px solid #d5af62;background:linear-gradient(125deg,#473f26,#213d35);color:#ffdc91;padding:14px;border-radius:16px}.live-prize b{font-size:17px}.live-prize small{color:#d8dfc7}.live-profile-title{display:inline-block;background:#31584a;border:1px solid #6ccca3;color:#b9f4d0;padding:3px 8px;border-radius:10px;font-size:11px;margin-top:5px}.live-milestone{display:grid;gap:4px;padding:12px;border:1px solid #5b7f66;border-radius:14px;background:#193a33;color:#cbe9c8}.live-milestone small{color:#aac9ba;font-size:12px}.live-contract{border:1px solid #477c70;background:#172e2d;border-radius:15px;padding:12px;margin:12px 0}.live-contract h3{margin-top:9px;color:#def7ea}.live-step-grid{display:grid;gap:6px;margin:9px 0}.live-step{padding:10px;background:#1f3a38;color:#d9f3ea;border:1px solid #3b5f58;border-radius:12px;display:flex;align-items:center;text-align:left;gap:10px;overflow-wrap:anywhere;min-width:0}.live-step.picked{background:#2d5a48;border-color:#76d3a9}.live-step:disabled{opacity:.45}.live-step-n{border-radius:8px;display:grid;place-items:center;flex:0 0 30px;height:30px;background:#16332d;color:#9ae9c4;font-weight:800}.live-admin-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;background:var(--s1);border:1px solid var(--bd);border-radius:14px;margin:12px 0}.live-admin-nav button{min-width:0;padding:12px 2px;background:transparent;color:var(--mu);font-size:11px;border-radius:10px;font-weight:700}.live-admin-nav button.active{background:#234e48;color:#b4ffed}.live-admin-body .card{padding:10px}.live-roster-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--bd)}.live-roster-row .grow{display:grid;gap:2px;overflow-wrap:anywhere}.live-roster-row small{color:var(--mu);font-size:11px}.live-avatar{display:grid;place-items:center;width:34px;height:34px;flex:none;background:#25514a;color:#a6e9cf;border-radius:13px;font-weight:800}.live-roster-status{color:var(--mu);font-size:11px;flex:none}.live-roster-status.done{color:#86e5b6}.live-copy{margin-top:10px;color:var(--mu);font-size:12px}.live-copy input{font-size:11px;margin-top:8px}
+</style>
 </head><body data-shell="gate">
 <div id="app" data-shell="gate" data-kumar-build="2.0"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs" aria-label="Разделы Кумара"><div></div></nav>
@@ -832,8 +841,8 @@ S.dk={deck:[24,36,52].includes(+SAVED_DK.deck)?+SAVED_DK.deck:36,transfer:!!SAVE
 let osSwipeStartY=0;document.addEventListener('touchstart',e=>{if(e.target.closest('.os-v4-monitor')&&!e.target.closest('button,input,a'))osSwipeStartY=e.touches?.[0]?.clientY||0;},{passive:true});document.addEventListener('touchend',e=>{const y=e.changedTouches?.[0]?.clientY||0;if(osSwipeStartY&&y-osSwipeStartY>55&&S.shell==='os'){S.osView='inbox';render()}osSwipeStartY=0;},{passive:true});
 const TABS=[['home','home','Главная'],['district','map','Район'],['work','work','Работа'],['move','move','Движ'],['more','menu','Меню']];
 const MORE_TABS=['shop','kumreddit','profile','contacts','player'];
-const DISTRICT_TABS=['district','evo','world','city'];
-const K2_ICONS={home:'<path d="M3 11 12 3l9 8v9h-6v-6H9v6H3z"/>',map:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',work:'<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12c6 4 12 4 18 0m-9 2v2"/>',move:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" stroke-width="3"/>',menu:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',back:'<path d="m14 6-6 6 6 6"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',arrow:'<path d="m9 6 6 6-6 6"/>',wallet:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M15 12h6M3 9h18"/>'};
+const DISTRICT_TABS=['district','evo','world','city','live'];
+const K2_ICONS={trophy:'<path d="M8 3h8v6a4 4 0 0 1-8 0V3zM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v5m-4 3h8m-7-3h6"/>',home:'<path d="M3 11 12 3l9 8v9h-6v-6H9v6H3z"/>',map:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',work:'<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12c6 4 12 4 18 0m-9 2v2"/>',move:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" stroke-width="3"/>',menu:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',back:'<path d="m14 6-6 6 6 6"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',arrow:'<path d="m9 6 6 6-6 6"/>',wallet:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M15 12h6M3 9h18"/>'};
 function k2Icon(id){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${K2_ICONS[id]||K2_ICONS.arrow}</svg>`}
 function k2Tile(attr,icon,title,desc){return `<button class="k2-tile" ${attr}><span class="k2-tile-icon">${icon}</span><span class="k2-tile-copy"><b>${title}</b><small>${desc}</small></span>${k2Icon('arrow')}</button>`}
 function k2Percent(v){return Math.min(100,Math.max(0,Number(v)||0))}
@@ -932,7 +941,7 @@ function header(o){
   const m=S.me;if(!m)return;
   const d=k=>o&&m[k]!==o[k]?`<i style="color:var(--${m[k]>o[k]?'grn':'red'})">${m[k]>o[k]?'+':''}${fmt(m[k]-o[k])}</i>`:'';
   const unread=Math.max(0,Number(m.unread_notifications)||0);
-  $('#top').innerHTML=`<div class="k2-topline"><button class="k2-brand" data-shell="gate" aria-label="Открыть лаунчер"><span class="k2-mark">K</span><strong>KUMAR<span> 2.0</span></strong></button><div class="k2-header-actions"><button class="k2-icon-btn" data-open-inbox="1" aria-label="Уведомления${unread?' ('+unread+')':''}">${k2Icon('bell')}${unread?`<i>${unread>99?'99+':unread}</i>`:''}</button><button class="k2-icon-btn" data-tab="player" aria-label="Мой профиль">${k2Icon('user')}</button></div></div><div class="k2-balances"><button class="chip" data-more="history"><small>Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</button><button class="chip" data-more="titles"><small>Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</button>${m.wanted>0?`<div class="chip k2-wanted"><small>Розыск</small><b>${fmt(m.wanted)}</b></div>`:''}</div>`;
+  $('#top').innerHTML=`<div class="k2-topline"><button class="k2-brand" data-shell="gate" aria-label="Открыть лаунчер"><span class="k2-mark">K</span><strong>KUMAR<span> 2.0</span></strong></button><div class="k2-header-actions">${NY_PREVIEW?'':'<button class="k2-icon-btn k2-top-rank" data-open-ranking="1" aria-label="Топ игроков">'+k2Icon('trophy')+'</button>'}<button class="k2-icon-btn" data-open-inbox="1" aria-label="Уведомления${unread?' ('+unread+')':''}">${k2Icon('bell')}${unread?`<i>${unread>99?'99+':unread}</i>`:''}</button><button class="k2-icon-btn" data-tab="player" aria-label="Мой профиль">${k2Icon('user')}</button></div></div><div class="k2-balances"><button class="chip" data-more="history"><small>Напасы</small><b>${fmt(m.balance)}</b>${d('balance')}</button><button class="chip" data-more="titles"><small>Авторитет</small><b>${fmt(m.authority)}</b>${d('authority')}</button>${m.wanted>0?`<div class="chip k2-wanted"><small>Розыск</small><b>${fmt(m.wanted)}</b></div>`:''}</div>`;
 }
 function tabs(){const bar=$('#tabs div');bar.innerHTML=TABS.map(t=>{const active=S.tab===t[0]||(t[0]==='more'&&MORE_TABS.includes(S.tab))||(t[0]==='district'&&DISTRICT_TABS.includes(S.tab));return `<button data-tab="${t[0]}" ${active?'class="on" aria-current="page"':''}><span>${k2Icon(t[1])}</span>${t[2]}</button>`}).join('');fitTabs()}
 
@@ -945,6 +954,8 @@ function tick(){
 }
 setInterval(tick,1000);
 setInterval(nyTick,1000);
+// Chapter rollover refreshes only once, only while LIVE is actually visible.
+setInterval(()=>{const end=S.live?.ends_at;if(!document.hidden&&S.shell==='kumar'&&S.tab==='live'&&end&&Date.now()/1000+S.skew>=end&&S.liveRollover!==end&&!S.busy&&!S.liveLoading){S.liveRollover=end;loadLive(true)}},1000);
 
 /* ---------- экраны ---------- */
 function nyReleased(){const n=S.me?.newyear;return !!n&&Date.now()/1000+S.skew>=n.start}
@@ -975,23 +986,123 @@ function viewOlivier(back){if(!nyActive())return back+`<div class="card">Иве�
 async function nyPlay(action){if(S.busy||S.nyWorking)return;S.nyWorking=true;try{const r=await act('newyear',{action});if(S.tab==='home'||(S.tab==='move'&&S.sub.move==='olivier'))render();}finally{S.nyWorking=false}}
 function nyTick(){if(!S.me?.newyear)return;const phase=nyTheme();if(S.nyPhase!==undefined&&S.nyPhase!==phase){S.nyPhase=phase;if(!phase&&S.tab==='move'&&S.sub.move==='olivier')S.sub.move='';render();refreshBalance()}else S.nyPhase=phase;if(!phase||S.tab!=='move'||S.sub.move!=='olivier'||document.hidden)return;const n=S.me.newyear,ready=Number(n.ready_at)||0;if(!ready)return;const left=Math.max(0,Math.ceil(ready-(Date.now()/1000+S.skew))),el=document.getElementById('ny-countdown');if(el)el.textContent=left?left+' сек':'Готово!';if(!left&&!S.nyWorking&&!S.busy){const button=document.querySelector('[data-ny-play="claim"]');if(button){button.disabled=false;button.textContent='Забрать +1 000'}if(S.nyAuto!==ready){S.nyAuto=ready;nyPlay('claim')}}}
 
+/* KUMAR LIVE: no polling, no external assets, no animated background loop. */
+const LIVE_INVITE=NY_PREVIEW?'':(new URLSearchParams(location.search).get('live_invite')||'');
+if(!NY_PREVIEW&&/^live_[a-f0-9]{8}_\d{8}_[A-Za-z0-9_-]{16}$/.test(LIVE_INVITE)){S.liveInvite=LIVE_INVITE;S.tab='live';S.livePanel='hq'}
+const LIVE_TRACK={build:'Инфраструктура',trade:'Бизнес',community:'Сообщество'};
+const LIVE_BRANCH={build:'Ваша команда сделала ставку на инфраструктуру. В новом эпизоде жители замечают улучшения улиц.',trade:'Ваша команда открыла новые возможности для бизнеса. Район получает больше мест для встреч и работы.',community:'Ваша команда выбрала сообщество. Знакомые жители и новые соседи теперь действуют вместе.'};
+function liveSkyline(level=1){
+ const n=Math.max(1,Math.min(10,Number(level)||1));
+ const sky='<svg class="live-skyline" viewBox="0 0 300 126" aria-hidden="true"><circle cx="251" cy="24" r="18" fill="#e1ce8b" opacity=".8"/><circle cx="251" cy="24" r="25" fill="#e1ce8b" opacity=".09"/><path d="M9 102L291 102 270 119 28 119Z" fill="#0c282d"/><path d="M28 119H270M14 107H285" stroke="#52cbb5" stroke-opacity=".38" stroke-width="1"/><path d="M30 15h1m42 3h1m57 -7h1m44 19h1m35 -18h1m74 40h1" stroke="#c1d9d4" stroke-width="2" opacity=".5"/>';
+ return sky+Array.from({length:10},(_,i)=>{const h=22+((i*37+19)%66),x=11+i*28,y=103-h,on=i<n,front=on?'#2a645c':'#192e37',side=on?'#16433f':'#15262e',roof=on?'#78b69c':'#2d434c',stroke=on?'#79d7b4':'#3e565c';return '<path d="M'+x+' '+y+'l6 -5h20l-6 5z" fill="'+roof+'"/><path d="M'+(x+20)+' '+y+'l6 -5v'+h+'l-6 5z" fill="'+side+'"/><path d="M'+x+' '+y+'h20v'+h+'h-20z" fill="'+front+'" stroke="'+stroke+'" stroke-opacity="'+(on?'.85':'.35')+'"/>'+Array.from({length:Math.floor(h/11)},(_,j)=>'<path d="M'+(x+5)+' '+(y+6+j*11)+'h4m4 0h4" stroke="'+(on?'#f0d398':'#41505b')+'" stroke-width="2"/>').join('')}).join('')+'<path d="M18 109h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12m10 0h12" stroke="#bad7c8" stroke-opacity=".46"/></svg>'
+}
+function liveTeaser(){
+ if(NY_PREVIEW)return '';
+ return '<button class="live-teaser" data-tab="live"><span class="live-dot"></span><span class="grow"><small>KUMAR LIVE · НОВАЯ ГЛАВА</small><b>Город живёт.</b><span>Новая глава каждый день · играй с друзьями</span></span><span class="live-teaser-art">🌆</span>'+k2Icon('arrow')+'</button>';
+}
+function liveNav(panel){S.livePanel=panel;scrollTo(0,0);render()}
+async function loadLive(force=false){
+ if(NY_PREVIEW||S.liveLoading||(!force&&S.live))return;
+ S.liveLoading=true;S.liveError='';if(S.tab==='live')render();
+ const r=await api('live',{_view:true,token:S.liveInvite||'',search:S.liveSearch||''});
+ S.liveLoading=false;
+ if(r.ok&&r.live){S.live=r.live;S.liveRole=null;S.liveTrack=null;S.liveSteps=[]}
+ else S.liveError=r.msg||'Не удалось открыть город.';
+ if(S.tab==='live'&&S.shell==='kumar')render();
+}
+function liveMapCard(row){
+ return '<div class="live-map-tile '+(row.id===S.live?.team?.id?'mine':'')+'">'+liveSkyline(row.level)+'<b>'+esc(row.emoji+' '+row.name)+'</b><small>Ур. '+fmt(row.level)+' · '+fmt(row.member_count)+' уч.</small><span class="live-score">'+fmt(row.week_score)+' очков · '+(row.rank?'#'+fmt(row.rank):'без места')+'</span><small>🏗 '+fmt(row.tracks?.build||0)+' · 💼 '+fmt(row.tracks?.trade||0)+' · 🤝 '+fmt(row.tracks?.community||0)+'</small></div>';
+}
+function liveMission(d){
+ const ch=d.chapter,p=d.personal,t=d.team,yes=p.today;
+ const progress=t?.today||{score:0,participants:0,roles:{},choices:{}};
+ const titles=[[3,'Свой на районе'],[7,'Опора двора'],[14,'Архитектор города'],[28,'Легенда LIVE']];const earned=titles.filter(a=>p.days>=a[0]).pop(),nextTitle=titles.find(a=>p.days<a[0]);
+ const prize=p.prize?'<div class="live-prize"><div class="live-eyebrow">🏆 НАГРАДА ПРОШЛОЙ НЕДЕЛИ</div><b>'+esc(p.prize.title)+' · +'+fmt(p.prize.amount)+' напасов</b><small>Уже начислено · '+fmt(p.prize.days)+' успешных глав</small></div>':'';
+ const milestone='<div class="live-milestone"><b>'+(earned?'✦ '+esc(earned[1]):'✦ Твой первый сезон')+'</b><small>'+(nextTitle?'До «'+esc(nextTitle[1])+'» — ещё '+fmt(nextTitle[0]-p.days)+' дн.':'Все метки сезона собраны')+'</small></div>';
+ const roles=ch.roles.map(r=>'<button class="live-choice '+(S.liveRole===r.id||yes&&p.role===r.id?'selected':'')+'" data-live-role="'+esc(r.id)+'" '+(yes?'disabled':'')+'><span><b>'+esc(r.label)+'</b><small>'+esc(r.description)+'</small></span><span class="live-role-count">'+fmt(progress.roles[r.id]||0)+'</span></button>').join('');
+ const selected=ch.roles.find(r=>r.id===S.liveRole),contract=selected?.contract;
+ const steps=S.liveSteps||[];
+ const task=contract&&!yes?'<section class="live-contract"><div class="live-eyebrow">КОНТРАКТ РОЛИ · '+esc(selected.label)+'</div><h3>'+esc(contract.title)+'</h3><p class="mu">Расположи три необходимых действия в правильном порядке. Одно действие лишнее.</p><div class="live-step-grid">'+contract.cards.map(c=>{const n=steps.indexOf(c.id);return '<button class="live-step '+(n>=0?'picked':'')+'" data-live-step="'+esc(c.id)+'" '+(n<0&&steps.length>=3?'disabled':'')+'><span class="live-step-n">'+(n>=0?n+1:'＋')+'</span><span>'+esc(c.label)+'</span></button>'}).join('')+'</div><div class="row between"><small class="mu">Выбрано '+steps.length+'/3</small><button class="k2-text-action" data-live-action="reset_steps">Очистить</button></div></section>':'';
+ const options=ch.choices.map(o=>'<button class="live-choice '+(S.liveTrack===o.id||yes&&p.track===o.id?'selected':'')+'" data-live-track="'+esc(o.id)+'" '+(yes?'disabled':'')+'><span><b>'+esc(o.label)+'</b><small>'+esc(o.track)+'</small></span><span class="live-role-count">'+fmt(progress.choices[o.id]||0)+'</span></button>').join('');
+ return '<section class="live-hero"><div class="live-eyebrow"><span class="live-dot"></span> СЕЗОН '+fmt(ch.season||1)+' · ГЛАВА '+fmt(ch.number)+'</div><h1>'+esc(ch.title)+'</h1><p>'+esc(ch.arc)+'</p>'+liveSkyline(t?.level||1)+'<div class="live-clock"><span>Новая глава через</span>'+cd(d.ends_at)+'</div></section><section class="card live-chapter"><div class="live-eyebrow">'+(ch.source==='ai'?'✦ СВОДКА ИИ-РЕЖИССЁРА':'СЮЖЕТ ДНЯ')+'</div><p>'+esc(ch.scene)+'</p>'+(d.branch?'<div class="live-continuation"><b>Вчера вы выбрали: '+esc(d.previous_choice||LIVE_TRACK[d.branch])+'</b><small>'+esc(LIVE_BRANCH[d.branch])+'</small></div>':'')+'</section><div class="live-metrics"><div><small>Твой стаж</small><b>'+fmt(p.days)+' дн.</b></div><div><small>Серия</small><b>'+fmt(p.streak)+' дн.</b></div><div><small>Команда</small><b>'+fmt(progress.score)+'/3</b></div></div>'+prize+(p.title?'<div class="live-milestone"><b>🏆 '+esc(p.title)+'</b><small>Коллекционные награды: '+fmt(p.award_count)+'</small></div>':'')+milestone+'<section class="card"><h2>1. Твоя роль</h2><p class="mu">Разные роли усиливают бригаду: 2 человека с разными ролями дают 2 очка, все 3 роли — 3 очка. Без ставок и списаний.</p>'+roles+task+'<h2 style="margin-top:20px">2. Решение района</h2><p class="mu">Побеждает большинство голосов. При равенстве — первый вариант по порядку. Итог закрепляется в полночь.</p>'+options+(yes?'<div class="live-done">✓ Твой выбор засчитан. Вернись завтра, чтобы увидеть продолжение.</div>':'<button class="btn live-primary" data-live-action="contribute" '+(!S.liveRole||!S.liveTrack||steps.length!==3?'disabled':'')+'>Подтвердить решение</button>')+(t?'':'<p class="mu">Сейчас ты играешь один. Личный стаж сохраняется; для командных очков нужна бригада.</p><button class="btn alt" data-live-panel="hq">Найти команду</button>')+'</section>';
+}
+function liveHQ(d){
+ const t=d.team;
+ const invited=d.invite?'<div class="card live-invited"><div class="live-eyebrow">ПРИГЛАШЕНИЕ</div><h2>'+esc(d.invite.emoji+' '+d.invite.name)+'</h2><p>Участников: '+fmt(d.invite.member_count)+' / 15. Вступить можно только с твоего подтверждения.</p><button class="btn live-primary" data-live-action="join">Вступить в бригаду</button><button class="btn alt" data-live-action="dismiss">Не сейчас</button></div>':S.liveInvite&&!t?'<div class="card"><p>Приглашение недействительно или истекло.</p><button class="btn alt" data-live-action="dismiss">Закрыть</button></div>':'';
+ if(!t){
+  const found=(d.candidates||[]).map(row=>'<div class="live-find-team"><span class="live-avatar">'+esc(row.emoji)+'</span><span class="grow"><b>'+esc(row.name)+'</b><small>'+fmt(row.member_count)+'/15 · уровень '+fmt(row.level)+'</small></span><button class="btn alt sm" data-live-join-open="'+esc(row.id)+'">Вступить</button></div>').join('');
+  return invited+'<section class="live-hero"><div class="live-eyebrow">ШТАБ РАЙОНА</div><h1>Собери свою команду</h1><p>Район строится вместе. Вступи в действующую бригаду или создай собственную.</p>'+liveSkyline(1)+'</section><section class="card"><h2>Найти бригаду</h2><form id="live-team-search-form" class="row"><input id="live-team-search" maxlength="32" aria-label="Название бригады" placeholder="Поиск бригады" value="'+esc(S.liveSearch||'')+'"><button class="btn alt sm" type="submit">Найти</button></form><div class="live-find-list">'+(found||'<p class="mu">Бригад с таким названием не найдено.</p>')+'</div></section><section class="card"><h2>Создать бригаду</h2><input id="live-clan-name" maxlength="32" placeholder="Название района"><button class="btn live-primary" data-live-action="create">Создать · 500 напасов</button></section>';
+ }
+ const tracks=Object.entries(t.tracks).map(([k,v])=>'<div class="live-track"><span>'+esc(LIVE_TRACK[k])+'</span><b>'+fmt(v)+'</b></div>').join('');
+ const labels={boss:'Босс',leader:'Босс',deputy:'Заместитель',fighter:'Боец',recruit:'Новобранец'};
+ const roster=(t.roster||[]).map(u=>'<div class="live-roster-row"><span class="live-avatar">'+esc((u.name||'У')[0].toUpperCase())+'</span><span class="grow"><b>'+esc(u.name)+(u.me?' · ты':'')+'</b><small>'+esc(labels[u.role]||'Участник')+'</small>'+miniappSeen(u)+'</span><span class="live-roster-status '+(u.participated?'done':'')+'">'+(u.participated?'✓ В деле':'Ожидает')+'</span></div>').join('');
+ const history=t.history.map(h=>'<div class="item"><div class="grow"><b>'+esc(h.day)+'</b><small class="mu">'+esc(h.score?LIVE_TRACK[h.winner]||'':'Не завершено')+' · '+fmt(h.participants)+' уч.</small></div><b>'+fmt(h.score)+'/3</b></div>').join('');
+ return '<section class="live-hero"><div class="live-eyebrow">ШТАБ · '+esc(t.emoji)+'</div><h1>'+esc(t.name)+'</h1><p>Район уровня '+fmt(t.level)+' · '+fmt(t.member_count)+' из 15 участников · '+fmt(t.trophies||0)+' трофеев</p>'+(t.last_week_champion?'<span class="tag">🏆 Лидер прошлой недели</span>':'')+liveSkyline(t.level)+'<div class="live-clock"><span>Недельное место</span><strong>'+(t.rank?'#'+fmt(t.rank):'—')+'</strong></div></section><div class="live-metrics"><div><small>Казна</small><b>'+fmt(t.treasury)+'</b></div><div><small>Очки недели</small><b>'+fmt(t.week_score)+'</b></div><div><small>Бригада</small><b>Ур. '+fmt(t.clan_level)+'</b></div></div><section class="card"><h2>Как развивается район</h2><p class="mu">Каждая успешно завершённая глава оставляет один постоянный проект выбранного типа. Каждые 9 командных очков повышают уровень района.</p>'+tracks+'<div class="bar"><div style="width:'+k2Percent(t.level>=10?100:(t.score%9)/9*100)+'%"></div></div><small class="mu">'+fmt(t.score)+' очков за всё время</small></section><section class="card"><h2>Состав · '+fmt(t.member_count)+'/15</h2>'+roster+'<p class="mu">Отметки показывают участие в сегодняшней главе.</p></section><section class="card live-share"><h2>Пригласи друзей</h2><p>Присылай приглашение лично тем, с кем хочешь играть. Вступление подтверждает сам друг. Ссылка действует до 7 дней.</p>'+(t.invite?'<button class="btn live-primary" data-live-action="share">Поделиться приглашением</button><button class="btn alt" data-live-action="card">Сохранить карточку района</button><details class="live-copy"><summary>Ссылка для приглашения</summary><input aria-label="Ссылка бригады" readonly value="'+esc(t.invite)+'"></details>':'<p class="mu">Приглашение недоступно.</p>')+'</section><button class="btn alt" data-live-manage="1">Состав, казна, задания и войны →</button><section class="card"><h2>Последние главы</h2>'+(history||'<p class="mu">История появится после первых совместных решений.</p>')+'</section>';
+}
+function liveAdminStats(d){
+ const a=d.admin_stats;if(!a)return '';
+ const rows=[['participants','Участники'],['returning','Вернувшиеся'],['team_participants','Играют в бригаде'],['invite_joins','Первые вступления по ссылке']].map(([key,label])=>'<div class="live-track"><span>'+label+'</span><b>'+fmt(a.today[key])+' / '+fmt(a.week[key])+'</b></div>').join('');
+ return '<section class="card"><div class="live-eyebrow">ТОЛЬКО АДМИНИСТРАТОРУ</div><h2>Активность LIVE</h2><p class="mu">Сегодня / за последние 7 дней. Участия, а не уникальные пользователи за неделю.</p>'+rows+'</section>';
+}
+function viewLive(){
+ const d=S.live;
+ if(!d)return '<div class="card"><h2>KUMAR LIVE</h2><p class="mu">'+esc(S.liveError||'Дон Кумар готовит свежую главу…')+'</p><button class="btn alt" data-live-action="refresh" '+(S.liveLoading?'disabled':'')+'>Обновить</button></div>';
+ const panel=S.livePanel||'chapter';
+ const menu=[['chapter','Глава'],['map','Карта'],['hq','Штаб']].map(([id,label])=>'<button class="'+(panel===id?'active':'')+'" data-live-panel="'+id+'">'+label+'</button>').join('');
+ const map='<section class="live-hero"><div class="live-eyebrow">KUMAR CITY · НЕДЕЛЯ</div><h1>Карта районов</h1><p>В основном Кумаргороде восстановлено зданий: '+fmt(d.city_buildings)+'. Здесь — районы бригад по их реальным результатам.</p>'+liveSkyline(5)+'<div class="live-clock"><span>До итогов недели</span>'+cd(d.week_ends_at)+'</div></section><div class="live-map-grid">'+(d.map.map(liveMapCard).join('')||'<p class="mu">Районов пока нет. Создай первый.</p>')+'</div><section class="card live-prize-rules"><h2>Призы недели</h2><p class="mu">Топ-3: 25 000 / 15 000 / 10 000 напасов каждому из до 15 наиболее активных игроков бригады, помогавших минимум в 2 завершённых главах. При равном счёте — одинаковое место. Один приз игроку за неделю. Начисляется автоматически в понедельник по Польше.</p></section>'+((d.last_week||[]).length?'<section class="card"><h2>🏆 Лидеры прошлой недели</h2>'+d.last_week.map(row=>'<p><b>'+esc(row.name)+'</b> · '+fmt(row.week_score)+' очков</p>').join('')+'</section>':'')+'<button class="btn alt" data-tab="evo">Открыть основной Кумаргород →</button>';
+ return '<div class="live-wrap"><div class="live-heading"><span>KUMAR <b>LIVE</b></span><button class="k2-text-action" data-live-action="refresh" '+(S.liveLoading?'disabled':'')+'>Обновить ↻</button></div><nav class="live-nav">'+menu+'</nav>'+(S.liveError?'<p class="mu">'+esc(S.liveError)+'</p>':'')+(panel==='map'?map:panel==='hq'?liveHQ(d)+liveAdminStats(d):liveMission(d))+'</div>';
+}
+async function liveCard(){
+ const t=S.live?.team;if(!t?.invite)return;
+ const canvas=document.createElement('canvas');canvas.width=1080;canvas.height=1920;
+ const x=canvas.getContext('2d');if(!x)return toast('Карточка недоступна на этом устройстве','err');
+ const grad=x.createLinearGradient(0,0,1080,1920);grad.addColorStop(0,'#0a1e2b');grad.addColorStop(1,'#0c4442');x.fillStyle=grad;x.fillRect(0,0,1080,1920);
+ x.fillStyle='#73efd4';x.font='bold 54px system-ui';x.fillText('KUMAR LIVE',80,122);x.font='32px system-ui';x.fillText('СЕЗОН '+(S.live.chapter.season||1)+' / '+S.live.chapter.arc.toUpperCase(),80,180,920);
+ x.fillStyle='#f8efd9';x.font='bold 72px system-ui';let name=t.name;while(x.measureText(name).width>920&&name.length>1)name=name.slice(0,-1);if(name!==t.name)name+='…';x.fillText(name,80,330,920);
+ x.font='36px system-ui';x.fillText('РАЙОН УРОВНЯ '+t.level+'  ·  '+t.member_count+' УЧАСТНИКОВ',80,405,920);
+ for(let i=0;i<10;i++){const height=90+(i*137%310),px=70+i*95,py=980-height;x.fillStyle=i<t.level?'#2a766f':'#193542';x.fillRect(px,py,75,height);x.strokeStyle='#58b7a9';x.strokeRect(px,py,75,height);x.fillStyle=i<t.level?'#ecd69b':'#42616a';for(let j=py+20;j<960;j+=32){x.fillRect(px+15,j,12,10);x.fillRect(px+43,j,12,10)}}
+ x.fillStyle='#73efd4';x.font='bold 50px system-ui';x.fillText(t.week_score+' ОЧКОВ ЗА НЕДЕЛЮ',80,1080);x.font='36px system-ui';x.fillStyle='#f8efd9';x.fillText('Вступай в нашу движуху',80,1170);x.font='28px system-ui';x.fillText('@KNapasovich_bot · KUMAR LIVE',80,1230);x.strokeStyle='#6be4bd';x.lineWidth=2;x.strokeRect(80,1370,920,300);x.font='bold 45px system-ui';x.fillText('НОВАЯ ГЛАВА КАЖДЫЙ ДЕНЬ',123,1460,840);x.font='34px system-ui';x.fillText('Собери команду. Измени город.',123,1535,840);x.fillText('Вход по приглашению в Telegram',123,1600,840);x.fillStyle='#73efd4';x.font='24px system-ui';x.fillText('KUMAR / 2027',80,1820);
+ canvas.toBlob(async blob=>{if(!blob)return;const file=new File([blob],'kumar-live.png',{type:'image/png'});try{if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],text:'Присоединяйся к нашей бригаде: '+t.invite});return}}catch(e){if(e.name==='AbortError')return}const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kumar-live.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)},'image/png');
+}
+async function liveAction(action,clanId){
+ if(action==='refresh')return loadLive(true);
+ if(action==='reset_steps'){S.liveSteps=[];render();return}
+ if(action==='dismiss'){S.liveInvite='';try{const u=new URL(location.href);u.searchParams.delete('live_invite');history.replaceState(null,'',u)}catch(e){}return loadLive(true)}
+ if(action==='share'){
+  const url=S.live?.team?.invite;if(!url)return;
+  const share='https://t.me/share/url?url='+encodeURIComponent(url)+'&text='+encodeURIComponent('Вступай в нашу бригаду KUMAR LIVE 🌆');
+  if(tg?.openTelegramLink)tg.openTelegramLink(share);else window.open(share,'_blank','noopener');return;
+ }
+ if(action==='card')return liveCard();
+ if(S.busy||S.liveLoading)return;
+ const d=S.live;if(!d)return;
+ let body={action,confirm:true};
+ if(action==='contribute'){if(!S.liveRole||!S.liveTrack||S.liveSteps?.length!==3||d.personal.today)return;body={...body,day:d.chapter.day,role:S.liveRole,steps:[...S.liveSteps],track:S.liveTrack,clan_id:d.team?.id||null}}
+ if(action==='join')body.token=S.liveInvite;
+ if(action==='join_open')body.clan_id=clanId;
+ if(action==='create'){body.name=($('#live-clan-name')?.value||'').trim();if(body.name.length<3)return toast('Введи название бригады','err')}
+ const r=await act('live',body);
+ if(r.ok&&r.live){S.live=r.live;S.liveRole=null;S.liveTrack=null;S.liveSteps=[];if(action==='join'||action==='join_open'||action==='create'){S.liveInvite='';try{const u=new URL(location.href);u.searchParams.delete('live_invite');history.replaceState(null,'',u)}catch(e){}}S.data.gameplay=null;S.data.clans=null;render()}
+ else if(S.tab==='live'){if(action==='contribute'&&r.msg?.startsWith('Порядок действий')){S.liveSteps=[];render()}else await loadLive(true)}
+}
+
 function viewHome(){
   const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,p=m.pet||{};
   const pct=k2Percent(m.title_pct),questPct=q?k2Percent(q.completed?100:100*(q.progress||0)/Math.max(1,q.target||0)):0;
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
-  return `${nyHero()}<section class="k2-welcome card ${frameCls} ${m.ultra&&nyReleased()?'ultra-frame':''}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><div class="ava ${donorCls(m)}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
+  return `${nyHero()}${liveTeaser()}<section class="k2-welcome card ${frameCls} ${m.ultra&&nyReleased()?'ultra-frame':''}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><div class="ava ${donorCls(m)}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
   ${m.ultra&&nyReleased()?'<section class="card ultra-center"><h3>◈ ULTRA SPACE</h3><p>Эксклюзивное оформление, персональный Кумар, автоматизации и защищённый сейф.</p><button class="btn alt" data-shell="os">Открыть Ultra Space →</button></section>':''}
   <div class="k2-section-title"><h2>Сегодня</h2><span>${free?'Подгон доступен':'Твой прогресс'}</span></div>
   ${m.police?'<div class="card k2-alert"><h3>🚨 Облава</h3><button class="btn alt" data-tab="move">Открыть событие</button></div>':''}
   <div class="k2-today"><div class="card k2-daily"><span class="k2-tile-icon">🎁</span><h3>Ежедневный подгон</h3><p class="mu">${free?'До 10 000 напасов':'Следующий через '+cd(m.free_ts)}</p><button class="btn" data-do="free" ${free?'':'disabled'}>${free?'Забрать':'Получено'}</button></div><div class="card k2-quest"><span class="k2-tile-icon">🎯</span><h3>Квест дня</h3>${q?`<p class="mu">${esc(q.desc)}</p><div class="bar"><div style="width:${questPct}%"></div></div><small>${q.completed?'✓ Выполнен':`${fmt(q.progress)}/${fmt(q.target)} · ${fmt(q.reward_napas)} 🚬`}</small>`:'<p class="mu">Нет активного квеста</p>'}</div></div>
   ${window._goldRain?`<div class="card k2-alert"><h3>🌧️ Золотой дождь!</h3><p>+${fmt(window._goldRain.amount||0)} напасов</p><button class="btn" data-claim-rain>Забрать</button></div>`:''}
-  <div class="k2-section-title"><h2>Быстрый доступ</h2><span>Всё под рукой</span></div><div class="k2-quick-grid">${k2Tile('data-tab="district"','🌆','Район','Город и мир')}${k2Tile('data-tab="work"','💼','Работа','Смены и заработок')}${k2Tile('data-more="pay"','💸','Кошелёк','Переводы')}${k2Tile('data-tab="player"','👥','Люди','Профиль и поиск')}${k2Tile('data-tab="shop"','🛒','Магазин','Предметы и рынок')}${k2Tile('data-shell="os"','◈','Kumar OS','Личная система')}</div>
+  <div class="k2-section-title"><h2>Быстрый доступ</h2><span>Всё под рукой</span></div><div class="k2-quick-grid">${k2Tile('data-open-ranking="1"','🏆','Топ игроков','Рейтинг района')}${k2Tile('data-tab="work"','💼','Работа','Смены и заработок')}${k2Tile('data-more="pay"','💸','Кошелёк','Переводы')}${k2Tile('data-tab="player"','👥','Люди','Профиль и поиск')}${k2Tile('data-tab="shop"','🛒','Магазин','Предметы и рынок')}${k2Tile('data-shell="os"','◈','Kumar OS','Личная система')}</div>
   <div class="k2-section-title"><h2>Твоя жизнь</h2><button class="k2-text-action" data-tab="more">Все разделы →</button></div>
   <div class="card row"><div class="em">🐾</div><div class="grow"><h3>${esc(p.name||'Питомец')} · ур. ${fmt(p.level||1)}</h3><div class="bar" style="margin:6px 0"><div style="width:${k2Percent(100-(p.hunger||0))}%"></div></div><span class="mu">Сытость ${k2Percent(100-(p.hunger||0))}% · +${fmt(p.bonus)}% к замуту</span></div><button class="btn sm" data-do="pet_feed">🥙 60</button></div>
   ${m.kebab_shop?`<button class="k2-tile k2-wide" data-more="business"><span class="k2-tile-icon">🥙</span><span class="k2-tile-copy"><b>Твоя кебабная</b><small>+${fmt(m.kebab_shop.napas)} 🚬 · +${fmt(m.kebab_shop.auth)} 🔥 / час</small></span>${k2Icon('arrow')}</button>`:''}
   <details class="card k2-details"><summary>Инвентарь и гараж <span class="mu">${(m.badges||[]).length}</span></summary><div>${(m.badges||[]).map(b=>`<span class="tag">${esc(b)}</span>`).join('')||'<p class="mu">Инвентарь пуст</p>'}</div>${(m.garage||[]).map(c=>`<p>🚘 ${esc(c.name)} · ${esc(c.rarity)} · ${fmt(c.wait)} сек. · +${fmt(c.auth)} 🔥 ${c.broken?'🔧 сломана':''}</p>`).join('')}<p class="mu">Кебабов съедено: ${fmt(m.kebabs)} · Репутация: ${fmt(m.reputation)}</p><button class="btn alt" data-tab="shop">В магазин</button></details>`;
 }
-function viewDistrictHub(){return `<section class="k2-district-hero"><div class="k2-eyebrow">KUMAR / РАЙОН</div><h1>Твой мир.</h1><p>Развивай город, исследуй улицы и общайся с жителями.</p></section><div class="k2-section-title"><h2>Три стороны района</h2></div><div class="k2-hub-list">${k2Tile('data-tab="world"','🌍','Kumar World','Прогулки, дом, инвентарь и жители')}${k2Tile('data-tab="evo"','🏗️','Кумаргород','Восстановление города, здания и развитие')}${k2Tile('data-tab="city"','🏆','Рейтинг и бригады','Территории, игроки и командная жизнь')}${k2Tile('data-tab="kumreddit"','🍊','Kumreddit','Посты, новости и обсуждения')}${k2Tile('data-tab="contacts"','📇','Контакты','Диалоги, гараж и знакомые')}${k2Tile('data-more="fun"','🏘️','Жизнь района','Хата, газета, суд и коллекции')}</div>`}
+function viewDistrictHub(){return `<section class="k2-district-hero"><div class="k2-eyebrow">KUMAR / РАЙОН</div><h1>Твой мир.</h1><p>Развивай город, исследуй улицы и общайся с жителями.</p></section><div class="k2-section-title"><h2>Твой район</h2></div>${liveTeaser()}<div class="k2-hub-list">${k2Tile('data-tab="world"','🌍','Kumar World','Прогулки, дом, инвентарь и жители')}${k2Tile('data-tab="evo"','🏗️','Кумаргород','Восстановление города, здания и развитие')}${k2Tile('data-tab="city"','🏆','Рейтинг и бригады','Территории, игроки и командная жизнь')}${k2Tile('data-tab="kumreddit"','🍊','Kumreddit','Посты, новости и обсуждения')}${k2Tile('data-tab="contacts"','📇','Контакты','Диалоги, гараж и знакомые')}${k2Tile('data-more="fun"','🏘️','Жизнь района','Хата, газета, суд и коллекции')}</div>`}
 
 function viewMove(){
   const m=S.me,z=m.zamut,zs=S.z,c=S.c;
@@ -1070,16 +1181,16 @@ async function refreshGameplay(){const r=await api('gameplay');if(r.ok)S.data.ga
 
 function viewClan(g){
  const c=g.clan,tab=S.clanTab||'overview',officer=c&&c.members.some(m=>m.id===S.me.id&&['boss','deputy'].includes(m.role));
- const nav=['overview','members','treasury','tasks','wars'].map((t,i)=>`<button class="btn alt sm" data-clan-tab="${t}">${['🏴 Обзор','👥 Состав','💰 Казна','📦 Задания','⚔️ Войны'][i]}</button>`).join('');
+ const nav=['overview','members','treasury','tasks','wars'].map((t,i)=>`<button class="${tab===t?'active':''}" data-clan-tab="${t}">${['Обзор','Состав','Казна','Задания','Войны'][i]}</button>`).join('');
  const list=()=>`<h3>Бригады района</h3>${(S.data.clans?.clans||[]).map(x=>`<div class="card"><b>${esc(x.name)}</b> · ${x.members} чел. ${!c?gbtn('clan_join','Вступить',`data-clan="${esc(x.id)}"`):officer&&x.id!==c.id?gbtn('clan_attack','Атаковать · 300 из казны',`data-clan="${esc(x.id)}"`):''}</div>`).join('')}`;
- if(!c)return `<div class="card"><h2>🏴 Найди свою бригаду</h2><p>Вступи в бригаду или создай свою. В команде доступны задания, казна и войны за территорию.</p><input id="clan-name" maxlength="32" placeholder="Название">${gbtn('clan_create','Создать · 500')}</div>`+list();
+ if(!c)return `<button class="btn alt live-hq-link" data-tab="live">← Штаб KUMAR LIVE</button><div class="card"><h2>🏴 Найди свою бригаду</h2><p>Вступи в бригаду или создай свою. В команде доступны задания, казна и войны за территорию.</p><input id="clan-name" maxlength="32" placeholder="Название">${gbtn('clan_create','Создать · 500')}</div>`+list();
  let body='';
  if(tab==='overview')body=`<h2>${esc(c.name)}</h2><p>Уровень ${c.level} · казна ${fmt(c.balance)} · участников ${c.members.length}</p><p>Начни с заданий: зарабатывай для себя и помогай казне. Босс и зам управляют развитием и войнами. Новобранец получает боевую должность у босса.</p>`;
  if(tab==='members')body=`<h2>Состав и должности</h2>${c.members.map(m=>`<div class="card"><b>${esc(m.name)}</b><p>${esc(g.roles[m.role])} · вклад ${fmt(m.contribution)}</p>${c.owner_id===S.me.id&&m.id!==S.me.id?`<select id="role-${m.id}">${['recruit','fighter','deputy'].map(r=>`<option value="${r}" ${m.role===r?'selected':''}>${esc(g.roles[r])}</option>`).join('')}</select>${gbtn('clan_role','Назначить',`data-target="${m.id}"`)}`:''}</div>`).join('')}`;
  if(tab==='treasury')body=`<h2>Казна: ${fmt(c.balance)}</h2><p>Вклад списывается с твоего личного баланса.</p><input id="donation" type="number" min="1" placeholder="Сумма">${gbtn('clan_donate','Внести')}${officer?gbtn('clan_upgrade','Улучшить · '+fmt(c.level*1000),c.level>=10?'disabled':''):''}<p>Улучшение даёт +3 силы и открывает задания на уровнях 2 и 3.</p>`;
  if(tab==='tasks')body=`<h2>📦 Задания</h2><p>Нужны два разных участника: выберите одно задание в течение 10 минут. Каждому доступен каждый тип раз в сутки. При истечении взнос вернётся. Половина взносов поступает в казну.</p>${(c.tasks||[]).filter(t=>t.status==='pending').map(t=>`<p>⏳ ${esc(g.clan_tasks[t.key].name)}: ожидает второго участника ${cd(t.ends_ts)}</p>`).join('')}${Object.entries(g.clan_tasks||{}).map(([k,v])=>`<div class="card"><b>${esc(v.name)}</b><p>Уровень бригады ${v.level} · взнос ${v.cost} · выплата ${v.reward} · +${v.auth} 🔥</p>${gbtn('clan_task','Выполнить',`data-task="${k}" ${c.level<v.level?'disabled':''}`)}</div>`).join('')}`;
  if(tab==='wars')body=`<h2>⚔️ Войны</h2><p>Босс/зам начинает атаку за 300 из казны. Сбор длится 10 минут. Бойцы вступают кнопкой. Для захвата чужой точки открой «Точки».</p>${g.wars.map(w=>`<div class="card">${esc(w.attack_name)} → ${esc(w.defend_name)}<p>${w.status==='active'?'Сбор · '+cd(w.ends_ts):w.status==='cancelled'?'Отмена':w.winner===c.id?'🏆 Победа':'Поражение'}</p>${w.status==='active'?gbtn('clan_support','Вступить в бой',`data-war="${w.id}"`):''}</div>`).join('')}${list()}`;
- return `<div style="display:flex;flex-wrap:wrap;gap:6px">${nav}</div><div class="card">${body}</div>`;
+ return `<button class="btn alt live-hq-link" data-tab="live">← Штаб KUMAR LIVE</button><div class="card"><div class="live-eyebrow">УПРАВЛЕНИЕ БРИГАДОЙ</div><h2>${esc(c.name)}</h2><p class="mu">Казна, состав и прежние механики сохранены.</p></div><nav class="live-admin-nav">${nav}</nav><div class="card live-admin-body">${body}</div>`;
 }
 
 function donorCls(a){const t=Math.min(4,Number(a&&a.donor_tier)||0);return t?'donor-'+t:''}
@@ -1087,7 +1198,7 @@ function socialAvatar(a,small=false){return a.avatar_photo?`<img class="social-a
 function socialAccount(a){
   if(!a||!a.id) return `<b>🎭 Аноним района</b>`;
   const nameHtml = (typeof renderPlayerName==='function')
-    ? renderPlayerName({name:a.name,nickname:a.name,role:a.role,status:a.priv_status||a.status,custom_title:a.custom_title,ultra:a.ultra,limited_title:a.limited_title,temp_debuff:a.temp_debuff,donor_tier:a.donor_tier})
+    ? renderPlayerName({name:a.name,nickname:a.name,role:a.role,status:a.priv_status||a.status,custom_title:a.custom_title,ultra:a.ultra,limited_title:a.limited_title,temp_debuff:a.temp_debuff,donor_tier:a.donor_tier,miniapp_seen_ts:a.miniapp_seen_ts})
     : esc(a.name);
   return `<button class="social-name" data-social-user="${esc(a.id)}">${socialAvatar(a,true)} ${nameHtml} ${a.black_mark?'⚫':''} ${a.meme_flair?'🏆 Мем недели':''}<span class="mu">${a.virtual?' · Вымышленный':''}</span></button>`;
 }
@@ -1419,6 +1530,7 @@ function renderGameProfileCard(){
   return `<div class="card"><h3>🎮 Карточка игрока</h3>
     <div class="row">${socialAvatar(g)}
     <div class="grow"><b>${renderPlayerName(g)}</b><div class="mu">ID ${g.id}${g.registered_ts?` · с ${new Date(g.registered_ts*1000).toLocaleDateString('ru-RU')}`:''}</div>
+    ${g.live_title?`<span class="live-profile-title">🏆 ${esc(g.live_title)}</span>`:''}
     ${g.bio?`<p class="social-text">${esc(g.bio)}</p>`:''}</div></div>
     ${g.authority!=null?`<div class="game-profile-stats"><div class="stat"><span>Авторитет</span><b>🔥 ${fmt(g.authority)}</b></div><div class="stat"><span>Репутация</span><b>${g.reputation!=null?fmt(g.reputation):'—'}</b></div><div class="stat"><span>Замуты</span><b>${g.zamuts_done!=null?fmt(g.zamuts_done):'—'}</b></div><div class="stat"><span>Дуэли</span><b>${g.duels_won!=null?fmt(g.duels_won):'—'}</b></div></div>`:'<p class="mu">Статистика скрыта настройками приватности.</p>'}
     ${g.authority!=null?renderGamesBlock(g):''}
@@ -1461,6 +1573,7 @@ function renderPrivacySheet(){
     ['profile_public','Показывать профиль всем'],
     ['show_stats','Показывать статистику'],
     ['show_activity','Показывать активность'],
+    ['show_miniapp_presence','Когда заходил в Mini App'],
     ['show_achievements','Показывать достижения'],
     ['allow_messages','Разрешить взаимодействия'],
   ];
@@ -1470,6 +1583,14 @@ function renderPrivacySheet(){
     <button class="btn alt" style="margin-top:12px" data-ok="">Закрыть</button>`;
 }
 
+function miniappSeen(p){
+ if(S.tab==='home'&&String(p?.id)===String(S.me?.id))return '';
+ if(!Object.prototype.hasOwnProperty.call(p||{},'miniapp_seen_ts')||p.miniapp_seen_ts==null)return '';
+ const ts=Number(p.miniapp_seen_ts)||0;
+ const diff=Math.max(0,Math.floor((Date.now()/1000+S.skew-ts)/60));
+ const label=!ts?'нет данных':diff<5?'недавно':diff<60?Math.floor(diff/5)*5+' мин. назад':diff<1440?Math.floor(diff/60)+' ч. назад':diff<43200?Math.floor(diff/1440)+' дн. назад':new Date(ts*1000).toLocaleDateString('ru-RU');
+ return '<small class="miniapp-seen" title="Последняя активность именно в Kumar Mini App">· Mini App: '+esc(label)+'</small>';
+}
 function renderPlayerName(p){
   // p: {name, nickname, role, status, custom_title, temp_debuff} or me-like
   // Name must be clean — strip any leftover [VIP]/[OWNER] tags to avoid double prefixes.
@@ -1494,7 +1615,7 @@ function renderPlayerName(p){
   if(title && (role==='owner'||role==='admin'||st==='premium')) html += ` <span class="mu">«${esc(title)}»</span>`;
   if(debuff) html += ` <span class="mu">(${esc(debuff)})</span>`;
   if(p.id!==undefined && p.id!==null){const key=String(p.id).startsWith('p:')||String(p.id).startsWith('v:')?String(p.id):'p:'+String(p.id);html=`<span class="profile-link" data-social-user="${esc(key)}">${html}</span>`;}
-  return html;
+  return html+miniappSeen(p);
 }
 function viewPrivileges(){
   const m=S.me, st=m.status||'none', role=m.role||'user';
@@ -1639,7 +1760,7 @@ function viewWork(){
   return `<div class="card"><h2>💼 Работа</h2><p class="mu">Выбери работу. Каждая открывается в отдельном окне.</p></div>
   <div class="work-list">${WORK_JOBS.map(j=>`<button class="work-job" data-work="${j.id}"><div class="work-preview ${j.cls}">${j.art}<span class="pv-cap">Открыть</span></div><div class="work-body"><b>${j.icon} ${j.title}</b><div><span class="tag">${j.tag}</span></div><p class="mu">${j.desc}</p></div></button>`).join('')}</div>`;
 }
-const VIEWS={world:viewWorld,home:viewHome,district:viewDistrictHub,player:viewPlayer,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
+const VIEWS={live:viewLive,world:viewWorld,home:viewHome,district:viewDistrictHub,player:viewPlayer,work:viewWork,move:viewMove,shop:viewShop,city:viewCity,evo:viewEvo,kumreddit:viewSocial,profile:viewSocial,contacts:viewContacts,more:viewMore};
 function render(){
   if(!S.me)return;
   if(NY_PREVIEW&&!document.getElementById('ny-preview-banner')){
@@ -1684,6 +1805,7 @@ function render(){
   if($('#player-fab'))$('#player-fab').style.display=NY_PREVIEW?'none':'';
   $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=(VIEWS[S.tab]||viewHome)();if(!TABS.some(t=>t[0]===S.tab))$('#view').insertAdjacentHTML('afterbegin',`<button class="k2-back" data-back="1">${k2Icon('back')} Назад</button>`);if(S.tab==='more'&&!S.sub.more)filterMenu(S.menuQuery||'');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>{k2Mount3D('warehouse')},0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}if(S.tab==='move'&&S.sub.move==='roulette')setTimeout(()=>k2Mount3D('roulette'),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();if(S.tab==='world'&&S.worldRoom)setTimeout(()=>{bindRoomJoystick();rtRenderRoomActors()},0);const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
+  if(S.tab==='live'&&!S.live&&!S.liveLoading&&!S.liveError)loadLive();
   if(S.tab==='contacts')need('contacts','contacts');
   if(S.tab==='shop'&&S.sub.shop==='market')need('market','market');
   if(S.tab==='world'&&S.me&&(S.me.is_admin||S.me.is_owner)&&!S.data.worldAdmin){need('worldAdmin','admin_world')}
@@ -1808,13 +1930,22 @@ document.addEventListener('input',e=>{
   else if(t.id==='dk-amount'&&n>0){S.dk.amount=n;saveStore(DK_CFG_KEY,{amount:n})}
 });
 document.addEventListener('input',e=>{if(e.target.id==='k2-menu-search'){S.menuQuery=e.target.value;filterMenu(S.menuQuery)}else if(e.target.id==='player-search')S.playerSearch=e.target.value});
-document.addEventListener('submit',e=>{if(e.target.id==='k2-player-search-form'){e.preventDefault();runPlayerSearch(($('#player-search')?.value||'').trim())}});
+document.addEventListener('submit',e=>{if(e.target.id==='k2-player-search-form'){e.preventDefault();runPlayerSearch(($('#player-search')?.value||'').trim())}else if(e.target.id==='live-team-search-form'){e.preventDefault();S.liveSearch=($('#live-team-search')?.value||'').trim();loadLive(true)}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-apk-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref],[data-durak-skin],[data-durak-skin-buy]');if(!b)return;const d=b.dataset;
   if(NY_PREVIEW){
-    const allowed=(d.shell&&['gate','kumar','os'].includes(d.shell))||['home','move'].includes(d.tab)||['home','themes','ultra_agent'].includes(d.osView)||d.nyCollapse!==undefined||d.nyOpen!==undefined||d.nyPresent!==undefined||d.nyPresentArt!==undefined||d.nyPlay!==undefined||d.nyReset!==undefined||d.moveGame===''||d.moveGame==='olivier'||d.uaQa!==undefined||d.uaAccess!==undefined||d.uaAction!==undefined||d.uaExample!==undefined||d.uaStop!==undefined||d.v4==='theme'||d.back!==undefined;
+    const allowed=(d.shell&&['gate','kumar','os'].includes(d.shell))||['home','move'].includes(d.tab)||['home','themes','ultra_agent'].includes(d.osView)||d.osFold!==undefined||d.nyCollapse!==undefined||d.nyOpen!==undefined||d.nyPresent!==undefined||d.nyPresentArt!==undefined||d.nyPlay!==undefined||d.nyReset!==undefined||d.moveGame===''||d.moveGame==='olivier'||d.uaQa!==undefined||d.uaAccess!==undefined||d.uaAction!==undefined||d.uaExample!==undefined||d.uaStop!==undefined||d.v4==='theme'||d.back!==undefined;
     if(!allowed){e.preventDefault();toast('В предпросмотре это действие отключено','err');return}
   }
+  if(d.osFold!==undefined){e.preventDefault();toggleOsFold(d.osFold,b);return}
+  if(d.openRanking!==undefined){S.prevTab=S.tab;S.tab='city';S.sub.city='top';S.data.top=null;scrollTo(0,0);hap();render();return}
+  if(d.liveJoinOpen!==undefined){await liveAction('join_open',d.liveJoinOpen);return}
+  if(d.liveRole!==undefined){if(!S.live?.personal.today){S.liveRole=d.liveRole;S.liveSteps=[];render()}return}
+  if(d.liveStep!==undefined){if(!S.live?.personal.today){const a=S.liveSteps||[],i=a.indexOf(d.liveStep);if(i>=0)a.splice(i,1);else if(a.length<3)a.push(d.liveStep);S.liveSteps=a;render()}return}
+  if(d.liveTrack!==undefined){if(!S.live?.personal.today){S.liveTrack=d.liveTrack;render()}return}
+  if(d.livePanel!==undefined){liveNav(d.livePanel);return}
+  if(d.liveAction!==undefined){await liveAction(d.liveAction);return}
+  if(d.liveManage!==undefined){S.prevTab='live';S.tab='city';S.sub.city='clans';S.clanTab='overview';await refreshGameplay();S.data.clans=null;scrollTo(0,0);render();return}
   if(d.donateOpen){await openDonate();return}
   if(d.donateBack){S.shell=S.donateFrom==='kumar'?'kumar':'gate';render();return}
   if(d.apkOpen){openLatestApk();return}
@@ -1973,13 +2104,16 @@ document.addEventListener('click',async e=>{
   if(d.osView){
     const launchMap={store:'app_store',terminal:'terminal',vault:'vault',defender:'defender',v4autos:'automations',themes:'theme_pack',missions:'mission_hub',arena:'cyber_arena',games:'game_tools',exploit:'exploit_lab',ghost:'ghost_tools',crypto:'crypto_tracker',personal:'personal_kumar'};
     const appId=launchMap[d.osView];
+    if(appId&&d.osView!=='personal'&&d.osView!=='store'&&S.os?.role!=='guest'&&!NY_PREVIEW&&Array.isArray(S.os?.v4?.installed_apps)&&!S.os.v4.installed_apps.includes(appId)){
+      toast('Сначала установи приложение в каталоге','err');S.osView='store';scrollTo(0,0);render();return;
+    }
     if(appId && d.osView!=='personal' && S.os?.role!=='guest'&&!NY_PREVIEW){
       const launch=await act('os',{action:'v4_app_launch',app_id:appId});
       if(!launch.ok){toast(launch.msg||'Не удалось запустить приложение','err');return}
       await loadOs(true);
     }
     if(d.osView==='personal'){const pr=await act('os',{action:'v4_personal_status'});if(pr.ok)S.personal=pr.personal}
-    S.osView=d.osView;render();return
+    if(S.shell!=='os')return;S.osView=d.osView;scrollTo(0,0);render();return
   }
   if(d.osReadAll){await osAct({action:'read_notifications'});return}
   if(d.osRead){await osAct({action:'read_notification',id:d.osRead});return}
@@ -2146,7 +2280,7 @@ document.addEventListener('click',async e=>{
   if(d.evoBuylisted!==undefined)return evoCall('buy_listed',d.evoBuylisted);
   if(d.evoClaimEvent!==undefined)return evoCall('claim_event','-');
   if(d.evoOpen!==undefined){S.evoTab='city';S.evoSel=d.evoOpen;S.evoAmt='';return render()}
-  if(d.back!==undefined){if(S.tab==='player'&&S.playerBackToOwn){S.playerBackToOwn=false;scrollTo(0,0);return loadGameProfile(S.me.id)}const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:DISTRICT_TABS.includes(S.tab)?'district':'home';S.prevTab='home';S.tab=t;if(t==='player'&&String(S.gameProfileTarget)!==String(S.me.id))return loadGameProfile(S.me.id);scrollTo(0,0);hap();return render()}
+  if(d.back!==undefined){if(S.tab==='player'&&S.playerBackToOwn){S.playerBackToOwn=false;scrollTo(0,0);return loadGameProfile(S.me.id)}const t=S.prevTab&&S.prevTab!==S.tab?S.prevTab:DISTRICT_TABS.includes(S.tab)?'district':'home';S.prevTab='home';S.tab=t;if(t==='live'){S.live=null;S.liveError=''}if(t==='player'&&String(S.gameProfileTarget)!==String(S.me.id))return loadGameProfile(S.me.id);scrollTo(0,0);hap();return render()}
   if(d.uaExample!==undefined){S.ultraAgent=S.ultraAgent||{};S.ultraAgent.instruction=UA_EXAMPLES[Number(d.uaExample)]||'';return render()}
   if(d.uaAction!==undefined)return uaAction(d.uaAction);
   if(d.uaQa!==undefined)return uaQa(d.uaQa);
@@ -2201,8 +2335,8 @@ document.addEventListener('click',async e=>{
   if(d.work!==undefined){S.sub.work=d.work;S.sub.mode='';if(d.work==='warehouse')S.warehouse=null;scrollTo(0,0);hap();return render()}
   if(d.worldSub!==undefined){S.sub.world=d.worldSub;scrollTo(0,0);hap();return render()}
   if(d.worldReconnect!==undefined){rtConnect(true);return}
-  if(d.tab){if(!Object.prototype.hasOwnProperty.call(VIEWS,d.tab))return;if(d.tab==='player'){if(S.tab!=='player')S.prevTab=S.tab;S.playerBackToOwn=false;S.tab='player';scrollTo(0,0);hap();return loadGameProfile(S.me.id)}if(d.tab==='more'){S.sub.more='';S.menuQuery=''}if(d.tab==='world')S.data.world=null;if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
-  if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans')await refreshGameplay();hap();return render()}
+  if(d.tab){if(!Object.prototype.hasOwnProperty.call(VIEWS,d.tab))return;if(d.tab==='player'){if(S.tab!=='player')S.prevTab=S.tab;S.playerBackToOwn=false;S.tab='player';scrollTo(0,0);hap();return loadGameProfile(S.me.id)}if(d.tab==='more'){S.sub.more='';S.menuQuery=''}if(d.tab==='world')S.data.world=null;if(d.tab==='live'){S.live=null;S.liveError='';S.liveRole=null;S.liveTrack=null;S.liveSteps=[];}if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
+  if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans'&&k==='city'){S.sub.city='top';S.prevTab='city';S.tab='live';S.livePanel='hq';S.live=null;S.liveError='';scrollTo(0,0);hap();return render()}hap();return render()}
   if(d.more!==undefined){if(d.more==='admin'&&!(S.me.is_admin||S.me.is_owner))return;if(S.tab!=='more'){S.prevTab=S.tab;S.tab='more';scrollTo(0,0)}S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;rememberBet('casino',S.c.bet);hap();return render()}
   if(d.spin)return spin(d.spin);
@@ -2280,7 +2414,7 @@ async function refreshBalance(){
   if(!S.me||S.busy||S.c.busy||S.z?.run||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
   // Фоновое обновление баланса не перерисовывает экраны с вводом и анимациями (Движ целиком, профиль, контакты).
   // Исключение: изменился признак облавы — от него зависит баннер на экране «Движ».
-  const management=S.shell!=='kumar'||['contacts','kumreddit','profile','player'].includes(S.tab)||S.tab==='more'&&['pay','duels','business','admin','fun'].includes(S.sub.more)||S.tab==='move';
+  const management=S.shell!=='kumar'||['contacts','kumreddit','profile','player','live'].includes(S.tab)||S.tab==='more'&&['pay','duels','business','admin','fun'].includes(S.sub.more)||S.tab==='move';
   const r=await api('me');
   if(r.ok&&!S.busy&&!S.c.busy&&!S.z?.run){
     const policeChanged=!!r.me.police!==!!(S.me&&S.me.police);
@@ -4138,6 +4272,22 @@ async function uaAction(action){
  try{const body=action==='plan'?{action,instruction}: {action,plan_id:a.plan.plan_id,...(action==='execute'?{confirm:true}:{})};const r=await api('ultra_agent',body);if(r.ok&&r.agent)a.plan=r.agent;else a.error=r.msg||'Агент недоступен. Проверь подключение.';if(action==='execute'&&!r.ok&&a.plan)a.plan.state='running';}
  finally{a.busy=false;if(S.shell==='os'&&S.osView==='ultra_agent')render()}
 }
+// Some Android Telegram WebViews reset scroll when native <details>
+// opens inside this re-rendered dashboard. Explicit state + a real button
+// toggles only the relevant panel and survives future OS renders.
+function osFold(id,label,content){
+ const open=!!S.osExpanded?.[id];
+ return '<div class="os-fold"><button type="button" class="os-fold-button" data-os-fold="'+id+'" aria-controls="os-fold-'+id+'" aria-expanded="'+open+'"><span>'+esc(label)+'</span><span class="os-fold-symbol" aria-hidden="true">'+(open?'−':'+')+'</span></button><div class="os-fold-content" id="os-fold-'+id+'" '+(open?'':'hidden')+'>'+content+'</div></div>';
+}
+function toggleOsFold(id,button){
+ if(S.shell!=='os'||!['installed','games','device','help','technical'].includes(id))return;
+ S.osExpanded=S.osExpanded||{};
+ const open=!S.osExpanded[id];S.osExpanded[id]=open;
+ const panel=document.getElementById('os-fold-'+id);
+ if(panel)panel.hidden=!open;
+ button.setAttribute('aria-expanded',String(open));
+ const sign=button.querySelector('.os-fold-symbol');if(sign)sign.textContent=open?'−':'+';
+}
 function osHomeClean(o){
  const apps=o.v4?.apps||[], installed=(o.v4?.installed_apps||[]).map(id=>apps.find(a=>a.id===id)).filter(Boolean);
  const route={settings:'settings',app_store:'store',defender:'defender',terminal:'terminal',vault:'vault',automations:'v4autos',theme_pack:'themes',mission_hub:'missions',cyber_arena:'arena',game_tools:'games',exploit_lab:'exploit',ghost_tools:'ghost',crypto_tracker:'crypto',personal_kumar:'personal'};
@@ -4149,10 +4299,10 @@ function osHomeClean(o){
   <section class="os-panel os-hero-clean"><div class="os-row"><div><div class="os-eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</div><h2>${esc(o.name||'Пользователь')}</h2></div>${planBadge(o.plan)}</div><p class="os-muted">${ultra?'Ultra Space · премиальный доступ':'Kumar OS · твоя панель'}</p><div class="os-metrics-clean"><div class="os-metric-clean"><small>БАЛАНС</small><strong>${fmt(o.balance)}</strong></div><div class="os-metric-clean"><small>ЗАРЯД</small><strong style="color:${color}">${battery}%</strong><div class="v4-progress"><i style="width:${Math.min(100,battery*100/cap)}%;background:${color}"></i></div></div></div>${o.v4?.frozen?'<p class="os-muted">🔒 Система временно ограничена.</p>':''}</section>
   ${ultra?`<button class="os-flagship" data-os-view="ultra_agent"><div><small>◈ ULTRA · AGENT MODE</small><b>Ultra Agent</b><small>Управление Telegram цепочками действий</small></div><span class="os-arrow">›</span></button>`:''}
   <section class="os-panel"><h3>Главное</h3>${grid([['personal','🤖','Личный Кумар'],['themes','🎨','Оформление'],['v4autos','⚡','Автоматизации'],['vault','🔐','Сейф'],['inbox','🔔','Уведомления'],['plan','◈','Мой тариф']])}</section>
-  <section class="os-panel"><div class="os-row"><div><h3>Приложения</h3><p class="os-muted">Установленные · ${installed.length}</p></div><button class="os-btn alt" data-os-view="store">Каталог</button></div><details><summary>Все установленные</summary><div class="os-grid-clean">${installed.map(a=>tile(route[a.id]||'store',a.icon||'📦',a.name||a.id)).join('')||'<p class="os-muted">Открой каталог приложений.</p>'}</div></details><details style="margin-top:12px"><summary>Игры и задачи</summary><div>${grid([['missions','🎯','Задания'],['arena','🧩','Арена'],['games','🎮','Игры']])}<button class="os-btn alt" data-game="fortune" data-go="games">🔮 Предсказание дня</button><small class="os-muted">Задания сегодня: ${o.v4?.missions?.completed||0}/${o.v4?.missions?.total||3}</small></div></details></section>
-  <section class="os-panel"><details><summary>Устройство и безопасность</summary><div>${grid([['defender','🛡','Защита'],['terminal','⌨','Терминал'],['accounts','👤','Аккаунты'],['settings','⚙','Настройки'],['modules','🧩','Модули'],['autos','⚡','Сценарии'],['stats','📊','Статистика'],['history','📜','История'],['ai','◈','ИИ']])}<div class="os-row"><span class="os-muted">CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div><div class="os-row"><span class="os-muted">Угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div><div class="os-battery-actions"><button class="os-btn alt" data-v4="charge_full">⚡ Зарядить до ${cap}% · 15 000</button>${o.v4?.battery_2?'<span class="os-badge on">ВТОРАЯ БАТАРЕЯ ✓</span>':'<button class="os-btn alt" data-v4="battery_upgrade">🔋 Вторая батарея · 65 000</button>'}</div></div></details></section>
+  <section class="os-panel"><div class="os-row"><div><h3>Приложения</h3><p class="os-muted">Установленные · ${installed.length}</p></div><button class="os-btn alt" data-os-view="store">Каталог</button></div>${osFold('installed','Все установленные',`<div class="os-grid-clean">${installed.map(a=>tile(route[a.id]||'store',a.icon||'📦',a.name||a.id)).join('')||'<p class="os-muted">Открой каталог приложений.</p>'}</div>`)}${osFold('games','Игры и задачи',`${grid([['missions','🎯','Задания'],['arena','🧩','Арена'],['games','🎮','Игры']])}<button class="os-btn alt" data-game="fortune" data-go="games">🔮 Предсказание дня</button><small class="os-muted">Задания сегодня: ${o.v4?.missions?.completed||0}/${o.v4?.missions?.total||3}</small>`)}</section>
+  <section class="os-panel">${osFold('device','Устройство и безопасность',`${grid([['defender','🛡','Защита'],['terminal','⌨','Терминал'],['accounts','👤','Аккаунты'],['settings','⚙','Настройки'],['modules','🧩','Модули'],['autos','⚡','Сценарии'],['stats','📊','Статистика'],['history','📜','История'],['ai','◈','ИИ']])}<div class="os-row"><span class="os-muted">CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div><div class="os-row"><span class="os-muted">Угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div><div class="os-battery-actions"><button class="os-btn alt" data-v4="charge_full">⚡ Зарядить до ${cap}% · 15 000</button>${o.v4?.battery_2?'<span class="os-badge on">ВТОРАЯ БАТАРЕЯ ✓</span>':'<button class="os-btn alt" data-v4="battery_upgrade">🔋 Вторая батарея · 65 000</button>'}</div>`)}</section>
   ${o.role==='owner'||o.role==='admin'?'<section class="os-panel"><button class="os-btn alt" data-os-view="admin">🛠 Админ-панель</button></section>':''}
-  <section class="os-panel"><details><summary>Справка</summary><div><p class="os-muted">Батарея восстанавливается со временем. Приложения устанавливаются из каталога, доступ зависит от тарифа. Все настройки и данные сохранены.</p></div></details></section>
+  <section class="os-panel">${osFold('help','Справка',`<p class="os-muted">Батарея восстанавливается со временем. Приложения устанавливаются из каталога, доступ зависит от тарифа. Все настройки и данные сохранены.</p>`)}</section>
  </div>`;
 }
 function osHome(o){
@@ -4183,7 +4333,7 @@ function osHome(o){
     <button data-os-view="games">🎮 Игры</button><button data-game="fortune" data-go="games">🔮 Предсказание дня</button><button data-os-view="terminal">⌨ Терминал</button><button data-os-view="defender">🛡 Защита</button><button data-os-view="accounts">👤 Аккаунты</button><button data-os-view="plan">💎 Мой тариф</button>
     ${o.role==='owner'||o.role==='admin'?'<button data-os-view="admin">🛠 Админ-панель</button>':''}
   </div></section>
-  <section class="os-card"><details><summary>Техническая информация</summary><div class="os-row"><span class="os-muted">CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div><div class="os-row"><span class="os-muted">Активные угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div><div class="os-row"><span class="os-muted">Режим защиты</span><b>${o.v4?.modes?.defense?'Включён':'Выключен'}</b></div><div class="os-row"><span class="os-muted">Версия</span><b>Kumar OS 4.1</b></div></details></section>`;
+  <section class="os-card">${osFold('technical','Техническая информация',`<div class="os-row"><span class="os-muted">CPU</span><b>${Math.round(o.v4?.cpu??5)}%</b></div><div class="os-row"><span class="os-muted">Активные угрозы</span><b>${(o.v4?.viruses||[]).length}</b></div><div class="os-row"><span class="os-muted">Режим защиты</span><b>${o.v4?.modes?.defense?'Включён':'Выключен'}</b></div><div class="os-row"><span class="os-muted">Версия</span><b>Kumar OS 4.1</b></div>`)}</section>`;
 }
 const OS_TITLES={ultra_agent:'Ultra Agent',home:'Твой рабочий стол',store:'Магазин приложений',terminal:'Терминал',games:'Игры',exploit:'Exploit Lab',ghost:'Ghost Tools',defender:'Kumar Defender',vault:'Сейф',missions:'Центр заданий',arena:'Кибер-арена',themes:'Темы оформления',v4autos:'Автоматизации',admin:'Админ-панель',modules:'Модули',ai:'ИИ',autos:'Сценарии',plan:'Тариф',stats:'Статистика',settings:'Настройки',history:'История',accounts:'Аккаунты',inbox:'Уведомления',crypto:'Крипто-трекер',personal:'Личный Kumar'};
 function osOnboardHtml(){

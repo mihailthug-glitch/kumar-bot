@@ -38,6 +38,7 @@ PRIVACY_DEFAULTS = {
     "allow_messages": True,          # можно писать / взаимодействовать
     "allow_friend_requests": True,   # заявки в друзья
     "show_online": True,             # индикатор онлайна
+    "show_miniapp_presence": True,   # только посещения Mini App, не Telegram
     "personalized_recs": True,       # рекомендации Discover
 }
 
@@ -72,6 +73,33 @@ def ensure_privacy(econ: dict) -> dict:
     for key, default in PRIVACY_DEFAULTS.items():
         priv.setdefault(key, default)
     return priv
+
+
+# A coarse, server-side timestamp is independent of Telegram chat activity.
+MINIAPP_PRESENCE_INTERVAL = 300
+
+
+def record_miniapp_presence(econ: dict, now: float) -> bool:
+    bucket = int(now // MINIAPP_PRESENCE_INTERVAL) * MINIAPP_PRESENCE_INTERVAL
+    try:
+        old = float(econ.get("miniapp_seen_ts") or 0)
+    except (ValueError, TypeError):
+        old = 0
+    if bucket <= old:
+        return False
+    econ["miniapp_seen_ts"] = bucket
+    return True
+
+
+def miniapp_presence(econ: dict, *, self_view: bool = False):
+    priv = econ.get("privacy") or {}
+    if not self_view and (not priv.get("profile_public", True) or not priv.get("show_activity", True)
+                          or not priv.get("show_online", True) or not priv.get("show_miniapp_presence", True)):
+        return None
+    try:
+        return max(0, int(float(econ.get("miniapp_seen_ts") or 0)))
+    except (ValueError, TypeError, OverflowError):
+        return 0
 
 
 def ensure_social_profile(econ: dict, uid: int | str | None = None) -> dict:
@@ -358,6 +386,7 @@ def public_user(
         "support_until": support_until if support_until > now else 0,
         "custom_title": custom_title,
         "limited_title": __import__("kumar_newyear_event").limited_title(econ),
+        "live_title": __import__("kumar_live").title_for(econ) if (is_self or priv.get("show_achievements", True)) else "",
         "ultra": str(econ.get("os_plan") or "").lower() == "ultra",
         "temp_debuff": temp_debuff,
         "title": title,
@@ -413,6 +442,10 @@ def public_user(
         card["court_wins"] = int(econ.get("court_wins", 0) or 0)
         card["social_achievements"] = list(econ.get("social_achievements") or [])[:40]
         card["social_titles"] = list(econ.get("social_titles") or [])[:40]
+
+    presence = miniapp_presence(econ, self_view=is_self)
+    if presence is not None:
+        card["miniapp_seen_ts"] = presence
 
     show_activity = priv.get("show_activity", True) or is_self or is_admin_viewer
     if show_activity:

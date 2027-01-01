@@ -26,6 +26,7 @@ from kumar_lg_room import (ROLE_SWEEP, ROLE_CONVEYOR, SWAP_SECONDS, LOAD_SECONDS
 from kumar_rooms import GAMES as ROOM_GAMES, capacity as ROOM_CAPACITY
 from kumar_economy import zamut_authority, zamut_profit, EXTRA_ITEMS
 import kumar_newyear_event as NY
+import kumar_live as LIVE
 import kumar_moves as KM
 import kumar_slots as SL
 import kumar_city_life as CL
@@ -126,6 +127,8 @@ class KumarWebApi:
     def __init__(self, B):
         self.B = B
         self.purchase_previews = {}
+        self.live_director = LIVE.DIRECTOR
+        self._presence_save_task = None
         self._rating_cache = {"ts": 0.0, "payload": None}
         self._district_cache = {"ts": 0.0, "payload": None}
 
@@ -300,8 +303,9 @@ class KumarWebApi:
             "donor_theme": identity.get("donor_theme") or "default",
             "donor_label": identity.get("donor_label") or "",
             "status": identity.get("status") or "none", "role": identity.get("role") or "user",
-            "custom_title": identity.get("custom_title") or "", "limited_title": identity.get("limited_title") or "", "temp_debuff": identity.get("temp_debuff") or "",
+            "custom_title": identity.get("custom_title") or "", "limited_title": identity.get("limited_title") or "", "live_title": identity.get("live_title") or "", "temp_debuff": identity.get("temp_debuff") or "",
             "newyear": NY.view(econ), "ultra": bool(identity.get("ultra")),
+            "miniapp_seen_ts": identity.get("miniapp_seen_ts"),
             "god_mode": bool(econ.get("god_mode")), "wanted": int(econ.get("wanted", 0) or 0),
             "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
             "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
@@ -619,9 +623,20 @@ class KumarWebApi:
         await self.B.save_memory_to_storage(reason='Контакты: ' + NPCS[str(body['npc'])]['name'])
         return {'msg': msg, 'npc': Contacts(self.B).view(uid)}
 
+    async def _flush_miniapp_presence(self):
+        # At most one extra batched snapshot per minute for the whole server,
+        # independent of the number of people actively opening the Mini App.
+        await asyncio.sleep(60)
+        await self._save()
+
     async def get_me(self, tg, _):
-        # Открытие приложения не должно каждый раз запускать полное сохранение базы:
-        # сохраняем только если начисления реально что-то поменяли.
+        from kumar_identity import record_miniapp_presence
+        # The authenticated Mini App heartbeat, not Telegram chat messages
+        # or a client-supplied timestamp, updates coarse last-visit presence.
+        if record_miniapp_presence(self._econ(tg), time.time()):
+            task = self._presence_save_task
+            if task is None or task.done():
+                self._presence_save_task = asyncio.create_task(self._flush_miniapp_presence())
         if self.B.accrue_kebab_shops():
             await self._save()
         me = self.snapshot(tg)
@@ -1203,31 +1218,36 @@ class KumarWebApi:
         B = self.B
         viewer = int(tg["id"])
         now = time.time()
-        # shared top list cached 20s; rank computed per viewer
-        if self._rating_cache["payload"] and now - self._rating_cache["ts"] < 20:
-            rows = self._rating_cache["payload"]
-            rank = next((i for i, r in enumerate(rows, 1) if r["id"] == viewer), None)
-            return {"top": rows[:30], "rank": rank, "total": len(rows), "cached": True}
-        rows = []
+        # Shared cache contains strictly public, viewer-neutral rows. Rank all
+        # eligible players using lightweight primitives; resolve only the
+        # visible top 30 profiles/photos (rather than every social profile).
+        payload = self._rating_cache["payload"]
+        if payload is not None and now - self._rating_cache["ts"] < 20:
+            return {"top": payload["top"], "rank": payload["ranks"].get(viewer), "total": len(payload["ranks"]), "cached": True}
+        eligible = []
         for uid, e in B.get_global_data()["economy"].items():
-            if not (isinstance(e, dict) and str(uid).isdigit()):
+            if not (isinstance(e, dict) and str(uid).isdigit() and int(uid) > 0):
                 continue
-            card = public_user(B, uid, viewer_id=viewer, econ=e)
-            if card.get("hidden"):
+            priv = e.get("privacy") if isinstance(e.get("privacy"), dict) else {}
+            if not priv.get("profile_public", True) or not priv.get("show_stats", True):
+                continue
+            eligible.append((int(uid), e, int(e.get("authority", 0) or 0), int(e.get("kebabs", 0) or 0)))
+        eligible.sort(key=lambda r: (r[2], r[3]), reverse=True)
+        ranks = {uid: i for i, (uid, _, _, _) in enumerate(eligible, 1)}
+        rows = []
+        for uid, e, authority, kebabs in eligible[:30]:
+            card = public_user(B, uid, viewer_id=None, econ=e, now=now)
+            if card.get("hidden") or "authority" not in card:
                 continue
             clan = B.get_clan(e.get("clan_id"))
             card.update({
-                "authority": int(e.get("authority", 0) or 0),
-                "balance": int(e.get("balance", 0) or 0) if (viewer == int(uid) or B.is_admin(viewer)) else None,
-                "kebabs": int(e.get("kebabs", 0) or 0),
-                "badges": self._badges(e),
+                "authority": authority, "balance": None, "kebabs": kebabs,
+                "badges": self._badges(e) if (e.get("privacy") or {}).get("show_achievements", True) else [],
                 "clan": (clan.get("emoji") or "🏴") if clan else "",
             })
             rows.append(card)
-        rows.sort(key=lambda r: (int(r.get("authority") or 0), int(r.get("kebabs") or 0)), reverse=True)
-        self._rating_cache = {"ts": now, "payload": rows}
-        rank = next((i for i, r in enumerate(rows, 1) if r["id"] == viewer), None)
-        return {"top": rows[:30], "rank": rank, "total": len(rows)}
+        self._rating_cache = {"ts": now, "payload": {"top": rows, "ranks": ranks}}
+        return {"top": rows, "rank": ranks.get(viewer), "total": len(ranks)}
 
     async def get_district(self, tg, _):
         from kumar_identity import public_user
@@ -1242,8 +1262,8 @@ class KumarWebApi:
             gain = a - int(base.get(uid, a))
             if gain <= 0:
                 continue
-            card = public_user(B, uid, viewer_id=viewer, econ=e)
-            if card.get("hidden"):
+            card = public_user(B, uid, viewer_id=None, econ=e)
+            if card.get("hidden") or "authority" not in card:
                 continue
             card["gain"] = gain
             out.append(card)
@@ -1266,6 +1286,51 @@ class KumarWebApi:
             pts.append({"id": pid, "name": p.get("name", pid), "owner": self._clan_brief(clan),
                         "mine": bool(clan) and p.get("clan_id") == econ.get("clan_id")})
         return {"points": pts, "cost": B.TERRITORY_CAPTURE_COST, "has_clan": bool(B.get_clan(econ.get("clan_id")))}
+
+    async def get_live(self, tg, body):
+        now = self.B.now_local().timestamp()
+        await LIVE.WEEKLY.ensure(self.B, now)
+        await self.live_director.ensure(self.B, now)
+        # Re-read economy and clock after provider request; a player can
+        # join a brigade or the day can roll over while the model responds.
+        return {"live": LIVE.view(self.B, int(tg["id"]), self._econ(tg), self.B.now_local().timestamp(), body.get("token"), body.get("search"))}
+
+    async def act_live(self, tg, body):
+        uid, now = int(tg["id"]), self.B.now_local().timestamp()
+        await LIVE.WEEKLY.ensure(self.B, now)
+        econ = self._econ(tg)
+        try:
+            if body.get("action") == "contribute":
+                msg = LIVE.contribute(self.B, uid, econ, now, body)
+            elif body.get("action") == "join":
+                msg = LIVE.join(self.B, uid, econ, now, body)
+            elif body.get("action") == "join_open":
+                if body.get("confirm") is not True or not isinstance(body.get("clan_id"), str):
+                    raise LIVE.LiveError("Подтверди вступление в выбранную бригаду.")
+                cid = body["clan_id"][:32]
+                if not isinstance(self.B.get_global_data().get("clans", {}).get(cid), dict):
+                    raise LIVE.LiveError("Бригада не найдена.")
+                ok, result = self.B.join_clan(uid, cid)
+                if not ok:
+                    raise LIVE.LiveError(result)
+                msg = "Ты в бригаде! Открой сегодняшнюю главу."
+            elif body.get("action") == "create":
+                if body.get("confirm") is not True:
+                    raise LIVE.LiveError("Подтверди создание бригады за 500 напасов.")
+                name = body.get("name")
+                if not isinstance(name, str) or not 3 <= len(name.strip()) <= 32:
+                    raise LIVE.LiveError("Введи название из 3–32 символов.")
+                ok, result = self.B.create_clan(uid, name)
+                if not ok:
+                    raise LIVE.LiveError(result)
+                msg = "Бригада создана. Добро пожаловать в штаб!"
+            else:
+                raise LIVE.LiveError("Неизвестное действие.")
+        except LIVE.LiveError as exc:
+            raise ApiError(str(exc)) from exc
+        # Acknowledge only after the existing fenced persistence succeeds.
+        await self.B.save_memory_to_storage(force=True, reason="Kumar Live: решение бригады")
+        return {"msg": msg, "live": LIVE.view(self.B, uid, econ, self.B.now_local().timestamp())}
 
     async def get_clans(self, tg, _):
         clans = [self._clan_brief(c) for c in self.B.get_global_data().get("clans", {}).values() if isinstance(c, dict)]
@@ -1599,6 +1664,8 @@ class KumarWebApi:
                 if priv.get(key) != val:
                     priv[key] = val
                     changed.append(key)
+        if changed:
+            self._rating_cache = {"ts": 0.0, "payload": None}
         await self._save()
         return {"msg": "Настройки приватности сохранены." if changed else "Без изменений.", "privacy": priv, "kind": "ok"}
 
@@ -3898,7 +3965,7 @@ def register(app, B):
         status, data = await dispatch(api, limiter, request.method, request.match_info["name"],
                                       request.headers.get("Authorization", ""), body)
         response = reply(data, status)
-        if request.match_info["name"] in ("ultra_agent", "newyear_preview", "ultra_agent_qa"):
+        if request.match_info["name"] in ("ultra_agent", "newyear_preview", "ultra_agent_qa", "live"):
             response.headers["Cache-Control"] = "private, no-store"
         return response
 
@@ -4085,6 +4152,13 @@ def register(app, B):
     app.router.add_get("/launcher-photo", launcher_photo)
     app.router.add_get("/music/{tid}", music_file)
     app.router.add_post("/music_upload", music_upload)
+    async def live_health(request):
+        result = reply(LIVE.health(B, B.now_local().timestamp()))
+        result.headers["Cache-Control"] = "no-store"
+        return result
+
+    app.router.add_get("/api/live_health", live_health)
+
     async def ultra_agent_health(request):
         from kumar_ultra_qa import health
         return web.json_response({"ok":True,"planner":health()},headers={"Cache-Control":"no-store"})

@@ -5193,6 +5193,22 @@ async def cmd_start(message: types.Message):
     update_chat_meta(message)
     if message.from_user:
         econ = get_user_economy(message.from_user.id, message.from_user.first_name)
+        # Signed, expiring LIVE invitation opens a review screen. Never joins
+        # a player automatically from a forwarded /start command.
+        parts = (message.text or "").split(maxsplit=1)
+        if message.chat.type == "private" and len(parts) == 2 and parts[1].startswith("live_"):
+            from kumar_live import invite_target
+            token = parts[1]
+            clan = invite_target(sys.modules[__name__], token, now_local().timestamp())
+            if not clan:
+                await message.answer("Приглашение истекло или бригада заполнена. Попроси новую ссылку.")
+                return
+            if WEBAPP_URL.startswith("https://"):
+                kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                    text="🌆 Посмотреть приглашение в KUMAR LIVE",
+                    web_app=WebAppInfo(url=f"{WEBAPP_URL}/app?live_invite={token}"))]])
+                await message.answer("Тебя пригласили в бригаду KUMAR LIVE. Открой штаб и реши, хочешь ли вступить.", reply_markup=kb)
+                return
         if message.chat.type == "private" and kumar_welcome.needs_welcome(econ):
             kumar_welcome.mark_welcomed(econ)
             await save_memory_to_storage(force=True, reason="Приветствие нового игрока")
@@ -11283,6 +11299,9 @@ async def main():
     ))
     newyear_event_task = asyncio.create_task(NY.watch(sys.modules[__name__],
         can_send=lambda: not INSTANCE_LOST and not WF.is_closed()))
+    import kumar_live
+    live_week_task = asyncio.create_task(kumar_live.watch(sys.modules[__name__],
+        can_run=lambda: not INSTANCE_LOST and not WF.is_closed()))
     import kumar_ultra_qa
     ultra_qa_task = asyncio.create_task(kumar_ultra_qa.provider_probe(sys.modules[__name__]))
     _sync_sushnyak_active()
@@ -11310,7 +11329,9 @@ async def main():
             newyear_event_task.cancel()
         if not ultra_qa_task.done():
             ultra_qa_task.cancel()
-        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, ultra_qa_task, return_exceptions=True)
+        if not live_week_task.done():
+            live_week_task.cancel()
+        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, ultra_qa_task, live_week_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:
