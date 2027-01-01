@@ -95,8 +95,12 @@ class MiniAppMenuTests(unittest.TestCase):
         self.assertNotIn('data-tab=\\"social\\"', self.html)
 
     def test_menu_is_grouped_into_sections(self):
-        for title in ("'Игра'", "'Люди'", "'Мой персонаж'", "'Деньги и статус'", "'Настройки'"):
-            self.assertIn(title, self.html)
+        catalog = self.html.split("function k3Catalog(){", 1)[1].split("const K3_DEFAULT_PINS", 1)[0]
+        for title in ("'Район и люди'", "'Игры и работа'", "'Персонаж'", "'Экономика'", "'Приложения и настройки'"):
+            self.assertIn(title, catalog)
+        for route in ("live", "world", "city", "kumreddit", "contacts", "work", "move", "player", "pay", "shop", "os"):
+            self.assertRegex(catalog, rf"\['{route}',")
+        self.assertIn("if(m.is_admin||m.is_owner)groups.push", catalog)
         self.assertNotIn("build: contacts+player", self.html)
 
 class RetiredStreetEventsTests(unittest.IsolatedAsyncioTestCase):
