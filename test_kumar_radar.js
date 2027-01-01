@@ -6,7 +6,7 @@ vm.createContext(env);
 vm.runInContext(`
 const localStorage={getItem:k=>storage[k],setItem:(k,v)=>storage[k]=v};
 const k3PinKey=()=>'workspace_pins_v1:'+user;
-`+html.slice(html.indexOf('function codeDay()'),html.indexOf('function k4DayStatus()')),env);
+`+html.slice(html.indexOf('let codeCalendar;'),html.indexOf('function k4DayStatus()')),env);
 const {codeBoard,codeFlip,codeSolve,codeState,codeAction}=env;
 // Independent breadth-first enumeration verifies optimal hints across every reachable state.
 const distance=new Map([[0,0]]);
@@ -62,3 +62,31 @@ s.supports_left=0;assert.match(env.tcBattleInfo(s,b).reason,/Лимит/);
 s.supports_left=3;op.attack.people=15;assert.match(env.tcBattleInfo(s,b).reason,/в сборе/);
 op.ends_at=now-1;assert.match(env.tcBattleInfo(s,b).reason,/итоги/);
 console.log('PASS 4096 reachable boards, 4000 daily seeds, streaks, accounts and LIVE priorities');
+// A transient transport failure may retry once. Permission denial must close immediately.
+async function testConnection(){
+ const state=vm.runInContext('TC',env);
+ const base={position:{x:50,y:50},actors:[]};
+ env.S.shell='kumar';env.S.tab='live';
+ env.document={hidden:false};env.sheet=()=>{};env.$=()=>null;
+ state.base=base;
+ const calls=[];
+ let result={ok:false,networkError:true};
+ env.api=async(path,body)=>{calls.push(body?.action);return result};
+ await env.tcSyncBase();
+ assert.equal(state.base,base);assert.equal(state.baseRetry,true);
+ result={ok:true,base};await env.tcSyncBase();assert.equal(state.baseRetry,false);
+ result={ok:false,msg:'Доступ закрыт'};await env.tcSyncBase();
+ assert.equal(state.base,null);assert.equal(calls.at(-1),'leave_base');
+ state.base=base;result={ok:false,networkError:true};
+ await env.tcSyncBase();await env.tcSyncBase();assert.equal(state.base,null);
+ env.document.hidden=true;state.base=base;
+ const count=calls.length;await env.tcSyncBase();assert.equal(calls.length,count);
+ env.document.hidden=false;state.base=null;
+ let respond;
+ env.api=()=>new Promise(resolve=>respond=resolve);
+ const request=env.tcRefresh(true);
+ state.state={newer:true};respond({ok:true,city:{older:true}});await request;
+ assert.equal(state.state.newer,true);
+ console.log('PASS base reconnect, revoked permissions, hidden app and stale city responses');
+}
+testConnection().catch(e=>{console.error(e);process.exitCode=1});

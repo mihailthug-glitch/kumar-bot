@@ -35,9 +35,13 @@ async function tcRefresh(force=false,silent=false){
  TC.loading=true;const snapshot=TC.state;
  const r=await api('live_city');
  TC.loading=false;
- if(TC.state!==snapshot)return;
+ if(TC.state!==snapshot){
+  if(!TC.state&&tcCurrent())return tcRefresh(true);
+  return;
+ }
  if(r.ok&&r.city){TC.state=r.city;TC.error=''}else TC.error=r.msg||'Город недоступен. Попробуй ещё раз.';
- if(tcCurrent()&&!TC.base&&!TC.dialog&&!silent&&!window.KumarCity?.isInteracting?.())render();
+ if(tcCurrent()&&!TC.base&&(!TC.dialog||TC.dialog.kind==='radar')&&!silent&&!window.KumarCity?.isInteracting?.())render();
+ if(tcCurrent()&&TC.dialog?.kind==='radar')tcRadar(TC.dialog.filter);
  if(TC.dialog?.kind==='site'&&r.ok&&r.city&&tcCurrent())tcShowSite(TC.dialog.site);
 }
 async function tcRefreshProgress(){
@@ -133,7 +137,7 @@ function tcMap(){
  const ownHTML=own.map(b=>'<button class="tc-quick" data-tc-site="'+esc(b.id)+'"><span>'+esc(b.emoji)+'</span><b>'+esc(b.name)+'</b><small>'+esc(tcClaimText(b))+'</small></button>').join('');
  const battleHTML=quick.map(b=>'<button class="tc-quick active" data-tc-site="'+esc(b.id)+'"><span>!</span><b>'+esc(b.name)+'</b><small>'+cd(b.operation.ends_at)+'</small></button>').join('');
  return '<section class="tc-hud"><div><small>БРИГАДА</small><b>'+esc(t?.name||'Вольный игрок')+'</b></div><div><small>ЗДАНИЯ</small><b>'+fmt(t?.control_count||0)+'/'+fmt(s.max_control)+'</b></div><div><small>БИТВЫ</small><b>'+fmt(active)+'</b></div></section>'+
- '<section class="tc-city-scene"><div id="city-map" class="tc-map-canvas" aria-label="Интерактивная карта зданий Кумар LIVE"></div><div class="tc-map-top"><span class="tc-map-chip"><i></i> '+(TC.error?'НЕТ СВЯЗИ':'ГОРОД · ОНЛАЙН')+'</span><span class="tc-map-zoom"><button type="button" data-tc-action="zoom-out" class="tc-map-icon" aria-label="Уменьшить карту">−</button><button type="button" data-tc-action="zoom-in" class="tc-map-icon" aria-label="Приблизить карту">+</button><button type="button" data-tc-action="fit" class="tc-map-icon" aria-label="Обзор всей карты">⤢</button></span></div><div class="tc-map-bottom"><span>◈ Крыша · ◆ Владение · ★ База · ! Битва</span><button data-tc-action="sites" class="tc-map-small">Здания</button></div></section>'+
+ '<section class="tc-city-scene"><div id="city-map" class="tc-map-canvas" aria-label="Интерактивная карта зданий Кумар LIVE"></div><div class="tc-map-top"><span class="tc-map-chip" data-stale="'+!!TC.error+'"><i></i> '+(TC.error?'НЕТ СВЯЗИ':'ГОРОД · ОНЛАЙН')+'</span><span class="tc-map-zoom"><button type="button" data-tc-action="zoom-out" class="tc-map-icon" aria-label="Уменьшить карту">−</button><button type="button" data-tc-action="zoom-in" class="tc-map-icon" aria-label="Приблизить карту">+</button><button type="button" data-tc-action="fit" class="tc-map-icon" aria-label="Обзор всей карты">⤢</button></span></div><div class="tc-map-bottom"><span>◈ Крыша · ◆ Владение · ★ База · ! Битва</span><button data-tc-action="sites" class="tc-map-small">Здания</button></div></section>'+
  '<div class="tc-operations"><button class="tc-brief" data-tc-action="brief"><span class="tc-portrait small"><img src="/launcher-photo" alt=""></span><span class="grow"><small>ДОН КУМАР · НА СВЯЗИ</small><b>'+esc(s.daily_done?'Патруль завершён':'Дело на сегодня')+'</b><span>'+esc(s.daily_done?'Ищи битвы на карте':'Сигнальная операция')+'</span></span>'+k2Icon('arrow')+'</button>'+
  (t?.base?'<button class="tc-base-shortcut" data-tc-action="enter-base">'+tcIcon('base')+'<span>Войти в базу</span></button>':'<button class="tc-base-shortcut" data-live-panel="hq">'+tcIcon('team')+'<span>'+(t?'Штаб':'Найти бригаду')+'</span></button>')+'</div>'+
  '<div class="tc-radar-strip">'+tcBtn('◎ Радар · '+active,'radar','','secondary')+tcBtn('Тренировка','practice','','secondary')+'</div>'+
@@ -239,7 +243,7 @@ async function tcChallenge(site,kind,role){
 }
 function tcPuzzleSheet(){
  const p=TC.puzzle;if(!p)return;
- const grid=Array.from({length:9},(_,i)=>'<button type="button" class="tc-cell" data-tc-cell="'+i+'" aria-label="Узел '+(i+1)+'"><span class="tc-cell-ring"></span><b></b></button>').join('');
+ const grid=Array.from({length:9},(_,i)=>'<button type="button" class="tc-cell" data-tc-cell="'+i+'" aria-label="Узел '+(i+1)+'"><span class="tc-cell-ring"></span>'+(p.practice?'<small class="tc-node-no">'+(i+1)+'</small>':'')+'<b></b></button>').join('');
  const title=p.practice?'Тренировка':tcSite(p.site)?.name||'Район',count=p.sequence.length,task=p.rule==='route'?'Запомни маршрут':p.rule==='reverse'?'Обратный сигнал':'Запомни сигналы';
  const slots=Array.from({length:count},(_,i)=>'<i>'+(i+1)+'</i>').join('');
  tcShow({kind:'puzzle',site:p.site},tcDialogHtml(title,'СИГНАЛЬНАЯ ОПЕРАЦИЯ / '+esc(TC_ROLE_NAMES[p.role]||'РОЛЬ'),'<div class="tc-puzzle-status"><b id="tc-puzzle-title">'+esc(task)+'</b><small id="tc-puzzle-hint">'+count+' узла загорятся по очереди.</small></div><div class="tc-puzzle-grid" id="tc-puzzle-grid">'+grid+'</div><div class="tc-puzzle-slots" id="tc-puzzle-slots">'+slots+'</div><div class="tc-puzzle-tools"><button data-tc-action="replay" class="tc-btn secondary sm">Повторить</button><button data-tc-action="reset" class="tc-btn secondary sm">Сбросить</button></div><button data-tc-action="submit" class="tc-btn primary" id="tc-submit" disabled>Закрепить сигнал</button>'));
@@ -304,7 +308,7 @@ function tcBaseView(){
 async function tcEnterBase(){
  if(TC.baseBusy||!tcCurrent())return;TC.baseBusy=true;const epoch=++TC.baseEpoch;
  const r=await api('live_city',{action:'enter_base'});if(epoch!==TC.baseEpoch)return;TC.baseBusy=false;
- if(!tcCurrent()||epoch!==TC.baseEpoch)return;
+ if(!tcCurrent())return;
  if(!r.ok||!r.base){toast(r.msg||'База недоступна','err');return}
  tcCloseDialog();S.livePanel='map';TC.base=r.base;TC.baseLast=Date.now();TC.baseMove=null;scrollTo(0,0);render();
 }
@@ -331,7 +335,7 @@ async function tcSyncBase(){
  if(!TC.base||TC.baseBusy||!tcCurrent()||document.hidden)return;
  TC.baseBusy=true;const epoch=TC.baseEpoch,p=TC.baseMove||TC.base.position;
  const r=await api('live_city',{action:'base_sync',x:p.x,y:p.y});if(epoch!==TC.baseEpoch)return;TC.baseBusy=false;
- if(epoch!==TC.baseEpoch||!TC.base||!tcCurrent())return;
+ if(!TC.base||!tcCurrent())return;
  if(r.networkError&&!TC.baseRetry){
   TC.baseRetry=true;TC.baseLast=Date.now();
   const status=$('.tc-base-status b');if(status)status.textContent='Восстанавливаем связь…';
@@ -358,7 +362,7 @@ function tcStation(id){
 }
 function tcAction(action,d){
  if(action==='radar'||action==='radar-filter')return tcRadar(d.filter);
- if(action==='radar-refresh')return tcRefresh(true).then(()=>{if(tcCurrent()&&TC.dialog?.kind==='radar')tcRadar(TC.dialog.filter)});
+ if(action==='radar-refresh')return tcRefresh(true);
  if(action==='practice')return tcPractice(d.role);
  if(action==='music')return Player.togglePanel(true);
  if(action==='refresh')return Promise.all([tcRefresh(true),loadLive(true)]);
