@@ -864,8 +864,39 @@ body.motion-paused .ny-snow,body.motion-paused .premium-frame,body.motion-paused
 
 .tc-don-link{display:flex;align-items:center;gap:7px;min-height:44px;width:100%;border:1px solid #6ea6ae6e;border-radius:12px;padding:7px 9px;background:#19353b;color:#caede9;text-align:left}.tc-don-link b{font-size:12px;flex:1;min-width:0}.tc-don-link small{font-size:10px;color:#a6cac9}.tc-ai-tag{font-size:9px;white-space:nowrap;color:#c5f7df;border:1px solid #77c8aa77;background:#234b42;padding:2px 5px;border-radius:6px;vertical-align:middle}.tc-ai-rank{width:100%;background:transparent;color:var(--tx);text-align:left}.tc-don-history{display:grid;gap:4px;padding-top:5px}.tc-don-history>b{font-size:13px}.tc-don-history .tc-log-row b{font-size:12px;line-height:1.3}
 </style>
+<style id="kumar-workspace-style">
+#app[data-shell="kumar"] .k3-section{margin:12px 0 7px}
+#app[data-shell="kumar"] .k3-section h2{font-size:16px;letter-spacing:-.02em}
+#app[data-shell="kumar"] .k3-shortcuts{margin:0 0 10px}
+#app[data-shell="kumar"] .k3-shortcuts .k2-tile{min-height:54px;padding:8px;gap:7px}
+#app[data-shell="kumar"] .k3-shortcuts .k2-tile-icon{width:30px;height:30px;font-size:17px}
+#app[data-shell="kumar"] .k3-shortcuts .k2-tile-copy small{display:none}
+#app[data-shell="kumar"] .k3-life,#app[data-shell="kumar"] .k3-profile-tools{margin:9px 0;padding:12px}
+#app[data-shell="kumar"] .k3-life>summary,#app[data-shell="kumar"] .k3-profile-tools>summary{cursor:pointer;min-height:30px;font-weight:750;line-height:1.4;overflow-wrap:anywhere}
+.k3-life>summary span+span{font-size:11px;display:inline-block;margin-left:6px;font-weight:500}
+.k3-life[open]>summary,.k3-profile-tools[open]>summary{margin-bottom:10px}
+#app[data-shell="kumar"] .k3-district{padding:14px 14px 12px;margin:0 0 8px;min-height:0}
+#app[data-shell="kumar"] .k3-district p{font-size:12px;margin:5px 0 0}
+#app[data-tab="district"] .k3-hub-list .k2-tile{min-height:64px}
+#app[data-shell="kumar"] .k3-menu-title{margin:5px 0 10px}
+.k3-menu-hint{display:flex;justify-content:space-between;margin:9px 2px;color:var(--mu);font-size:11px}.k3-menu-hint b{color:var(--lime)}
+#app[data-tab="more"] .k3-menu-group{margin:6px 0;border:1px solid var(--bd);border-radius:16px;background:var(--s1);overflow:hidden}
+.k3-group-head{display:flex;align-items:center;text-align:left;width:100%;min-height:55px;gap:10px;padding:8px 11px;background:transparent;color:var(--tx)}
+.k3-group-head:disabled{opacity:1;cursor:default}.k3-group-head .grow,.k3-menu-row .grow{min-width:0;display:grid;gap:3px}
+.k3-group-head b{font-size:14px;overflow-wrap:anywhere}.k3-group-head small,.k3-menu-row small{color:var(--mu);font-size:11px;line-height:1.25;overflow-wrap:anywhere}
+.k3-group-icon{background:var(--s2);width:34px;height:34px;border-radius:11px;display:grid;place-items:center;flex:none;font-size:20px}
+.k3-group-head svg,.k3-menu-row .more-item svg{width:15px;height:15px;color:var(--mu);flex:none}.k3-group-head[aria-expanded="true"] svg{transform:rotate(90deg)}
+.k3-menu-items{padding:0 7px 7px}
+.k3-menu-row{display:flex;align-items:stretch;gap:6px;border-top:1px solid var(--bd);padding:4px 0}
+#app[data-tab="more"] .k3-menu-row .more-item{flex:1;display:flex;justify-items:initial;align-items:center;gap:8px;text-align:left;padding:6px;min-height:44px;background:transparent!important;border:0!important;box-shadow:none!important}
+#app[data-tab="more"] .k3-menu-row .more-item b{font-size:13px;margin:0}.k3-menu-row .more-icon{flex:none}
+.k3-pin{flex:none;min-width:44px;min-height:44px;background:var(--s2);border:1px solid var(--bd);border-radius:10px;color:var(--mu);font-size:23px}
+.k3-pin[aria-pressed="true"]{color:var(--lime)}
+.k3-menu-group[hidden],.k3-menu-items[hidden],.k3-menu-row[hidden]{display:none!important}
+@media(min-width:490px){.k3-menu-items:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}}
+</style>
 </head><body data-shell="gate">
-<div id="app" data-shell="gate" data-kumar-build="2.0"><div id="top"></div><main id="view"></main></div>
+<div id="app" data-shell="gate" data-kumar-build="2.0" data-workspace-build="3.0"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs" aria-label="Разделы Кумара"><div></div></nav>
 <button id="player-fab" type="button" aria-label="Плеер">🎵</button>
 <div id="player-panel"><div>
@@ -1020,6 +1051,7 @@ window.addEventListener('resize',fitTabs);window.addEventListener('orientationch
 const seg=(key,opts)=>`<div class="seg">${opts.map(o=>`<button data-seg="${key}:${o[0]}" class="${S.sub[key]===o[0]?'on':''}">${o[1]}</button>`).join('')}</div>`;
 const cd=ts=>`<span class="cd" data-end="${ts}"></span>`;
 function tick(){
+  if(document.hidden)return;
   document.querySelectorAll('.cd').forEach(e=>{const s=Math.max(0,Math.floor(e.dataset.end-(Date.now()/1000+S.skew)));e.textContent=s>=3600?`${Math.floor(s/3600)}ч ${Math.floor(s%3600/60)}м`:`${Math.floor(s/60)}м ${String(s%60).padStart(2,'0')}с`});
 }
 setInterval(tick,1000);
@@ -1054,7 +1086,7 @@ function nyHero(){
 function nyBowl(){return `<svg viewBox="0 0 300 210" role="img" aria-label="Миска оливье и ложка"><defs><linearGradient id="nyb" x2="0" y2="1"><stop stop-color="#f8eee0"/><stop offset="1" stop-color="#9ab2a6"/></linearGradient><radialGradient id="nys"><stop stop-color="#f5e1b4"/><stop offset="1" stop-color="#be935c"/></radialGradient></defs><ellipse cx="149" cy="170" rx="112" ry="15" fill="#04130c" opacity=".5"/><path d="M37 99 Q45 178 150 178 Q255 178 263 99Z" fill="url(#nyb)"/><ellipse cx="150" cy="96" rx="113" ry="47" fill="#f3e7d0"/><ellipse cx="150" cy="96" rx="102" ry="37" fill="url(#nys)"/>${Array.from({length:42},(_,i)=>{const a=i*2.399963, r=Math.sqrt((i+.5)/42),x=150+91*r*Math.cos(a),y=96+30*r*Math.sin(a),c=['#dfc975','#65a75c','#e89362','#f7e4c2','#ba7670'][i%5];return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="13" height="9" rx="3" fill="${c}" transform="rotate(${i*37%180} ${x.toFixed(1)} ${y.toFixed(1)})"/>`}).join('')}<g class="ny-spoon" transform="rotate(-27 216 55)"><rect x="208" y="12" width="14" height="91" rx="7" fill="#dce8e7" stroke="#698a86" stroke-width="2"/><ellipse cx="215" cy="113" rx="24" ry="33" fill="#dce8e7" stroke="#698a86" stroke-width="2"/><ellipse cx="215" cy="113" rx="17" ry="24" fill="#b5cfca"/></g></svg>`}
 function viewOlivier(back){if(!nyActive())return back+`<div class="card">Ивент завершён.</div>`;const n=S.me.newyear,ready=Number(n.ready_at)||0,remain=Math.max(0,Math.ceil(ready-(Date.now()/1000+S.skew))),done=n.spoons>=n.spoon_limit;return back+`<section class="ny-hero ny-game ${remain?'ny-eating':''}"><span class="ny-kicker">НОВОГОДНИЙ ДВИЖ</span><h1>Оливье от Дона</h1><p>Одна ложка = +1 000 напасов</p><div class="ny-bowl">${nyBowl()}</div><div class="ny-spoons">${Array.from({length:10},(_,i)=>`<span class="${i<n.spoons?'on':''}"></span>`).join('')}</div><b>${n.spoons}/10 ложек сегодня</b>${ready?`<div id="ny-countdown" class="ny-timer">${remain?remain+' сек':'Готово!'}</div>`:''}<button class="btn" data-ny-play="${ready?'claim':'start'}" ${done||remain?'disabled':''}>${done?'На сегодня всё!':remain?'Едим…':ready?'Забрать +1 000':'🥄 Съесть ложку'}</button><p>Лимит: 10 ложек в сутки · 10 секунд на ложку</p></section>`}
 async function nyPlay(action){if(S.busy||S.nyWorking)return;S.nyWorking=true;try{const r=await act('newyear',{action});if(S.tab==='home'||(S.tab==='move'&&S.sub.move==='olivier'))render();}finally{S.nyWorking=false}}
-function nyTick(){if(!S.me?.newyear)return;const phase=nyTheme();if(S.nyPhase!==undefined&&S.nyPhase!==phase){S.nyPhase=phase;if(!phase&&S.tab==='move'&&S.sub.move==='olivier')S.sub.move='';render();refreshBalance()}else S.nyPhase=phase;if(!phase||S.tab!=='move'||S.sub.move!=='olivier'||document.hidden)return;const n=S.me.newyear,ready=Number(n.ready_at)||0;if(!ready)return;const left=Math.max(0,Math.ceil(ready-(Date.now()/1000+S.skew))),el=document.getElementById('ny-countdown');if(el)el.textContent=left?left+' сек':'Готово!';if(!left&&!S.nyWorking&&!S.busy){const button=document.querySelector('[data-ny-play="claim"]');if(button){button.disabled=false;button.textContent='Забрать +1 000'}if(S.nyAuto!==ready){S.nyAuto=ready;nyPlay('claim')}}}
+function nyTick(){if(document.hidden||!S.me?.newyear)return;const phase=nyTheme();if(S.nyPhase!==undefined&&S.nyPhase!==phase){S.nyPhase=phase;if(!phase&&S.tab==='move'&&S.sub.move==='olivier')S.sub.move='';render();refreshBalance()}else S.nyPhase=phase;if(!phase||S.shell!=='kumar'||S.tab!=='move'||S.sub.move!=='olivier')return;const n=S.me.newyear,ready=Number(n.ready_at)||0;if(!ready)return;const left=Math.max(0,Math.ceil(ready-(Date.now()/1000+S.skew))),el=document.getElementById('ny-countdown');if(el)el.textContent=left?left+' сек':'Готово!';if(!left&&!S.nyWorking&&!S.busy){const button=document.querySelector('[data-ny-play="claim"]');if(button){button.disabled=false;button.textContent='Забрать +1 000'}if(S.nyAuto!==ready){S.nyAuto=ready;nyPlay('claim')}}}
 
 /* KUMAR LIVE: no polling, no external assets, no animated background loop. */
 const LIVE_INVITE=NY_PREVIEW?'':(new URLSearchParams(location.search).get('live_invite')||'');
@@ -1201,19 +1233,21 @@ function viewHome(){
   const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,p=m.pet||{};
   const pct=k2Percent(m.title_pct),questPct=q?k2Percent(q.completed?100:100*(q.progress||0)/Math.max(1,q.target||0)):0;
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
-  return `${nyHero()}${liveTeaser()}<section class="k2-welcome card ${frameCls} ${m.ultra&&nyReleased()?'ultra-frame':''}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><button type="button" class="ava k2-avatar-edit ${donorCls(m)}" data-avatar-edit="1" aria-label="Изменить аватарку">${m.identity?.avatar_photo?socialAvatar(m.identity):esc((m.name||'К')[0].toUpperCase())}<i>✎</i></button><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
+  return `${nyHero()}<section class="k2-welcome card ${frameCls} ${m.ultra&&nyReleased()?'ultra-frame':''}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><button type="button" class="ava k2-avatar-edit ${donorCls(m)}" data-avatar-edit="1" aria-label="Изменить аватарку">${m.identity?.avatar_photo?socialAvatar(m.identity):esc((m.name||'К')[0].toUpperCase())}<i>✎</i></button><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
   ${m.ultra&&nyReleased()?'<section class="card ultra-center k2-ultra-small"><div><h3>◈ ULTRA SPACE</h3><small>ИИ · автоматизации · сейф</small></div><button class="btn alt" data-shell="os" aria-label="Открыть Ultra Space">Открыть →</button></section>':''}
   <div class="k2-section-title"><h2>Сегодня</h2><span>${free?'Подгон доступен':'Твой прогресс'}</span></div>
   ${m.police?'<div class="card k2-alert"><h3>🚨 Облава</h3><button class="btn alt" data-tab="move">Открыть событие</button></div>':''}
   <div class="k2-today"><div class="card k2-daily"><span class="k2-tile-icon">🎁</span><h3>Ежедневный подгон</h3><p class="mu">${free?'До 10 000 напасов':'Следующий через '+cd(m.free_ts)}</p><button class="btn" data-do="free" ${free?'':'disabled'}>${free?'Забрать':'Получено'}</button></div><div class="card k2-quest"><span class="k2-tile-icon">🎯</span><h3>Квест дня</h3>${q?`<p class="mu">${esc(q.desc)}</p><div class="bar"><div style="width:${questPct}%"></div></div><small>${q.completed?'✓ Выполнен':`${fmt(q.progress)}/${fmt(q.target)} · ${fmt(q.reward_napas)} 🚬`}</small>`:'<p class="mu">Нет активного квеста</p>'}</div></div>
   ${window._goldRain?`<div class="card k2-alert"><h3>🌧️ Золотой дождь!</h3><p>+${fmt(window._goldRain.amount||0)} напасов</p><button class="btn" data-claim-rain>Забрать</button></div>`:''}
-  <div class="k2-section-title"><h2>Быстрый доступ</h2><span>Всё под рукой</span></div><div class="k2-quick-grid">${k2Tile('data-open-ranking="1"','🏆','Топ игроков','Рейтинг района')}${k2Tile('data-tab="work"','💼','Работа','Смены и заработок')}${k2Tile('data-more="pay"','💸','Кошелёк','Переводы')}${k2Tile('data-tab="player"','👥','Люди','Профиль и поиск')}${k2Tile('data-tab="shop"','🛒','Магазин','Предметы и рынок')}${k2Tile('data-shell="os"','◈','Kumar OS','Личная система')}</div>
-  <div class="k2-section-title"><h2>Твоя жизнь</h2><button class="k2-text-action" data-tab="more">Все разделы →</button></div>
+  ${k3HomeShortcuts()}
+  ${liveTeaser()}
+  <details class="card k3-life" data-k3-fold="home-life"><summary><span>Мой персонаж</span><span class="mu">Питомец · имущество</span></summary>
   <div class="card row"><div class="em">🐾</div><div class="grow"><h3>${esc(p.name||'Питомец')} · ур. ${fmt(p.level||1)}</h3><div class="bar" style="margin:6px 0"><div style="width:${k2Percent(100-(p.hunger||0))}%"></div></div><span class="mu">Сытость ${k2Percent(100-(p.hunger||0))}% · +${fmt(p.bonus)}% к замуту</span></div><button class="btn sm" data-do="pet_feed">🥙 60</button></div>
   ${m.kebab_shop?`<button class="k2-tile k2-wide" data-more="business"><span class="k2-tile-icon">🥙</span><span class="k2-tile-copy"><b>Твоя кебабная</b><small>+${fmt(m.kebab_shop.napas)} 🚬 · +${fmt(m.kebab_shop.auth)} 🔥 / час</small></span>${k2Icon('arrow')}</button>`:''}
-  <details class="card k2-details"><summary>Инвентарь и гараж <span class="mu">${(m.badges||[]).length}</span></summary><div>${(m.badges||[]).map(b=>`<span class="tag">${esc(b)}</span>`).join('')||'<p class="mu">Инвентарь пуст</p>'}</div>${(m.garage||[]).map(c=>`<p>🚘 ${esc(c.name)} · ${esc(c.rarity)} · ${fmt(c.wait)} сек. · +${fmt(c.auth)} 🔥 ${c.broken?'🔧 сломана':''}</p>`).join('')}<p class="mu">Кебабов съедено: ${fmt(m.kebabs)} · Репутация: ${fmt(m.reputation)}</p><button class="btn alt" data-tab="shop">В магазин</button></details>`;
+  <details class="card k2-details" data-k3-fold="home-inventory"><summary>Инвентарь и гараж <span class="mu">${(m.badges||[]).length}</span></summary><div>${(m.badges||[]).map(b=>`<span class="tag">${esc(b)}</span>`).join('')||'<p class="mu">Инвентарь пуст</p>'}</div>${(m.garage||[]).map(c=>`<p>🚘 ${esc(c.name)} · ${esc(c.rarity)} · ${fmt(c.wait)} сек. · +${fmt(c.auth)} 🔥 ${c.broken?'🔧 сломана':''}</p>`).join('')}<p class="mu">Кебабов съедено: ${fmt(m.kebabs)} · Репутация: ${fmt(m.reputation)}</p><button class="btn alt" data-tab="shop">В магазин</button></details></details>`;
 }
-function viewDistrictHub(){return `<section class="k2-district-hero"><div class="k2-eyebrow">KUMAR / РАЙОН</div><h1>Твой мир.</h1><p>Управляй районом, объединяйся с друзьями и осваивай город.</p></section><div class="k2-section-title"><h2>Твой район</h2></div>${liveTeaser()}<div class="k2-hub-list">${k2Tile('data-tab="world"','🌍','Kumar World','Прогулки, дом, инвентарь и жители')}${k2Tile('data-tab="city"','🏆','Рейтинг и бригады','Территории, игроки и командная жизнь')}${k2Tile('data-tab="kumreddit"','🍊','Kumreddit','Посты, новости и обсуждения')}${k2Tile('data-tab="contacts"','📇','Контакты','Диалоги, гараж и знакомые')}${k2Tile('data-more="fun"','🏘️','Жизнь района','Хата, газета, суд и коллекции')}</div>`}
+function viewDistrictHub(){return `<section class="k2-district-hero k3-district"><h1>Твой мир.</h1><p>Город, люди и жизнь района.</p></section>${liveTeaser()}<div class="k2-section-title k3-section"><h2>Город</h2></div><div class="k2-hub-list k3-hub-list">${['world','city','fun'].map(k3Tile).join('')}</div><div class="k2-section-title k3-section"><h2>Сообщество</h2></div><div class="k2-hub-list k3-hub-list">${['kumreddit','contacts','players'].map(k3Tile).join('')}</div>`}
+
 
 function viewMove(){
   const m=S.me,z=m.zamut,zs=S.z,c=S.c;
@@ -1626,7 +1660,7 @@ function viewPlayer(){
   const title=own?'Мой профиль':'Профиль игрока';
   const search=own?`<section class="card k2-search"><h3>Найти игрока</h3><form id="k2-player-search-form" class="search-box"><input id="player-search" aria-label="Ник или ID игрока" placeholder="Ник или ID игрока" maxlength="40" value="${esc(S.playerSearch||'')}"><button type="submit" class="btn alt sm">Найти</button></form><div id="k2-player-results">${renderSearchResults()}</div></section>`:'';
   const profile=`<div id="k2-player-profile-content">${renderPlayerProfileContent()}</div>`;
-  return `<div class="k2-section-title"><h1>${title}</h1>${!own?'<button class="k2-text-action" data-tab="player">Мой профиль</button>':''}</div>${profile}${own?`<div class="k2-quick-grid">${k2Tile('data-more="name"','🏷️','Ник','Изменить имя')}${k2Tile('data-more="appearance"','🎨','Стиль','Темы и значки')}${k2Tile('data-open-privacy="1"','🔒','Приватность','Видимость данных')}${k2Tile('data-tab="profile"','🍊','Kumreddit','Личная страница')}</div>${search}`:''}`;
+  return `<div class="k2-section-title"><h1>${title}</h1>${!own?'<button class="k2-text-action" data-tab="player">Мой профиль</button>':''}</div>${profile}${search}${own?`<details class="card k3-profile-tools" data-k3-fold="profile-tools"><summary>Настройки профиля</summary><div class="k2-quick-grid">${k2Tile('data-more="name"','🏷️','Ник','Изменить имя')}${k2Tile('data-more="appearance"','🎨','Стиль','Темы и значки')}${k2Tile('data-open-privacy="1"','🔒','Приватность','Видимость данных')}${k2Tile('data-tab="profile"','🍊','Kumreddit','Личная страница')}</div></details>`:''}`;
 }
 
 function renderGamesBlock(g){
@@ -1664,7 +1698,7 @@ function renderGameProfileCard(){
     ${g.authority!=null?`<div class="game-profile-stats"><div class="stat"><span>Авторитет</span><b>🔥 ${fmt(g.authority)}</b></div><div class="stat"><span>Репутация</span><b>${g.reputation!=null?fmt(g.reputation):'—'}</b></div><div class="stat"><span>Замуты</span><b>${g.zamuts_done!=null?fmt(g.zamuts_done):'—'}</b></div><div class="stat"><span>Дуэли</span><b>${g.duels_won!=null?fmt(g.duels_won):'—'}</b></div></div>`:'<p class="mu">Статистика скрыта настройками приватности.</p>'}
     ${g.clan?`<p class="mu" style="margin-top:8px">${clanBadge(g.clan.badge||{emoji:g.clan.emoji})} ${esc(g.clan.name||'')}</p>`:''}
     ${g.authority!=null&&g.games?`<details class="tc-details"><summary>Игры и достижения</summary>${renderGamesBlock(g)}</details>`:''}
-    ${isSelf?`<button class="btn alt sm" style="margin-top:10px" data-open-privacy="1">🔒 Настройки приватности</button>`:''}
+    ${isSelf&&S.tab!=='player'?`<button class="btn alt sm" style="margin-top:10px" data-open-privacy="1">🔒 Настройки приватности</button>`:''}
   </div>`;
 }
 
@@ -1812,21 +1846,96 @@ function viewMore(){
   if(s==='titles')return `<div class="card"><h2>🏆 Титулы</h2>${m.titles.map(([t,n])=>`<div class="item"><div class="grow">${m.authority>=t?'✅':'🔒'} <b>${esc(n)}</b></div><span class="mu">от ${fmt(t)}${t?` · награда ${fmt((m.titles.findIndex(x=>x[0]===t))*500)} 🚬`:""}</span></div>`).join('')}</div><button class="btn alt" data-more="">← Назад</button>`;
   if(s==='name')return `<div class="card"><h2>🏷 Игровой ник</h2><input id="nick" maxlength="24" value="${esc(m.nickname)}" placeholder="Новый ник"><button class="btn" style="margin-top:10px" data-do="name">Сохранить</button></div><button class="btn alt" data-more="">← Назад</button>`;
   if(s==='pet'||s==='players')return viewGameplay();
-  const menu = [
-    ['Игра',[['district','🌆','Район','Kumar World, LIVE, рейтинг и бригады','tab'],['shop','🛒','Магазин','Предметы и чёрный рынок','tab'],['players','👥','Игроки','Союзы, задания и охота'],['duels','⚔️','Дуэли','Вызовы и принятие'],['fun','🏘','Жизнь района','Хата, газета, суд, коллекции']]],
-    ['Люди',[['player','👤','Мой профиль','Карточка, поиск и рекомендации','tab'],['kumreddit','🍊','Kumreddit','Лента района','tab'],['contacts','📇','Контакты','Личные диалоги','tab']]],
-    ['Мой персонаж',[['pet','🐾','Питомец',p.name],['business','🥙','Кебабная','Улучшения, найм и зарплаты'],['titles','🏆','Титулы',m.title],['appearance','🎨','Оформление','Значки и темы'],['name','🏷','Игровой ник',m.name]]],
-    ['Деньги и статус',[['pay','💸','Переводы','Напасы другому игроку'],['history','📜','История баланса','Начисления и списания'],['privileges','👑','Привилегии','VIP / PREMIUM и бонусы'],['donate','💎','Kumar Donate','Уровни поддержки','donate']]],
-    ['Настройки',[['privacy','🔒','Приватность','Кто видит твой профиль','privacy'],['os','◈','Kumar OS','Личные инструменты и автоматизации','shell'],['apk','⬇','Jarviss','Скачать приложение Android','apk'],['gate','⌂','Лаунчер','Все продукты Kumar','shell']]]
-  ];
-  if(m.is_admin||m.is_owner)menu.push(['Управление',[['admin',m.is_owner?'👑':'🛡️',m.is_owner?'Панель Owner / Admin':'Админ-панель','Статусы, God Mode, анонсы']]]);
-  const moreAttr=r=>r[4]==='tab'?`data-tab="${r[0]}"`:r[4]==='privacy'?'data-open-privacy="1"':r[4]==='shell'?`data-shell="${r[0]}"`:r[4]==='donate'?'data-donate-open="1"':r[4]==='apk'?'data-apk-open="1"':`data-more="${r[0]}"`;
-  return `<div class="k2-section-title"><h1>Меню</h1><span>КУМАР 2.0</span></div><div class="k2-menu-search">${k2Icon('search')}<input id="k2-menu-search" aria-label="Поиск раздела" placeholder="Найти раздел" value="${esc(S.menuQuery||'')}" maxlength="60" autocomplete="off"></div><div id="k2-menu-list">${menu.map(([t,items])=>`<section class="k2-menu-group" data-k2-menu-group><h2 class="os-cat-title">${t}</h2><div class="more-grid">${items.map(r=>`<button class="more-item" ${moreAttr(r)} data-k2-menu-item><div class="more-icon">${r[1]}</div><div class="grow"><b>${r[2]}</b><div class="mu">${esc(r[3])}</div></div><span class="chev">›</span></button>`).join('')}</div></section>`).join('')}</div><p id="k2-menu-empty" class="card" hidden>Раздел не найден. Попробуй другое слово.</p>`;
+  return k3Menu();
+}
+// A single catalog for Home, District and Menu. Entries only open existing screens;
+// favorites never save balances, profiles, credentials or execute game actions.
+function k3Catalog(){
+ const m=S.me||{},p=m.pet||{};
+ const groups=[
+  ['world','Район и люди','🌆',[
+   ['live','🌆','Kumar LIVE','Бригады, территории, город','tab','битва клан команда кумаргород'],
+   ['world','🌍','Kumar World','Дом, инвентарь, прогулки','tab','мир жильё карта'],
+   ['city','🏆','Рейтинг и бригады','Игроки и территории','tab','топ авторитет кланы'],
+   ['kumreddit','🍊','Kumreddit','Посты и обсуждения','tab','соцсеть лента новости'],
+   ['contacts','📇','Контакты','Личные диалоги','tab','друзья чат сообщения'],
+   ['players','👥','Игроки','Союзы, задания и охота','','союз поиск'],
+   ['fun','🏘','Жизнь района','Хата, газета, суд, коллекции','','события']]],
+  ['play','Игры и работа','🎮',[
+   ['work','💼','Работа','Склад, LG, смены','tab','заработок труд коробки подметальщик'],
+   ['move','🎮','Движ','Игровые режимы','tab','замут нарды дурак crash mines slots рулетка'],
+   ['duels','⚔️','Дуэли','Вызовы и принятие','','сражение']]],
+  ['character','Персонаж','👤',[
+   ['player','👤','Мой профиль','Карточка, поиск и рекомендации','tab','аватар аккаунт люди'],
+   ['pet','🐾','Питомец',p.name||'Уход и развитие','','животное корм'],
+   ['titles','🏆','Титулы',m.title||'Прогресс','','звание'],
+   ['appearance','🎨','Оформление','Значки и темы','','стиль дизайн'],
+   ['name','🏷','Игровой ник',m.name||'Изменить имя','','никнейм имя']]],
+  ['wallet','Экономика','💳',[
+   ['pay','💸','Переводы','Напасы другому игроку','','кошелёк платежи'],
+   ['history','📜','История баланса','Начисления и списания','','операции транзакции'],
+   ['shop','🛒','Магазин','Предметы и чёрный рынок','tab','покупки рынок инвентарь'],
+   ['business','🥙','Кебабная','Улучшения, найм и зарплаты','','бизнес доход'],
+   ['privileges','👑','Привилегии','VIP / PREMIUM и бонусы','','статус'],
+   ['donate','💎','Kumar Donate','Уровни поддержки','donate','донат звёзды stars']]],
+  ['system','Приложения и настройки','◈',[
+   ['privacy','🔒','Приватность','Кто видит твой профиль','privacy','безопасность настройки'],
+   ['os','◈','Kumar OS','Личные инструменты и автоматизации','shell','ultra ии агент'],
+   ['apk','⬇','Jarviss','Скачать приложение Android','apk','мессенджер apk'],
+   ['gate','⌂','Лаунчер','Все продукты Kumar','shell','главное меню']]]
+ ];
+ if(m.is_admin||m.is_owner)groups.push(['admin','Управление','🛡️',[['admin',m.is_owner?'👑':'🛡️',m.is_owner?'Панель Owner / Admin':'Админ-панель','Статусы, God Mode, анонсы','','админ модерация']]]);
+ return groups;
+}
+const K3_DEFAULT_PINS=['work','pay','player','shop'],K3_MAX_PINS=4;
+function k3Entries(){return k3Catalog().flatMap(g=>g[3])}
+function k3CanPin(r){return !!r&&!['admin','gate','privacy','apk','donate'].includes(r[0])}
+function k3PinKey(){const id=String(S.me?.id??'');return !NY_PREVIEW&&/^\d+$/.test(id)&&Number(id)>0?'kumar_workspace_pins_v1:'+id:null}
+function k3Pins(){
+ const key=k3PinKey(),entries=k3Entries();
+ let raw=K3_DEFAULT_PINS;
+ if(key)try{const saved=JSON.parse(localStorage.getItem(key));if(Array.isArray(saved))raw=saved}catch(e){}
+ return [...new Set(raw.filter(id=>typeof id==='string'&&k3CanPin(entries.find(r=>r[0]===id))))].slice(0,K3_MAX_PINS);
+}
+function k3TogglePin(id){
+ const key=k3PinKey(),r=k3Entries().find(x=>x[0]===id);if(!key||!k3CanPin(r))return;
+ let pins=k3Pins();
+ if(pins.includes(id))pins=pins.filter(x=>x!==id);
+ else if(pins.length>=K3_MAX_PINS){toast('До 4 закреплений. Сними одну звезду.','err');return}
+ else pins.push(id);
+ try{localStorage.setItem(key,JSON.stringify(pins))}catch(e){toast('Не удалось сохранить настройку','err');return}
+ document.querySelectorAll('[data-k3-pin]').forEach(b=>{const on=pins.includes(b.dataset.k3Pin);b.setAttribute('aria-pressed',String(on));b.textContent=on?'★':'☆';const e=k3Entries().find(r=>r[0]===b.dataset.k3Pin);b.setAttribute('aria-label',(on?'Открепить ':'Закрепить ')+(e?.[2]||''))});
+ const count=$('#k3-pin-count');if(count)count.textContent=pins.length+'/'+K3_MAX_PINS;
+}
+function k3Attr(r){return r[4]==='tab'?`data-tab="${r[0]}"`:r[4]==='privacy'?'data-open-privacy="1"':r[4]==='shell'?`data-shell="${r[0]}"`:r[4]==='donate'?'data-donate-open="1"':r[4]==='apk'?'data-apk-open="1"':`data-more="${r[0]}"`}
+function k3Tile(id){
+ const r=k3Entries().find(x=>x[0]===id);
+ return r?k2Tile(k3Attr(r),r[1],esc(r[2]),esc(r[3])):'';
+}
+function k3HomeShortcuts(){
+ const pins=k3Pins();
+ return `<div class="k2-section-title k3-section"><h2>Быстрый доступ</h2><button class="k2-text-action" data-tab="more">Настроить →</button></div><div class="k2-quick-grid k3-shortcuts">${pins.map(k3Tile).join('')||'<p class="mu">Закрепи нужные разделы в меню.</p>'}</div>`;
+}
+function k3Menu(){
+ const pins=k3Pins(),q=S.menuQuery||'';
+ return `<div class="k2-section-title k3-menu-title"><h1>Меню</h1></div><div class="k2-menu-search">${k2Icon('search')}<input id="k2-menu-search" aria-label="Поиск раздела" placeholder="Поиск по приложению" value="${esc(q)}" maxlength="60" autocomplete="off"></div>
+ <div class="k3-menu-hint"><span>★ Закрепления на главной</span><b id="k3-pin-count">${pins.length}/${K3_MAX_PINS}</b></div>
+ <div id="k2-menu-list">${k3Catalog().map(([key,title,icon,items])=>`<section class="k2-menu-group k3-menu-group" data-k2-menu-group data-k3-group="${key}">
+ <button type="button" class="k3-group-head" data-k3-category="${key}" aria-expanded="false" aria-controls="k3-group-${key}"><span class="k3-group-icon">${icon}</span><span class="grow"><b>${title}</b><small>${items.length} разделов</small></span>${k2Icon('arrow')}</button>
+ <div id="k3-group-${key}" class="k3-menu-items" hidden>${items.map(r=>`<div class="k3-menu-row" data-k3-menu-row data-k3-search="${esc([title,r[2],r[3],r[5]].join(' '))}"><button type="button" class="more-item" ${k3Attr(r)} data-k2-menu-item><span class="more-icon">${r[1]}</span><span class="grow"><b>${esc(r[2])}</b><small>${esc(r[3])}</small></span>${k2Icon('arrow')}</button>${k3CanPin(r)&&k3PinKey()?`<button type="button" class="k3-pin" data-k3-pin="${r[0]}" aria-pressed="${pins.includes(r[0])}" aria-label="${pins.includes(r[0])?'Открепить':'Закрепить'} ${esc(r[2])}">${pins.includes(r[0])?'★':'☆'}</button>`:''}</div>`).join('')}</div></section>`).join('')}</div>
+ <p id="k2-menu-empty" class="card" role="status" hidden>Раздел не найден. Попробуй другое слово.</p>`;
 }
 function filterMenu(query){
-  const q=String(query||'').trim().toLocaleLowerCase('ru');let shown=0;
-  document.querySelectorAll('[data-k2-menu-group]').forEach(group=>{let n=0;group.querySelectorAll('[data-k2-menu-item]').forEach(item=>{const match=!q||item.textContent.toLocaleLowerCase('ru').includes(q)||group.querySelector('h2').textContent.toLocaleLowerCase('ru').includes(q);item.hidden=!match;if(match)n++});group.hidden=!n;shown+=n});
-  const empty=$('#k2-menu-empty');if(empty)empty.hidden=shown!==0;
+ const norm=v=>String(v||'').trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
+ const tokens=norm(query).split(/\s+/).filter(Boolean);let shown=0;
+ document.querySelectorAll('[data-k2-menu-group]').forEach(group=>{
+  let n=0;group.querySelectorAll('[data-k3-menu-row]').forEach(row=>{const match=tokens.every(t=>norm(row.dataset.k3Search).includes(t));row.hidden=!match;if(match)n++});
+  group.hidden=!n;shown+=n;
+  const open=!!n&&(tokens.length>0||S.k3Category===group.dataset.k3Group);
+  const head=group.querySelector('[data-k3-category]');head.setAttribute('aria-expanded',String(open));head.disabled=tokens.length>0;
+  group.querySelector('.k3-menu-items').hidden=!open;
+ });
+ const empty=$('#k2-menu-empty');if(empty)empty.hidden=shown!==0;
 }
 
 function whLabel(w){return !w.shift_active?'▶ Начать смену':w.stage==='deliver'?'📦 Доставить коробку':'✋ Забрать коробку'}
@@ -1923,6 +2032,9 @@ document.addEventListener('visibilitychange',()=>{
 });
 function render(){
   if(!S.me)return;
+  const foldOwner=String(S.me.id);
+  if(S.k3FoldOwner!==foldOwner){S.k3FoldOwner=foldOwner;S.k3Folds={};S.k3Category=''}
+  else document.querySelectorAll('[data-k3-fold]').forEach(el=>{S.k3Folds[el.dataset.k3Fold]=el.open});
   if(!tcCurrent()&&(TC.base||TC.baseBusy))tcExitBase();
   if(!tcCurrent()&&TC.dialog)tcCloseDialog();
   if(NY_PREVIEW&&!document.getElementById('ny-preview-banner')){
@@ -1965,7 +2077,7 @@ function render(){
   $('#tabs').style.display='';
   $('#top').style.display='';
   if($('#player-fab'))$('#player-fab').style.display=NY_PREVIEW||S.tab==='live'?'none':'';
-  $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=(VIEWS[S.tab]||viewHome)();kNavigationMotion();if(S.tab!=='live'&&!TABS.some(t=>t[0]===S.tab))$('#view').insertAdjacentHTML('afterbegin',`<button class="k2-back" data-back="1">${k2Icon('back')} Назад</button>`);if(S.tab==='more'&&!S.sub.more)filterMenu(S.menuQuery||'');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>{k2Mount3D('warehouse')},0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}if(S.tab==='move'&&S.sub.move==='roulette')setTimeout(()=>k2Mount3D('roulette'),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();if(S.tab==='world'&&S.worldRoom)setTimeout(()=>{bindRoomJoystick();rtRenderRoomActors()},0);const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
+  $('#view').classList.toggle('no-anim',S.tab==='evo'&&S.evoQuiet===true);$('#view').innerHTML=(VIEWS[S.tab]||viewHome)();document.querySelectorAll('[data-k3-fold]').forEach(el=>{el.open=!!S.k3Folds[el.dataset.k3Fold]});kNavigationMotion();if(S.tab!=='live'&&!TABS.some(t=>t[0]===S.tab))$('#view').insertAdjacentHTML('afterbegin',`<button class="k2-back" data-back="1">${k2Icon('back')} Назад</button>`);if(S.tab==='more'&&!S.sub.more)filterMenu(S.menuQuery||'');if(inWarehouse()){needWarehouse();window.KumarWarehouse?.setRoom?.(S.sub.mode==='multi'?S.whRoom:null);setTimeout(()=>{k2Mount3D('warehouse')},0)}if(inLg()){setTimeout(()=>window.KumarLG?.mount?.(),0)}if(S.tab==='move'&&S.sub.move==='roulette')setTimeout(()=>k2Mount3D('roulette'),0);if(S.tab==='evo'&&S.evo&&(S.evoTab||'city')==='city'){window.__KUMAR_EVO_SEL=S.evoSel;window.__KUMAR_EVO_NPC_SEL=S.evoNpc;setTimeout(()=>window.KumarCity?.mount?.({...S.evo,cl:S.cl}),0)}if((S.tab==='more'&&['pet','players'].includes(S.sub.more))||(S.tab==='city'&&S.sub.city==='clans'))$('#view').insertAdjacentHTML('afterbegin','<button class="btn alt" style="margin-bottom:12px" data-refresh="1">🔄 Обновить</button>');tabs();tick();if(S.tab==='world'&&S.worldRoom)setTimeout(()=>{bindRoomJoystick();rtRenderRoomActors()},0);const chat=$('#npc-chat');if(chat)chat.scrollTop=chat.scrollHeight;
   if(['kumreddit','profile'].includes(S.tab)&&!S.data.social&&!S.socialLoading){S.socialLoading=true;refreshSocial().finally(()=>S.socialLoading=false)}
   if(S.tab==='live'){if(!S.live&&!S.liveLoading&&!S.liveError)loadLive();if(!TC.state&&!TC.loading&&!TC.error)tcRefresh();setTimeout(tcMount,0)}
   if(S.tab==='contacts')need('contacts','contacts');
@@ -2104,6 +2216,8 @@ document.addEventListener('click',async e=>{
     const allowed=(d.shell&&['gate','kumar','os'].includes(d.shell))||['home','move'].includes(d.tab)||['home','themes','ultra_agent'].includes(d.osView)||d.gateMotion!==undefined||d.osFold!==undefined||d.nyCollapse!==undefined||d.nyOpen!==undefined||d.nyPresent!==undefined||d.nyPresentArt!==undefined||d.nyPlay!==undefined||d.nyReset!==undefined||d.moveGame===''||d.moveGame==='olivier'||d.uaQa!==undefined||d.uaAccess!==undefined||d.uaAction!==undefined||d.uaExample!==undefined||d.uaStop!==undefined||d.v4==='theme'||d.back!==undefined;
     if(!allowed){e.preventDefault();toast('В предпросмотре это действие отключено','err');return}
   }
+  if(d.k3Pin!==undefined){k3TogglePin(d.k3Pin);return}
+  if(d.k3Category!==undefined){if((S.menuQuery||'').trim())return;S.k3Category=S.k3Category===d.k3Category?'':d.k3Category;filterMenu('');return}
   if(d.cityPage!==undefined){(S.cityPages||(S.cityPages={}))[S.sub.city]=Math.max(0,Number(d.cityPage)||0);render();return}
   if(d.avatarEdit!==undefined){quickAvatarEdit();return}
   if(d.avatarSave!==undefined){await quickAvatarSave(false);return}
@@ -2517,7 +2631,7 @@ document.addEventListener('click',async e=>{
   if(d.worldReconnect!==undefined){rtConnect(true);return}
   if(d.tab){if(!Object.prototype.hasOwnProperty.call(VIEWS,d.tab))return;if(d.tab==='player'){if(S.tab!=='player')S.prevTab=S.tab;S.playerBackToOwn=false;S.tab='player';scrollTo(0,0);hap();return loadGameProfile(S.me.id)}if(d.tab==='more'){S.sub.more='';S.menuQuery=''}if(d.tab==='world')S.data.world=null;if(d.tab==='live'){S.livePanel=S.liveInvite?'hq':'map';S.live=null;S.liveError='';TC.state=null;TC.error=''}if(d.tab==='work')S.sub.work='';if(d.tab==='move')S.sub.move='';if(d.tab!==S.tab)S.prevTab=S.tab;if(d.tab==='contacts')S.data.contacts=null;if(['kumreddit','profile'].includes(d.tab)){S.data.social=null;S.socialLoading=false;S.socialTarget='p:'+S.me.id;S.socialSearch='';S.socialPanel='posts';S.socialPage=0;S.socialPostId='';S.socialReport=null;S.socialEditing=false}S.tab=d.tab;if(d.tab==='evo')loadEvo();scrollTo(0,0);hap();return render()}
   if(d.seg){const[k,v]=d.seg.split(':');S.sub[k]=v;if(v==='clans'&&k==='city'){S.sub.city='top';S.prevTab='city';S.tab='live';S.livePanel='hq';S.live=null;S.liveError='';scrollTo(0,0);hap();return render()}hap();return render()}
-  if(d.more!==undefined){if(d.more==='admin'&&!(S.me.is_admin||S.me.is_owner))return;if(S.tab!=='more'){S.prevTab=S.tab;S.tab='more';scrollTo(0,0)}S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
+  if(d.more!==undefined){if(d.more==='admin'&&!(S.me.is_admin||S.me.is_owner))return;if(S.tab!=='more'){S.prevTab=S.tab;S.tab='more'}scrollTo(0,0);S.sub.more=d.more;S.managementResult='';if(d.more==='history')S.ledgerShown=20;if(['pet','players','pay','duels','business','fun'].includes(d.more))await refreshGameplay();if(d.more==='fun'){const r=await api('fun');if(r.ok)S.data.fun=r}if(d.more==='duels'){const r=await api('duels');if(r.ok)S.data.duels=r}if(d.more==='admin'&&(S.me.is_admin||S.me.is_owner)){const r=await api('admin');if(r.ok)S.data.admin=r;const dr=await api('admin_donations');if(dr.ok)S.data.donateAdmin=dr;S.adminSearch='';S.adminPlayersPage=0;await loadAdminPlayers()}hap();return render()}
   if(d.bet){S.c.bet=d.bet==='all'?S.me.balance:+d.bet;rememberBet('casino',S.c.bet);hap();return render()}
   if(d.spin)return spin(d.spin);
   if(d.pol){const r=await act('police',{enc:S.me.police,action:d.pol});if(r.ok){S.policeShown=0;S.z=null;render()}return}
@@ -2591,28 +2705,44 @@ document.addEventListener('click',async e=>{
 });
 
 async function refreshBalance(){
-  if(!S.me||S.busy||S.c.busy||S.z?.run||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
-  // Фоновое обновление баланса не перерисовывает экраны с вводом и анимациями (Движ целиком, профиль, контакты).
-  // Исключение: изменился признак облавы — от него зависит баннер на экране «Движ».
-  const management=S.shell!=='kumar'||['contacts','kumreddit','profile','player','live'].includes(S.tab)||S.tab==='more'&&['pay','duels','business','admin','fun'].includes(S.sub.more)||S.tab==='move';
-  const r=await api('me');
-  if(r.ok&&!S.busy&&!S.c.busy&&!S.z?.run){
-    const policeChanged=!!r.me.police!==!!(S.me&&S.me.police);
-    setMe(r.me,!management||policeChanged);
-  }
+  const editing=()=>['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable||$('#sheet')?.classList.contains('on');
+  if(document.hidden||!S.me||S.balanceRefreshing||S.busy||S.c.busy||S.z?.run||editing())return;
+  const context=()=>JSON.stringify([S.shell,S.tab,S.sub.more,S.sub.city,S.sub.shop,S.sub.work,S.sub.move,S.sub.mode]);
+  const start=context(),hadPolice=!!S.me.police;
+  S.balanceRefreshing=true;
+  try{
+    const r=await api('me');
+    if(!r.ok||!r.me||S.busy||S.c.busy||S.z?.run)return;
+    const policeChanged=hadPolice!==!!S.me.police;
+    const management=S.shell!=='kumar'||['contacts','kumreddit','profile','player','live','move','work','world','evo','more','shop'].includes(S.tab);
+    // api() already applies the snapshot and updates the header. Only re-render
+    // basic home/ranking dashboards when still visible, not during input or navigation.
+    if(!document.hidden&&!editing()&&(policeChanged||start===context()&&!management))render();
+  }finally{S.balanceRefreshing=false}
 }
+
 setInterval(()=>{if(!document.hidden&&S.shell==='kumar'&&['kumreddit','profile'].includes(S.tab)&&!S.busy&&!S.socialEditing&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))refreshSocial()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBalance()});
 setInterval(()=>{if(!document.hidden)refreshBalance()},30000);
-setInterval(async()=>{
-  if(document.hidden||S.shell!=='kumar'||S.busy||S.tab!=='work'||S.sub.mode!=='multi'||!MP_GAMES[S.sub.work])return;
+const K3_POLLS=new Set();
+async function k3Poll(key,task){
+ if(K3_POLLS.has(key)||document.hidden||S.shell!=='kumar'||S.busy)return;
+ const route=()=>JSON.stringify([S.me?.id,S.shell,S.tab,S.sub.work,S.sub.move,S.sub.mode]);
+ const started=route();K3_POLLS.add(key);
+ try{await task(()=>!document.hidden&&S.shell==='kumar'&&!S.busy&&started===route())}
+ finally{K3_POLLS.delete(key)}
+}
+setInterval(()=>{
+  if(S.tab!=='work'||S.sub.mode!=='multi'||!MP_GAMES[S.sub.work])return;
+  return k3Poll('work-rooms',async current=>{
   const before=JSON.stringify([S.room,S.roomInvites]);
-  const r=await api('rooms');if(!r.ok)return;
+  const r=await api('rooms');if(!r.ok||!current())return;
   applyRoomState(r);
   if(JSON.stringify([S.room,S.roomInvites])!==before){
     S.roomQuery=document.getElementById('mp-search')?.value??S.roomQuery;
     render();
   }
+  });
 },4000);
 /* ---------- старт ---------- */
 /* ========== 3D РУЛЕТКА (Three.js r128) ========== */
@@ -2797,19 +2927,21 @@ async function crashWait(){ // долгий запрос до взрыва на 
   const c=S.cr; if(!c||!c.active||crWaiting)return;
   crWaiting=true;
   try{
-    while(S.cr&&S.cr.active&&S.cr.id===c.id&&S.tab==='move'&&S.sub.move==='crash'){
+    while(!document.hidden&&S.shell==='kumar'&&S.cr&&S.cr.active&&S.cr.id===c.id&&S.tab==='move'&&S.sub.move==='crash'){
       const r=await api('crash',{action:'wait',id:c.id});
       if(!r.ok||!S.cr||S.cr.id!==c.id)break;
       S.cr=r.crash;
-      if(!r.crash.active){ if(S.tab==='move'&&S.sub.move==='crash')render(); break }
+      if(!r.crash.active){ if(!document.hidden&&S.shell==='kumar'&&S.tab==='move'&&S.sub.move==='crash')render(); break }
     }
   }finally{crWaiting=false}
 }
 async function pollCrash(){ // раунд идёт: обновляем данные тихо, перерисовываем только когда раунд закончился
   if(crWaiting)return;
-  const r=await api('crash');if(!r.ok)return;
-  const was=!!(S.cr&&S.cr.active);S.cr=r.crash;
-  if(was&&!r.crash.active&&S.tab==='move'&&S.sub.move==='crash')render();
+  return k3Poll('crash',async current=>{
+    const r=await api('crash');if(!r.ok||!r.crash||!current())return;
+    const was=!!(S.cr&&S.cr.active);S.cr=r.crash;
+    if(was&&!r.crash.active)render();
+  });
 }
 async function loadMines(){const r=await api('mines');if(r.ok)S.mn=r.mines;render()}
 async function crashAct(action){
@@ -2944,7 +3076,7 @@ function viewMinesPage(back){
   </div>`;
 }
 // фоновое обновление Crash: только когда раунд активен, без перерисовки во время полёта
-setInterval(()=>{if(!document.hidden&&S.tab==='move'&&S.sub.move==='crash'&&S.cr&&S.cr.active&&!S.busy)pollCrash()},3000);
+setInterval(()=>{if(!document.hidden&&S.shell==='kumar'&&S.tab==='move'&&S.sub.move==='crash'&&S.cr&&S.cr.active&&!S.busy)pollCrash()},3000);
 // ---------- SLOTS: сервер решает результат, клиент его только показывает ----------
 const SL_ITEM=84, SL_LEN=24, SL_VMAX=26, SL_ACCEL=0.3;
 const SL_STOP=[0.9,1.35,1.8];      // когда каждый барабан может начать остановку (фикс, не случайно)
@@ -3754,8 +3886,8 @@ function viewNardsBoard(){
     <p class="mu" style="font-size:12px">Нажми свою шашку, затем подсвеченную точку. Вход с бара — нажми шашку в центре. Выход — подсвеченная рамка справа.</p>
   </div>`;
 }
-async function refreshLgRoom(){
-  const r=await api('lg_room');if(!r.ok)return;
+async function refreshLgRoom(current=()=>true){
+  const r=await api('lg_room');if(!r.ok||!current())return;
   const was=!!(S.lgRoom&&S.lgRoom.started);
   S.lgRoom=r.lg_room||null;
   const now=!!(S.lgRoom&&S.lgRoom.started);
@@ -3764,17 +3896,19 @@ async function refreshLgRoom(){
   else if(now){const el=document.getElementById('lg-mp-score');if(el)el.outerHTML=mpLgHeader()}
 }
 /* Опрос LG и склада в мультиплеере */
-setInterval(async()=>{
-  if(document.hidden||S.busy||S.tab!=='work'||S.sub.mode!=='multi')return;
-  if(S.sub.work==='lg')return refreshLgRoom();
+setInterval(()=>{
+  if(S.tab!=='work'||S.sub.mode!=='multi')return;
+  return k3Poll('work-state',async current=>{
+  if(S.sub.work==='lg')return refreshLgRoom(current);
   if(S.sub.work==='warehouse'){
-    const r=await api('wh_room');if(!r.ok)return;
+    const r=await api('wh_room');if(!r.ok||!current())return;
     const before=JSON.stringify(S.whRoom);S.whRoom=r.wh_room||null;
     window.KumarWarehouse?.setRoom?.(S.whRoom);
     const el=document.getElementById('wh-partner');
     if(el&&JSON.stringify(S.whRoom)!==before)el.innerHTML=partnerHtml(S.whRoom);
     const m=document.getElementById('wh-msg');if(m&&S.whRoom)m.textContent=whRoomMsg(S.whRoom);
   }
+  });
 },1500);
 
 /* Синхронизация смены на двоих: раз в 250 мс один запрос = моя позиция + позиция напарника */
@@ -4079,24 +4213,28 @@ async function durakCardTap(code){
 }
 
 /* Опрос партии дурака: нужен в мультиплеере (ход соперника, приглашения) и на паузе ставки */
-setInterval(async()=>{
-  if(document.hidden||S.busy||S.tab!=='move'||S.sub.move!=='durak'||!S.sub.mode)return;
+setInterval(()=>{
+  if(S.tab!=='move'||S.sub.move!=='durak'||!S.sub.mode)return;
+  return k3Poll('durak',async current=>{
   const before=JSON.stringify([S.durak,S.room,S.roomInvites]);
   const multi=S.sub.mode==='multi';
-  const [g,rm]=await Promise.all([api('durak'),multi?api('rooms'):Promise.resolve(null)]);
+  const [g,rm]=await Promise.all([api('durak'),multi?api('rooms'):Promise.resolve(null)]);if(!current())return;
   if(g.ok)S.durak=g.durak||null;
   if(rm&&rm.ok)applyRoomState(rm);
   if(JSON.stringify([S.durak,S.room,S.roomInvites])!==before)render();
+  });
 },2500);
 
 /* Опрос партии и комнаты, пока открыты нарды в мультиплеере */
-setInterval(async()=>{
-  if(document.hidden||S.busy||S.tab!=='move'||S.sub.move!=='nards'||S.sub.mode!=='multi')return;
+setInterval(()=>{
+  if(S.tab!=='move'||S.sub.move!=='nards'||S.sub.mode!=='multi')return;
+  return k3Poll('nards',async current=>{
   const before=JSON.stringify([S.nards,S.room,S.roomInvites]);
-  const [g,rm]=await Promise.all([api('nards'),api('rooms')]);
+  const [g,rm]=await Promise.all([api('nards'),api('rooms')]);if(!current())return;
   if(g.ok)S.nards=g.nards||null;
   if(rm.ok)applyRoomState(rm);
   if(JSON.stringify([S.nards,S.room,S.roomInvites])!==before)render();
+  });
 },2500);
 
 /* Ссылка из Telegram-уведомления: /app?room=CODE — сразу принимаем приглашение и открываем игру */

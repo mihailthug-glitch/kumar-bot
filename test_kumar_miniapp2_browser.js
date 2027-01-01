@@ -189,6 +189,52 @@ async function assertHomeAlignment(page,label){
   assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');
   await page.locator('[data-back]').click();await page.getByText('Твой мир.').waitFor();
   await page.locator('#tabs [data-tab="more"]').click();
+  assert.equal(await page.locator('#app').getAttribute('data-workspace-build'),'3.0');
+  if(width===390&&!admin&&!holiday){
+   // Compact groups are closed on first entry, and searching reveals matching rows
+   // across categories without making an API call.
+   assert.equal(await page.locator('[data-k2-menu-item]:visible').count(),0);
+   const requestCount=calls.length;
+   await page.locator('[data-k3-category="wallet"]').click();
+   assert.equal(await page.locator('[data-k3-category="wallet"]').getAttribute('aria-expanded'),'true');
+   await page.locator('[data-k3-pin="pay"]').click();
+   assert.equal(await page.locator('[data-k3-pin="pay"]').getAttribute('aria-pressed'),'false');
+   await page.locator('[data-k3-category="world"]').click();
+   assert.equal(await page.locator('[data-k3-category="wallet"]').getAttribute('aria-expanded'),'false');
+   await page.locator('[data-k3-pin="world"]').click();
+   assert.equal(await page.locator('[data-k3-pin="world"]').getAttribute('aria-pressed'),'true');
+   assert.equal(await page.locator('#k3-pin-count').textContent(),'4/4');
+   // Limit and permission guard apply even with manually corrupted local storage.
+   await page.locator('[data-k3-pin="live"]').click();
+   assert.equal(await page.locator('[data-k3-pin="live"]').getAttribute('aria-pressed'),'false');
+   await page.locator('#k2-menu-search').fill('склад');
+   assert.equal(await page.locator('[data-k2-menu-item]:visible').count(),1);
+   assert.equal(await page.locator('[data-k2-menu-item]:visible').getAttribute('data-tab'),'work');
+   await page.locator('#k2-menu-search').fill('ДОМ ПРОГУЛКИ');
+   assert.equal(await page.locator('[data-k2-menu-item]:visible').getAttribute('data-tab'),'world');
+   assert.equal(calls.length,requestCount,'Local navigation settings must not call API');
+   await page.locator('#tabs [data-tab="home"]').click();
+   assert.equal(await page.locator('.k3-shortcuts [data-tab="world"]').count(),1);
+   assert.equal(await page.locator('.k3-shortcuts [data-more="pay"]').count(),0);
+   await page.locator('[data-k3-fold="home-life"] > summary').click();
+   assert.equal(await page.locator('[data-k3-fold="home-life"]').evaluate(e=>e.open),true);
+   await page.evaluate(()=>render());
+   assert.equal(await page.locator('[data-k3-fold="home-life"]').evaluate(e=>e.open),true);
+   const pins=await page.evaluate(()=>{
+    const key=k3PinKey(),original=localStorage.getItem(key),id=S.me.id;
+    S.me.id=124;const other=k3Pins();S.me.id=id;
+    localStorage.setItem(key,JSON.stringify(['admin','world','world','unknown','shop']));
+    const filtered=k3Pins();localStorage.setItem(key,original);
+    return {other,filtered,saved:k3Pins()};
+   });
+   assert.deepEqual(pins.other,['work','pay','player','shop']);
+   assert.deepEqual(pins.filtered,['world','shop']);
+   assert.deepEqual(pins.saved,['work','player','shop','world']);
+   await page.reload();
+   await page.getByRole('button',{name:/Войти в Кумар/}).click();
+   assert.equal(await page.locator('.k3-shortcuts [data-tab="world"]').count(),1);
+   await page.locator('#tabs [data-tab="more"]').click();
+  }
   await page.locator('#k2-menu-search').fill('история баланса');
   assert.equal(await page.locator('[data-k2-menu-item]:visible').count(),1);
   await page.locator('#k2-menu-search').fill('неизвестный раздел 123');
@@ -200,6 +246,10 @@ async function assertHomeAlignment(page,label){
   await page.getByRole('heading',{name:'📜 История баланса'}).waitFor();
   await page.getByRole('button',{name:'Мой профиль',exact:true}).click();
   await page.locator('#player-search').waitFor();
+  assert.equal(await page.locator('[data-k3-fold="profile-tools"]').evaluate(e=>e.open),false);
+  assert.equal(await page.locator('[data-k3-fold="profile-tools"] [data-open-privacy]').isVisible(),false);
+  await page.locator('[data-k3-fold="profile-tools"] > summary').click();
+  assert.equal(await page.locator('[data-k3-fold="profile-tools"] [data-open-privacy]').isVisible(),true);
   await page.locator('#player-search').fill('Тест');
   // Force the delayed profile response to arrive while the user is typing.
   // Search draft and focus must survive the response instead of a full-screen rerender.
@@ -223,6 +273,19 @@ async function assertHomeAlignment(page,label){
   await page.locator('#top [data-shell="gate"]').click();
   await page.getByRole('button',{name:/Войти в Кумар/}).waitFor();
   assert.equal(await page.locator('#tabs').isVisible(),false);
+  if(width===390&&!admin&&!holiday){
+   // These timers previously checked tab but not shell. The launcher retains
+   // the last game tab in S, so no game calls may be made while it's open.
+   const before=calls.length;
+   await page.evaluate(()=>{S.tab='move';S.sub.move='durak';S.sub.mode='multi'});
+   await page.waitForTimeout(2800);
+   await page.evaluate(()=>{S.tab='move';S.sub.move='nards';S.sub.mode='multi'});
+   await page.waitForTimeout(2800);
+   await page.evaluate(()=>{S.tab='work';S.sub.work='lg';S.sub.mode='multi'});
+   await page.waitForTimeout(1800);
+   assert.equal(calls.slice(before).filter(([p])=>['/api/durak','/api/nards','/api/rooms','/api/lg_room','/api/wh_room'].includes(p)).length,0);
+   await page.evaluate(()=>{S.tab='player';S.sub.mode='';S.sub.move='';S.sub.work=''});
+  }
   await page.getByRole('button',{name:/Kumar Donate/}).click();
   await page.getByRole('heading',{name:'💎 Kumar Donate'}).waitFor();
   await page.locator('[data-donate-back]').click();
