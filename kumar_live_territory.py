@@ -431,7 +431,7 @@ def city_view(B, uid, econ, now):
                 "winner":_public(root,r["winner"])} for r in reversed(st["history"][-12:])]
     return {"buildings":buildings,"city_level":4,"city_name":"KUMAR LIVE","npcs":[],
             "today":LIVE.day_at(now).isoformat(),"now":now,"roles":list(ROLES),
-            "battle_seconds":BATTLE_SECONDS,"max_control":MAX_CONTROL,"max_owned":MAX_OWNED,
+            "battle_seconds":BATTLE_SECONDS,"max_control":MAX_CONTROL,"max_side_votes":MAX_SIDE_VOTES,"max_owned":MAX_OWNED,
             "team": {**_public(root,cid),"officer":_officer(uid,clan),
                      "base":st["bases"].get(cid),"control_count":_counts(st,cid)[0],
                      "owned_count":_counts(st,cid)[1],

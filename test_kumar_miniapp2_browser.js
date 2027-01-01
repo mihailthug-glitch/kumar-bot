@@ -189,7 +189,7 @@ async function assertHomeAlignment(page,label){
   assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');
   await page.locator('[data-back]').click();await page.getByText('Твой мир.').waitFor();
   await page.locator('#tabs [data-tab="more"]').click();
-  assert.equal(await page.locator('#app').getAttribute('data-workspace-build'),'3.1');
+  assert.equal(await page.locator('#app').getAttribute('data-workspace-build'),'3.2');
   if(width===390&&!admin&&!holiday){
    // Compact groups are closed on first entry, and searching reveals matching rows
    // across categories without making an API call.
@@ -251,6 +251,25 @@ async function assertHomeAlignment(page,label){
    assert.equal(await page.evaluate(()=>k4Goal()),2000000);
    await page.locator('[data-k4-goal-clear]').click();
    assert.equal(await page.evaluate(()=>k4Goal()),0);
+   await page.locator('#k4-goal-input').fill('43210');
+   await page.evaluate(()=>render());
+   assert.equal(await page.locator('#k4-goal-input').inputValue(),'43210');
+   const beforeCode=calls.filter(([p])=>p!=='/api/me').length;
+   await page.locator('.kc-links [data-more="code"]').click();
+   assert.equal(await page.locator('[data-code-cell]').count(),16);
+   await page.locator('[data-code-action="hint"]').click();
+   await page.locator('.kc-cell.hint').click();
+   await page.locator('[data-code-action="undo"]').click();
+   assert.equal(await page.evaluate(()=>codeState().moves.length),0);
+   const answer=await page.evaluate(()=>codeSolve(codeState().board));
+   for(const i of answer)await page.locator('[data-code-cell="'+i+'"]').click();
+   await page.locator('.kc-finish').waitFor();
+   assert.equal(await page.evaluate(()=>codeState().best),answer.length);
+   await page.locator('[data-code-action="restart"]').click();
+   assert.equal(await page.locator('[data-code-cell]').count(),16);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   assert.equal(calls.filter(([p])=>p!=='/api/me').length,beforeCode);
+
    assert.equal(calls.filter(([p])=>['/api/world','/ws-ticket'].includes(p)).length,0);
    await page.locator('#tabs [data-tab="more"]').click();
   }
