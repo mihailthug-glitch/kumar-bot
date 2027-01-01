@@ -455,32 +455,46 @@ class Director:
     """One bounded, shared provider request per Warsaw day, only on demand.
     No chat history, usernames, Telegram data or clan names in the prompt.
     """
-    def __init__(self, planner=None):
+    def __init__(self, planner=None, territory=False):
         self.lock = asyncio.Lock()
         self.planner = planner
+        self.territory = territory
+        self.cache_key = "live_territory_director_2027" if territory else "live_director_2027"
         self.dirty = False
 
     async def ensure(self, B, now):
         day = day_at(now)
         key = day.isoformat()
         root = B.get_global_data()
-        if key in (root.get("live_director_2027") or {}) and not self.dirty:
+        if key in (root.get(self.cache_key) or {}) and not self.dirty:
             return
         async with self.lock:
             root = B.get_global_data()
-            if key in (root.get("live_director_2027") or {}):
+            if key in (root.get(self.cache_key) or {}):
                 if self.dirty:
                     await B.save_memory_to_storage(force=True, reason="Kumar Live: новая глава")
                     self.dirty = False
                 return
             arc, title, scene, options = _episode(day)
+            if self.territory:
+                from kumar_live_territory import briefing, STATE_KEY
+                brief=briefing(root,day)
+                title,scene=brief["title"],brief["scene"]
+                arc="Битва бригад за вымышленный город"
+                options=("крыша/влияние","владение зданием","сигнальная операция")
             rec = {"scene": scene, "source": "script"}
             # Never include names or identifiers. Only aggregate fictional game state.
             previous = (day - timedelta(days=1)).isoformat()
             teams = sum(1 for c in root.get("clans", {}).values() if isinstance(c, dict)
                         and _daily_score(_live(c).get("days", {}).get(previous)) >= 2)
             safe = json.dumps({"chapter": title, "arc": arc, "premise": scene, "choices": options,
-                               "season": max(0, (day-START).days)//len(EPISODES)+1, "restored_buildings": _city(root), "teams_completed_yesterday": teams}, ensure_ascii=False)
+                               "season": max(0, (day-START).days)//len(EPISODES)+1, "restored_buildings": _city(root) if not self.territory else 0, "teams_completed_yesterday": teams}, ensure_ascii=False)
+            if self.territory:
+                summary=json.loads(safe)
+                world=root.get(STATE_KEY) or {}
+                summary["controlled_buildings"]=len(world.get("controls",{}))
+                summary["active_operations"]=len(world.get("operations",{}))
+                safe=json.dumps(summary,ensure_ascii=False)
             try:
                 planner = self.planner
                 if planner is None:
@@ -498,7 +512,7 @@ class Director:
             except Exception:
                 pass  # deterministic editorial fallback; no repeated provider storm
             root = B.get_global_data()
-            cache = root.setdefault("live_director_2027", {})
+            cache = root.setdefault(self.cache_key, {})
             cache[key] = rec
             for old in list(cache):
                 if old < (day - timedelta(days=KEEP_DAYS)).isoformat():
@@ -508,15 +522,15 @@ class Director:
             self.dirty = False
 
 
-DIRECTOR = Director()
+DIRECTOR = Director(territory=True)
 
 
-def health(B, now):
+def health(B, now, territory=True):
     """Public synthetic availability only. No account IDs/names or scores."""
     root = B.get_global_data()
     day = day_at(now).isoformat()
-    record = (root.get("live_director_2027") or {}).get(day)
-    return {"ok": True, "build": "live-2027.1", "chapter": {"day": day,
+    record = (root.get("live_territory_director_2027" if territory else "live_director_2027") or {}).get(day)
+    return {"ok": True, "build": "live-2027.2", "territory": "territory-2027.1", "chapter": {"day": day,
             "source": record.get("source", "script") if record else "pending"},
             "last_week_settled": (root.get("live_awards_2027") or {}).get("through")}
 
@@ -607,8 +621,20 @@ def contribute(B, uid, econ, now, body):
     _, expected = _contract(day, role)
     if not isinstance(contract, list) or contract != expected:
         raise LiveError("Порядок действий неверный. Подумай, что должно идти сначала, затем попробуй ещё раз.")
+    return record_gameplay(B, uid, econ, now, role, track, body.get("clan_id"))
+
+
+def record_gameplay(B, uid, econ, now, role, track, posted_clan):
+    """Internal, already-verified operation record. No client can call this
+    directly. Reuse the released one-person/one-day and prize accounting."""
+    day = day_at(now)
+    key = day.isoformat()
+    if day < START or role not in {r[0] for r in ROLES} or track not in TRACKS:
+        raise LiveError("Некорректная операция.")
+    previous = _personal(econ)
+    if previous.get("day") == key:
+        return "Твой выбор уже засчитан."
     c = _clan(B, uid, econ)
-    posted_clan = body.get("clan_id")
     if (str(c.get("id")) if c else None) != posted_clan:
         raise LiveError("Состав бригады изменился. Обнови штаб.")
     entry = {"day": key, "role": role, "track": track,

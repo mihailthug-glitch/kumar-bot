@@ -372,7 +372,7 @@ class LiveDirector(unittest.IsolatedAsyncioTestCase):
         await d.ensure(b,NOW)
         self.assertEqual(planner.await_count,1)
         self.assertEqual(save.await_count,2)
-        health=L.health(b,NOW)
+        health=L.health(b,NOW,territory=False)
         self.assertEqual(health["chapter"],{"day":DAY.isoformat(),"source":"script"})
         self.assertNotIn(CID,json.dumps(health))
         self.assertNotIn("economy",health)
@@ -407,18 +407,17 @@ class LiveAPI(unittest.IsolatedAsyncioTestCase):
     async def req(self, method, data, header):
         with patch.object(W.NY,"active",return_value=False),patch.object(W,"sync"):
             return await W.dispatch(self.api,self.limiter,method,"live",header,data)
-    async def test_real_dispatch_signed_user_and_durable_vote(self):
+    async def test_real_dispatch_signed_user_and_legacy_vote_rejected(self):
         status,_=await self.req("POST",body(self.b,1),"tma invalid")
         self.assertEqual(status,401)
         status,result=await self.req("POST",{"_view":True},auth(1))
         self.assertEqual(status,200)
         self.assertIn("chapter",result["live"])
         status,result=await self.req("POST",{**body(self.b,1),"uid":2},auth(1))
-        self.assertEqual(status,200)
-        self.assertTrue(result["live"]["personal"]["today"])
+        self.assertEqual(status,400)
+        self.assertIn("Обнови мини-апп",result["msg"])
+        self.assertNotIn("live_2027",self.b.get_user_economy(1))
         self.assertNotIn("live_2027",self.b.get_user_economy(2))
-        self.assertTrue(self.b.saves[-1]["economy"]["1"]["live_2027"]["day"])
-        self.assertEqual(self.b.saves[-1]["economy"]["1"]["balance"],12345)
     async def test_create_once_with_confirmation_and_existing_data(self):
         status,_=await self.req("POST",{"action":"create","name":"Новая бригада"},auth(5))
         self.assertEqual(status,400)

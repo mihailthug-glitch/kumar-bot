@@ -87,7 +87,68 @@
   return c;
  }
 
+ function buildTerritoryBackground(){
+  const c=buildBackground(4),g=c.getContext('2d');
+  // Dense low-contrast background blocks; only the 24 catalog buildings
+  // are clickable. Existing routes, river and coordinates never change.
+  const buildings=data?.buildings||[];
+  g.save();
+  for(let row=0;row<12;row++)for(let col=0;col<16;col++){
+   const x=35+col*61,y=32+row*58;
+   if(y>675||Math.abs(y-420)<48||Math.abs(x-500)<48||
+      Math.abs(x-(120+(y/800)*80))<37||Math.abs(x-(860+(y/800)*40))<37||
+      (x>435&&x<582&&y>480&&y<625)||buildings.some(b=>Math.hypot(b.x-x,b.y-y)<65)||
+      rnd(row*91+col+81)>.54)continue;
+   const w=17+rnd(col*217+row*3)*20,h=16+rnd(col*83+row*13)*19;
+   g.fillStyle='#132629';g.fillRect(x-2,y+4,w+6,h+5);
+   g.fillStyle=['#354846','#3b4848','#46514d','#34434a'][Math.floor(rnd(row*18+col)*4)];g.fillRect(x,y,w,h);
+   g.strokeStyle='#a1aca62a';g.lineWidth=1;g.strokeRect(x,y,w,h);
+   g.fillStyle='#9fb7a833';g.fillRect(x+4,y+4,5,4);g.fillRect(x+w-9,y+4,5,4);
+  }
+  g.font='800 16px system-ui';g.fillStyle='#9db9af4a';g.textAlign='center';
+  g.fillText('СЕВЕРНЫЙ РАЙОН',500,88);g.fillText('ЦЕНТР',500,350);g.fillText('ЮЖНЫЙ РАЙОН',490,674);
+  g.restore();return c;
+ }
+ function drawTerritoryBuilding(b){
+  const sz=(SIZE[b.tier]||50)*1.13,half=sz/2,x=b.x-half,y=b.y-half;
+  const h=7+(b.tier==='large'?8:b.tier==='central'||b.tier==='unique'?12:4);
+  const palette={commercial:'#758c7f',residential:'#7897a0',city:'#8c8d9d',state:'#7a8584'};
+  const roof=palette[b.category]||'#7c938b',ctl=b.control,op=b.operation,owned=ctl?.kind==='owned',mine=ctl?.mine;
+  const col=op?'#f7ad59':mine?'#6df0bf':ctl?.clan?['#b28bfb','#ed8b88','#73bdff','#f0cd7a','#77d3b5'][hash(ctl.clan.id)%5]:'#90b0b4';
+  ctx.save();
+  if(b.claimable){
+   ctx.fillStyle=col+(ctl||op?'28':'0b');ctx.fillRect(x-10,y-h-10,sz+20,sz+h+20);
+   ctx.strokeStyle=col+(ctl||op?'cc':'55');ctx.lineWidth=ctl||op?3:1.6;
+   if(op)ctx.setLineDash([6,4]);ctx.strokeRect(x-7,y-h-7,sz+14,sz+h+14);ctx.setLineDash([]);
+  }
+  // 2.5D depth, facade, roof vents and lit windows.
+  ctx.fillStyle='#06131679';ctx.fillRect(x+7,y+6,sz+4,sz+4);
+  ctx.fillStyle=shade(roof,-.48);ctx.fillRect(x,y,sz,sz+h*.32);
+  ctx.beginPath();ctx.moveTo(x+sz,y-h);ctx.lineTo(x+sz+7,y-h+5);ctx.lineTo(x+sz+7,y+sz);ctx.lineTo(x+sz,y+sz+h*.32);ctx.closePath();ctx.fill();
+  ctx.fillStyle=shade(roof,.14);ctx.fillRect(x,y-h,sz,sz);
+  ctx.strokeStyle=shade(roof,.52);ctx.lineWidth=1.6;ctx.strokeRect(x,y-h,sz,sz);
+  ctx.fillStyle=shade(roof,-.18);ctx.fillRect(x+6,y-h+6,sz-12,sz-12);
+  ctx.strokeStyle='#e3f0e03a';ctx.strokeRect(x+6,y-h+6,sz-12,sz-12);
+  ctx.fillStyle='#142d33';ctx.fillRect(x+sz*.18,y-h+sz*.18,sz*.26,sz*.15);ctx.fillRect(x+sz*.58,y-h+sz*.18,sz*.2,sz*.2);
+  ctx.fillStyle='#e4c88b';for(let i=0;i<Math.floor(sz/12);i++)ctx.fillRect(x+6+i*11,y+sz-h*.4,5,3);
+  ctx.fillStyle='#0b1c22cc';ctx.beginPath();ctx.arc(b.x,y-h+sz*.54,sz*.24,0,Math.PI*2);ctx.fill();
+  ctx.font=`${Math.round(sz*.38)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.fillText(b.emoji,b.x,y-h+sz*.54);
+  if(b.claimable){
+   const radius=Math.max(12,7/view.s),px=b.x,py=y+sz+radius*.85;
+   ctx.fillStyle='#0c2026ee';ctx.strokeStyle=b.base?'#f3d37e':col;ctx.lineWidth=Math.max(1.7,1/view.s);ctx.beginPath();ctx.arc(px,py,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
+   ctx.fillStyle=b.base?'#f3d37e':col;ctx.font='bold '+Math.max(15,10/view.s)+'px system-ui';ctx.textBaseline='middle';ctx.fillText(op?'!':b.base?'★':owned?'◆':ctl?'◈':'◇',px,py);
+   if(view.s>.58||ctl||op){
+    const text=ctl?.clan?.name||b.name,label=String(text).slice(0,12);
+    ctx.font='700 '+Math.max(11,8/view.s)+'px system-ui';const width=ctx.measureText(label).width+8;
+    ctx.fillStyle='#0a1b22dd';ctx.fillRect(px-width/2,py+radius+2,width,Math.max(13,10/view.s));
+    ctx.fillStyle='#eaf3f0';ctx.fillText(label,px,py+radius+Math.max(8,6/view.s));
+   }
+  }
+  ctx.restore();
+ }
+
  function drawBuilding(b){
+  if(data?.pick==='territory'){drawTerritoryBuilding(b);return}
   // Чистый вид сверху: здание — плоский footprint, без псевдо-высоты и боковых стен.
   const sz=SIZE[b.tier]||50,seed=hash(b.id),x=b.x-sz/2,y=b.y-sz/2;
   const ruined=b.status==='ruined',top=ruined?'#555a60':topColor(b);
@@ -121,7 +182,7 @@
   ctx.font=`${Math.round(sz*.38)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.globalAlpha=ruined?.55:1;ctx.fillStyle='#fff';ctx.fillText(b.emoji,b.x,b.y);ctx.globalAlpha=1;
   ctx.fillStyle='#0b0d10dd';ctx.fillRect(b.x-13,y+sz+3,26,13);
-  ctx.font='bold 10px system-ui';ctx.fillStyle='#fff';ctx.fillText(String(b.level||1)+'/10',b.x,y+sz+9.5);
+  ctx.font='bold 10px system-ui';ctx.fillStyle='#fff';ctx.fillText(String(b.level||1)+'/10',b.x,b.y+sz/2+9.5);
   ctx.restore();
  }
 
@@ -299,10 +360,10 @@
  function draw(){
   raf=0;if(!ctx||!data)return;
   // Камера следует за подтверждённой сервером позицией локального игрока.
-  if(followMe){const me=actors.find(a=>a.me);if(me){view.x=cv.clientWidth/2-me.dx*view.s;view.y=cv.clientHeight/2-me.dy*view.s;clampView()}}
+  if(followMe&&data.pick==='world'){const me=actors.find(a=>a.me);if(me){view.x=cv.clientWidth/2-me.dx*view.s;view.y=cv.clientHeight/2-me.dy*view.s;clampView()}}
   nightAmt=ambientNight();
-  const key=String(data.city_level);
-  if(bgCache.key!==key)bgCache={key,cv:buildBackground(data.city_level)};
+  const key=String(data.city_level)+':'+String(data.pick||'legacy');
+  if(bgCache.key!==key)bgCache={key,cv:data.pick==='territory'?buildTerritoryBackground():buildBackground(data.city_level)};
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
   ctx.setTransform(dpr*view.s,0,0,dpr*view.s,dpr*view.x,dpr*view.y);
   ctx.drawImage(bgCache.cv,0,0,W,H);
@@ -311,7 +372,7 @@
    drawBuilding(b);
    drawFeatured(b);
    drawFire(b);
-   drawLevelUp(b,tnow);
+   if(data.pick!=='territory')drawLevelUp(b,tnow);
    if(b.id===sel){const sz=SIZE[b.tier]||50;ctx.strokeStyle='#ffc83d';ctx.lineWidth=3;ctx.strokeRect(b.x-sz/2-4,b.y-sz/2-4,sz+8,sz+8)}
   });
   drawNight();
@@ -320,14 +381,14 @@
   drawWalkers();
   const npcMoving=stepNpcs(npcTargets());
   drawNpcs();
-  if(npcMoving||stepActors()||(data&&data.pick==='world'))requestDraw();
-  drawActors();
-  if(Object.keys(anims).length)requestDraw();
+  if(npcMoving||(data.pick==='world'&&stepActors())||(data&&data.pick==='world'))requestDraw();
+  if(data.pick==='world')drawActors();
+  if(data.pick!=='territory'&&Object.keys(anims).length)requestDraw();
  }
  function requestDraw(){if(!raf)raf=requestAnimationFrame(draw)}
  function clampView(){
   const vw=cv.clientWidth,vh=cv.clientHeight;
-  view.s=Math.max(MIN_S,Math.min(MAX_S,view.s));
+  view.s=Math.max(data?.pick==='territory'?Math.min(MIN_S,vw/W*.98,vh/H*.98):MIN_S,Math.min(MAX_S,view.s));
   const mw=W*view.s,mh=H*view.s;
   view.x=mw<vw?(vw-mw)/2:Math.max(vw-mw-40,Math.min(40,view.x));
   view.y=mh<vh?(vh-mh)/2:Math.max(vh-mh-40,Math.min(40,view.y));
@@ -341,11 +402,12 @@
  }
  function hit(px,py){
   const p=toWorld(px,py);
-  const npc=hitNpc(p);if(npc)return {npc};
+  const npc=data.pick==='territory'?null:hitNpc(p);if(npc)return {npc};
   let best=null;
   for(const b of data.buildings){
    const sz=SIZE[b.tier]||50;
-   if(p.x>=b.x-sz/2&&p.x<=b.x+sz/2&&p.y>=b.y-sz/2&&p.y<=b.y+sz/2){if(!best||b.y>best.y)best=b}
+   const pad=data.pick==='territory'?Math.max(0,8/view.s-sz/2):0;
+   if(p.x>=b.x-sz/2-pad&&p.x<=b.x+sz/2+pad&&p.y>=b.y-sz/2-pad&&p.y<=b.y+sz/2+pad+(data.pick==='territory'?Math.max(10,9/view.s):0)){if(!best||(data.pick==='territory'?Math.hypot(p.x-b.x,p.y-b.y)<Math.hypot(p.x-best.x,p.y-best.y):b.y>best.y))best=b}
   }
   return best?{building:best}:null;
  }
@@ -367,6 +429,7 @@
         if(ac){if(window.__KUMAR_WORLD_PLAYER)window.__KUMAR_WORLD_PLAYER(ac.id)}
         else if(h&&h.building){if(window.__KUMAR_WORLD_PICK)window.__KUMAR_WORLD_PICK(h.building.id)}
         else if(window.__KUMAR_WORLD_GROUND)window.__KUMAR_WORLD_GROUND(Math.round(wp.x),Math.round(wp.y))}
+      else if(data?.pick==='territory'&&h&&h.building&&window.__KUMAR_TERRITORY_SELECT)window.__KUMAR_TERRITORY_SELECT(h.building.id);
       else if(h&&h.npc&&window.__KUMAR_EVO_NPC)window.__KUMAR_EVO_NPC(h.npc);
       else if(h&&h.building&&window.__KUMAR_EVO_SELECT)window.__KUMAR_EVO_SELECT(h.building.id)}
     if(pointers.size<2)gesture=null};
@@ -390,7 +453,7 @@ function bindKeyboard(){
   const map={w:[0,-1],arrowup:[0,-1],s:[0,1],arrowdown:[0,1],a:[-1,0],arrowleft:[-1,0],d:[1,0],arrowright:[1,0]};
   const isTyping=e=>{const t=e.target;return t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))};
   const publish=()=>{let x=0,y=0;for(const k of Object.keys(map))if(keyVec[k]){x+=map[k][0];y+=map[k][1]}const m=Math.hypot(x,y)||1;if(window.__KUMAR_WORLD_INPUT)window.__KUMAR_WORLD_INPUT(x/m,y/m);if(x||y){followMe=true;requestDraw()}};
-  window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(!map[k]||isTyping(e)||!host||!host.isConnected)return;e.preventDefault();if(!keyVec[k]){keyVec[k]=true;publish()}});
+  window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(!map[k]||isTyping(e)||!host||!host.isConnected||data?.pick!=='world')return;e.preventDefault();if(!keyVec[k]){keyVec[k]=true;publish()}});
   const release=e=>{const k=e.key.toLowerCase();if(!map[k]||!keyVec[k])return;delete keyVec[k];publish()};
   window.addEventListener('keyup',release);
   window.addEventListener('blur',()=>{keyVec={};if(window.__KUMAR_WORLD_INPUT)window.__KUMAR_WORLD_INPUT(0,0)});
@@ -398,7 +461,7 @@ function bindKeyboard(){
 }
 function mount(d){
   host=document.getElementById('city-map');if(!host)return;
-  data=d;noteLevels(d);bindKeyboard();
+  const previousPick=data?.pick;data=d;if(previousPick!==d.pick){fitted=false;followMe=d.pick==='world'}if(d.pick!=='territory')noteLevels(d);bindKeyboard();
   // Мини-апп перерисовывает экран целиком (тап по зданию, обновление данных): host каждый раз новый элемент.
   // position:relative нужен именно ему, иначе absolute-canvas растягивается на весь экран и «пропадает».
   host.style.position='relative';host.style.isolation='isolate';
@@ -412,7 +475,7 @@ function mount(d){
   if(!fitted){fit();fitted=true}else clampView();
   requestDraw();
   // лёгкий тик: жители ходят и день сменяется, без постоянного цикла анимации
-  if(!npcTimer)npcTimer=setInterval(()=>{if(!host||!host.isConnected)return;if(!document.hidden)requestDraw()},200);
+  if(!npcTimer)npcTimer=setInterval(()=>{if(!host||!host.isConnected)return;if(!document.hidden&&!(data?.pick==='territory'&&document.body.classList.contains('reduce-motion')))requestDraw()},200);
  }
  function resize(){
   if(!host||!cv)return;
@@ -420,5 +483,5 @@ function mount(d){
   const w=host.clientWidth||320,h=host.clientHeight||380;
   cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
  }
- window.KumarCity={mount,fit:()=>{followMe=true;fit();requestDraw()},setActors,follow:()=>{followMe=true;requestDraw()}};
+ window.KumarCity={mount,fit:()=>{followMe=data?.pick==='world';fit();requestDraw()},zoom:factor=>{if(!cv||!data)return;const mx=cv.clientWidth/2,my=cv.clientHeight/2,w0=toWorld(mx,my);followMe=false;view.s=Math.min(MAX_S,view.s*factor);view.x=mx-w0.x*view.s;view.y=my-w0.y*view.s;clampView();requestDraw()},setActors,follow:()=>{followMe=true;requestDraw()}};
 })();

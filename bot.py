@@ -11302,6 +11302,9 @@ async def main():
     import kumar_live
     live_week_task = asyncio.create_task(kumar_live.watch(sys.modules[__name__],
         can_run=lambda: not INSTANCE_LOST and not WF.is_closed()))
+    import kumar_live_territory
+    live_territory_task = asyncio.create_task(kumar_live_territory.ENGINE.watch(sys.modules[__name__],
+        can_run=lambda: not INSTANCE_LOST and not WF.is_closed()))
     import kumar_ultra_qa
     ultra_qa_task = asyncio.create_task(kumar_ultra_qa.provider_probe(sys.modules[__name__]))
     _sync_sushnyak_active()
@@ -11331,7 +11334,9 @@ async def main():
             ultra_qa_task.cancel()
         if not live_week_task.done():
             live_week_task.cancel()
-        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, ultra_qa_task, live_week_task, return_exceptions=True)
+        if not live_territory_task.done():
+            live_territory_task.cancel()
+        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, ultra_qa_task, live_week_task, live_territory_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:

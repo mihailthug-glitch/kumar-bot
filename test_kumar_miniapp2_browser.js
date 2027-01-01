@@ -40,7 +40,7 @@ async function assertHomeAlignment(page,label){
    if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:`window.Telegram={WebApp:{initData:'fixture',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},onEvent(){},HapticFeedback:{notificationOccurred(){},impactOccurred(){}}}}`});
    if(u.hostname!=='test.kumar'){if(u.pathname.includes('three.min.js'))external3d.push(u.href);return r.abort()}
    if(u.pathname==='/app')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'kumar_app.html'))});
-   if(u.pathname==='/warehouse.js'||u.pathname==='/city_map.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,u.pathname==='/warehouse.js'?'kumar_warehouse.js':'kumar_city_map.js'))});
+   if(u.pathname==='/warehouse.js'||u.pathname==='/city_map.js'||u.pathname==='/live_city.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,u.pathname==='/warehouse.js'?'kumar_warehouse.js':u.pathname==='/city_map.js'?'kumar_city_map.js':'kumar_live_city.js'))});
    if(u.pathname==='/launcher-photo')return r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(root,'kumar_launcher_hero.png'))});
    const body=r.request().postDataJSON()||{};calls.push([u.pathname,body]);
    let result={ok:true};
@@ -127,9 +127,26 @@ async function assertHomeAlignment(page,label){
    await page.locator('[data-os-view="home"]').click();
    await page.locator('[data-os-view="ultra_agent"]').click();
    await page.locator('[data-ua-access="enable"]').click();
-   await page.locator('#ua-instruction').fill('Сохрани тестовую заметку в Избранное');
+   // A real touch must focus the editor, not trigger the ancestor shell.
+   const instruction=page.locator('#ua-instruction');
+   await instruction.waitFor();
+   const osLoads=calls.filter(([p])=>p==='/api/os').length;
+   await instruction.tap();
+   assert.equal(await page.evaluate(()=>document.activeElement?.id),'ua-instruction','tap must focus Ultra Agent input');
+   await instruction.pressSequentially('Сохрани тестовую заметку в Избранное');
+   assert.equal(await instruction.inputValue(),'Сохрани тестовую заметку в Избранное');
+   assert.equal(calls.filter(([p])=>p==='/api/os').length,osLoads,'tap must not reload the OS shell');
+   // The draft must survive an incidental render and navigation back to Agent.
+   await page.evaluate(()=>render());
+   assert.equal(await instruction.inputValue(),'Сохрани тестовую заметку в Избранное');
+   await page.locator('[data-os-view="home"]').click();
+   await page.locator('[data-os-view="ultra_agent"]').click();
+   assert.equal(await instruction.inputValue(),'Сохрани тестовую заметку в Избранное');
+   await page.locator('.ua-panel .ua-tag').tap();
+   assert.equal(await instruction.inputValue(),'Сохрани тестовую заметку в Избранное');
    await page.locator('[data-ua-action="plan"]').click();
    await page.getByText('Тестовая заметка',{exact:true}).waitFor();
+   assert.ok(calls.some(([p,b])=>p==='/api/ultra_agent'&&b.action==='plan'&&b.instruction==='Сохрани тестовую заметку в Избранное'));
    assert.equal(calls.filter(([p,b])=>p==='/api/ultra_agent'&&b.action==='execute').length,0);
    await page.locator('[data-ua-action="execute"]').click();
    await page.getByText('Все шаги завершены').waitFor();
@@ -146,7 +163,7 @@ async function assertHomeAlignment(page,label){
   await page.locator('#tabs [data-tab="district"]').click();
   await page.getByText('Твой мир.').waitFor();
   assert.equal(await page.locator('button[data-tab="world"]').count(),1);
-  assert.equal(await page.locator('button[data-tab="evo"]').count(),1);
+  assert.equal(await page.locator('button[data-tab="evo"]').count(),0);
   await page.locator('button[data-tab="city"]').click();
   await page.getByText('Топ авторитетов').waitFor();
   assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');
@@ -213,6 +230,7 @@ async function assertHomeAlignment(page,label){
     if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:`window.Telegram={WebApp:{initData:'fixture',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},onEvent(){},HapticFeedback:{notificationOccurred(){},impactOccurred(){}}}}`});
     if(u.hostname!=='test.kumar')return r.abort();
     if(u.pathname==='/app')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'kumar_app.html'))});
+    if(u.pathname==='/live_city.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,'kumar_live_city.js'))});
     if(u.pathname==='/launcher-photo')return r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(root,'kumar_launcher_hero.png'))});
     if(!u.pathname.startsWith('/api/'))return r.abort();
     const body=r.request().postDataJSON()||{};
@@ -263,5 +281,5 @@ async function assertHomeAlignment(page,label){
   await page.close();
   console.log('PASS isolated owner preview');
  }
- try{await scenario(320);await scenario(390);await scenario(430,true);await scenario(768);await scenario(390,false,true);await previewScenario()}finally{await browser.close()}
+ try{if(process.env.KUMAR_ONLY_ULTRA==='1')await scenario(390,false,true);else{await scenario(320);await scenario(390);await scenario(430,true);await scenario(768);await scenario(390,false,true);await previewScenario()}}finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exit(1)});
