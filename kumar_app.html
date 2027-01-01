@@ -1975,6 +1975,7 @@ document.addEventListener('click',e=>{
 
 document.addEventListener('input',e=>{
   const t=e.target;if(!t||!t.id)return;
+  if(t.id==='ua-instruction'){(S.ultraAgent||(S.ultraAgent={})).instruction=t.value;return}
   const n=Math.floor(+t.value);
   if(t.id==='bet'&&n>0){S.c.bet=n;rememberBet('casino',n)}
   else if(t.id==='crash-bet'&&n>0){S.crBet=n;rememberBet('crash',n)}
@@ -1985,7 +1986,11 @@ document.addEventListener('input',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='k2-menu-search'){S.menuQuery=e.target.value;filterMenu(S.menuQuery)}else if(e.target.id==='player-search')S.playerSearch=e.target.value});
 document.addEventListener('submit',e=>{if(e.target.id==='k2-player-search-form'){e.preventDefault();runPlayerSearch(($('#player-search')?.value||'').trim())}else if(e.target.id==='live-team-search-form'){e.preventDefault();S.liveSearch=($('#live-team-search')?.value||'').trim();loadLive(true)}});
 document.addEventListener('click',async e=>{
-  const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-shell],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-apk-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref],[data-durak-skin],[data-durak-skin-buy]');if(!b)return;const d=b.dataset;
+  // data-shell on body/#app is layout state, never a navigation control.
+  // The actual shell launchers are buttons. Native editor taps must not
+  // be treated as clicks on an ancestor or replace the focused input.
+  if(e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+  const b=e.target.closest('button,[data-nard-pt],[data-nards-solo],[data-nards-start],[data-nards-roll],[data-social-user],[data-social-search],[data-open-profile],[data-v4],[data-os-admin-pick],[data-more],[data-admin-pick],[data-admin-search],[data-admin-players-more],[data-admin-clear-target],[data-ledger-more],[data-os-view],[data-os-mod],[data-os-set],[data-os-buy-pro],[data-os-auto-tog],[data-os-auto-del],[data-os-auto-new],[data-donate-open],[data-apk-open],[data-donate-buy],[data-donate-back],[data-player-search],[data-open-privacy],[data-privacy-toggle],[data-toggle-motion],[data-hub-action],[data-hub-donate],[data-hub-refresh],[data-hub-history],[data-hub-history-close],[data-hub-audit-filter],[data-open-inbox],[data-inbox-read],[data-inbox-readall],[data-inbox-clear],[data-inbox-pref],[data-durak-skin],[data-durak-skin-buy]');if(!b)return;const d=b.dataset;
   if(NY_PREVIEW){
     const allowed=(d.shell&&['gate','kumar','os'].includes(d.shell))||['home','move'].includes(d.tab)||['home','themes','ultra_agent'].includes(d.osView)||d.gateMotion!==undefined||d.osFold!==undefined||d.nyCollapse!==undefined||d.nyOpen!==undefined||d.nyPresent!==undefined||d.nyPresentArt!==undefined||d.nyPlay!==undefined||d.nyReset!==undefined||d.moveGame===''||d.moveGame==='olivier'||d.uaQa!==undefined||d.uaAccess!==undefined||d.uaAction!==undefined||d.uaExample!==undefined||d.uaStop!==undefined||d.v4==='theme'||d.back!==undefined;
     if(!allowed){e.preventDefault();toast('В предпросмотре это действие отключено','err');return}
@@ -2158,7 +2163,7 @@ document.addEventListener('click',async e=>{
     else toast(r.msg||'Ошибка','err');return;
   }
   /* Gate / Kumar OS shell */
-  if(d.shell){
+  if(d.shell&&b.tagName==='BUTTON'){
     if(d.shell==='gate'){S.shell='gate';S.osView='home';scrollTo(0,0);render();return}
     if(d.shell==='kumar'){S.shell='kumar';scrollTo(0,0);header();tabs();render();return}
     if(d.shell==='os'){S.shell='os';S.osView='home';scrollTo(0,0);render();await loadOs(true);if(S.shell==='os')render();return}
