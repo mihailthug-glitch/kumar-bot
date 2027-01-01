@@ -1,5 +1,6 @@
 """Проверка моста чтения через POST {_view:true} в диспетчере мини-аппа."""
 import asyncio, unittest
+from unittest.mock import patch
 import kumar_webapp as W
 
 
@@ -39,7 +40,10 @@ class ViewBridgeTests(unittest.TestCase):
         W.validate_init_data = self._orig
 
     def run_dispatch(self, method, body):
-        return asyncio.run(W.dispatch(self.api, self.limiter, method, "feed", "tma x", body))
+        # Navigation contract only; real holiday awards are tested separately
+        # with a synthetic Warsaw clock in test_kumar_newyear_event.
+        with patch.object(W.NY, "active", return_value=False):
+            return asyncio.run(W.dispatch(self.api, self.limiter, method, "feed", "tma x", body))
 
     def test_view_post_goes_to_get_handler_without_saving(self):
         status, res = self.run_dispatch("POST", {"_view": True, "section": "feed"})

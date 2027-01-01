@@ -289,13 +289,6 @@ class KumarWebApi:
             gn, ga = B.get_kebab_owner_hourly_yield(biz)
             sauce_until = max([b for a,b in biz.get('sauce_windows',[]) if a <= now < b] or [0])
             ks = {"sauce_until":sauce_until, "level":biz.get("level",1), "napas": gn, "auth": ga, "bonus": B.get_kebab_shop_bonus_pct(biz), "worker_id": biz.get("worker_id"), "wage_napas": biz.get("wage_napas",0), "wage_auth":biz.get("wage_auth",0), "repaired":biz.get("repaired",False), "ads":biz.get("ads",False)}
-        events = [e for e in B.get_global_data().get("active_events", []) if float(e.get("ends_ts", 0)) > now]
-        ev = None
-        if events:
-            e = events[0]
-            ev = {"id": e["id"], "title": e.get("title", ""), "desc": e.get("desc", ""), "ends_ts": e["ends_ts"],
-                  "joined": str(uid) in e.get("participants", {}),
-                  "options": [{"id": o["id"], "label": o.get("label", "")} for o in e.get("options", [])]}
         last_free = float(econ.get("last_free_ts", 0) or 0)
         police = next((k for k, v in B.POLICE_ENCOUNTERS.items() if v.get("user_id") == uid), None)
         chance = min(95, B.get_zamut_win_chance(items, econ) + B._pet_bonus(pet))
@@ -318,7 +311,7 @@ class KumarWebApi:
             "titles": [[t, n] for t, n in B.TITLE_THRESHOLDS],
             "clan": self._clan_brief(B.get_clan(econ.get("clan_id"))),
             "free_ts": last_free + 86400, "now": now,
-            "quest": quest, "event": ev, "kebab_shop": ks, "police": police,
+            "quest": quest, "event": None, "kebab_shop": ks, "police": police,
             "pet": {"name": str(pet["name"]), "level": int(pet["level"]), "xp": int(pet["xp"]),
                     "xp_need": int(pet["level"]) * 50, "hunger": int(pet["hunger"]), "bonus": B._pet_bonus(pet)},
             "zamut": {"chance": chance, "wait": B.get_zamut_wait_seconds(items, econ), "authority": zamut_authority(items, econ), "cost": 60, "ready_ts": econ.get("zamut_ready_ts", 0), "reward_min": zamut_profit(ZAMUT_REWARD[0], econ), "reward_max": zamut_profit(ZAMUT_REWARD[1], econ), "car": vehicle(econ)},
@@ -3107,19 +3100,8 @@ class KumarWebApi:
         return {"msg": plain(msg), "kind": "win"}
 
     async def act_event_join(self, tg, b):
-        B, uid = self.B, str(tg["id"])
-        now = B.now_local().timestamp()
-        ev = next((e for e in B.get_global_data().get("active_events", []) if e.get("id") == b.get("event")), None)
-        if not ev or float(ev.get("ends_ts", 0)) <= now:
-            raise ApiError("Ивент уже закончился.")
-        if uid in ev.get("participants", {}):
-            raise ApiError("Ты уже участвуешь.")
-        if not any(o.get("id") == b.get("option") for o in ev.get("options", [])):
-            raise ApiError("Неизвестный вариант.")
-        econ = self._econ(tg)
-        ev.setdefault("participants", {})[uid] = {"option": b["option"], "bal0": int(econ["balance"]), "auth0": int(econ["authority"])}
-        await self._save()
-        return {"msg": "✅ Ты в деле! Результат придёт в личку бота.", "kind": "ok"}
+        # Cached clients may still have the old button; never accept new entries.
+        raise ApiError("Старые уличные ивенты отключены.")
 
     # ---------- Privileges / Roles ----------
     async def act_buy_status(self, tg, b):
