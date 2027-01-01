@@ -19,11 +19,12 @@ const live={chapter:{day:'2027-01-01',number:1,season:1,arc:'Новая эпох
     const u=new URL(r.request().url());if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:"window.Telegram={WebApp:{initData:'fixture',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},onEvent(){},HapticFeedback:{notificationOccurred(){},impactOccurred(){}}}}"});
     if(u.hostname!=='test.kumar')return r.abort();
     if(u.pathname==='/app')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'kumar_app.html'))});
-    if(u.pathname==='/warehouse.js'||u.pathname==='/city_map.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,u.pathname==='/warehouse.js'?'kumar_warehouse.js':'kumar_city_map.js'))});
+    if(u.pathname==='/warehouse.js'||u.pathname==='/city_map.js'||u.pathname==='/live_city.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,u.pathname==='/warehouse.js'?'kumar_warehouse.js':u.pathname==='/city_map.js'?'kumar_city_map.js':'kumar_live_city.js'))});
     if(u.pathname==='/launcher-photo')return r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'kumar_launcher_hero.png'))});
     const body=r.request().postDataJSON()||{};calls.push([u.pathname,body]);let out={ok:true};
     if(u.pathname==='/api/me')out.me=width===390?{...me,username:'kumar_player'}:me;
     else if(u.pathname==='/api/live')out.live=live;
+    else if(u.pathname==='/api/live_city')out.city={buildings:[{id:'restaurant',name:'Ресторан',emoji:'🍽️',tier:'medium',x:460,y:620,level:1,status:'active',claimable:true}],city_level:4,npcs:[],now,battle_seconds:21600,max_control:3,max_owned:2,team:null,roles:[],daily_done:false,supports_left:3,ranks:[],history:[]};
     else if(u.pathname==='/api/os')out.os={plan:'free',name:'Тестовый игрок',role:'user',v4:{battery:100,cpu:5,apps:[],installed_apps:[],missions:{completed:0,total:3},viruses:[],modes:{},theme:'kumar_dark',battery_cap:100}};
     else if(u.pathname==='/api/music')out.tracks=[];
     return r.fulfill({contentType:'application/json',body:JSON.stringify(out)});
@@ -57,7 +58,7 @@ const live={chapter:{day:'2027-01-01',number:1,season:1,arc:'Новая эпох
    }
    const quiet=await page.evaluate(()=>window.__navMotions);
    await page.locator('[data-gate-live]').click();
-   await page.getByRole('heading',{name:live.chapter.title}).waitFor();
+   await page.locator('#city-map canvas').waitFor();
    assert.equal(await page.evaluate(()=>window.__navMotions),quiet,'reduced mode must not animate navigation');
    assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');
    assert.equal(calls.filter(([p,b])=>p==='/api/live'&&!b._view).length,0);

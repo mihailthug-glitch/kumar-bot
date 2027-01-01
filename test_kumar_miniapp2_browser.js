@@ -40,7 +40,7 @@ async function assertHomeAlignment(page,label){
    if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:`window.Telegram={WebApp:{initData:'fixture',ready(){},expand(){},setHeaderColor(){},setBackgroundColor(){},onEvent(){},HapticFeedback:{notificationOccurred(){},impactOccurred(){}}}}`});
    if(u.hostname!=='test.kumar'){if(u.pathname.includes('three.min.js'))external3d.push(u.href);return r.abort()}
    if(u.pathname==='/app')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'kumar_app.html'))});
-   if(u.pathname==='/warehouse.js'||u.pathname==='/city_map.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,u.pathname==='/warehouse.js'?'kumar_warehouse.js':'kumar_city_map.js'))});
+   if(u.pathname==='/warehouse.js'||u.pathname==='/city_map.js'||u.pathname==='/live_city.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,u.pathname==='/warehouse.js'?'kumar_warehouse.js':u.pathname==='/city_map.js'?'kumar_city_map.js':'kumar_live_city.js'))});
    if(u.pathname==='/launcher-photo')return r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(root,'kumar_launcher_hero.png'))});
    const body=r.request().postDataJSON()||{};calls.push([u.pathname,body]);
    let result={ok:true};
@@ -146,7 +146,7 @@ async function assertHomeAlignment(page,label){
   await page.locator('#tabs [data-tab="district"]').click();
   await page.getByText('Твой мир.').waitFor();
   assert.equal(await page.locator('button[data-tab="world"]').count(),1);
-  assert.equal(await page.locator('button[data-tab="evo"]').count(),1);
+  assert.equal(await page.locator('button[data-tab="evo"]').count(),0);
   await page.locator('button[data-tab="city"]').click();
   await page.getByText('Топ авторитетов').waitFor();
   assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');

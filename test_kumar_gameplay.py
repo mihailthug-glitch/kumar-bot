@@ -158,7 +158,8 @@ class GameplayTests(unittest.TestCase):
 
     def test_authenticated_api_and_shared_state(self):
         api = KumarWebApi(B)
-        with patch.object(B, 'save_memory_to_storage', new_callable=AsyncMock):
+        # This regression is independent of holiday grants (tested separately).
+        with patch.object(B, 'save_memory_to_storage', new_callable=AsyncMock), patch('kumar_webapp.NY.active', return_value=False):
             status, r = asyncio.run(dispatch(api, RateLimiter(), 'POST', 'gameplay', signed(), {'action': 'pet_breed', 'breed': 'fox'}))
             self.assertTrue(r['ok'], r)
             self.assertEqual(B._pet_defaults(self.game.econ(1))['breed'], 'fox')

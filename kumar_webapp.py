@@ -1287,6 +1287,25 @@ class KumarWebApi:
                         "mine": bool(clan) and p.get("clan_id") == econ.get("clan_id")})
         return {"points": pts, "cost": B.TERRITORY_CAPTURE_COST, "has_clan": bool(B.get_clan(econ.get("clan_id")))}
 
+    async def get_live_city(self, tg, body):
+        from kumar_live_territory import ENGINE, CityError
+        now = self.B.now_local().timestamp()
+        await LIVE.WEEKLY.ensure(self.B, now)
+        try:
+            return await ENGINE.view(self.B, int(tg["id"]), self._econ(tg), now)
+        except CityError as exc:
+            raise ApiError(str(exc)) from exc
+
+    async def act_live_city(self, tg, body):
+        from kumar_live_territory import ENGINE, CityError
+        now = self.B.now_local().timestamp()
+        if body.get("action") in ("submit", "start", "set_base", "release"):
+            await LIVE.WEEKLY.ensure(self.B, now)
+        try:
+            return await ENGINE.act(self.B, int(tg["id"]), self._econ(tg), now, body)
+        except CityError as exc:
+            raise ApiError(str(exc)) from exc
+
     async def get_live(self, tg, body):
         now = self.B.now_local().timestamp()
         await LIVE.WEEKLY.ensure(self.B, now)
@@ -1301,7 +1320,7 @@ class KumarWebApi:
         econ = self._econ(tg)
         try:
             if body.get("action") == "contribute":
-                msg = LIVE.contribute(self.B, uid, econ, now, body)
+                raise LIVE.LiveError("Обнови мини-апп: вклад теперь засчитывается через игровые операции на карте LIVE.")
             elif body.get("action") == "join":
                 msg = LIVE.join(self.B, uid, econ, now, body)
             elif body.get("action") == "join_open":
@@ -3845,7 +3864,7 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
             return 200, {**await fn(tg, body), "ok": True}
         if NY.active(time.time()) and NY.award_user(B, tg["id"], str(tg.get("first_name") or "")):
             await B.save_memory_to_storage(force=True, reason="Новогодний подарок")
-        if name == "ultra_agent":
+        if name in ("ultra_agent", "live_city"):
             return 200, {**await fn(tg, body), "ok": True}
         if name == "os":
             result = await fn(tg, body)
@@ -3951,6 +3970,10 @@ def register(app, B):
         return static_file(request, os.path.join(here, "kumar_warehouse.js"), "application/javascript",
                            "no-cache", "warehouse scene not found")
 
+    async def live_city_js(request):
+        return static_file(request, os.path.join(here, "kumar_live_city.js"), "application/javascript",
+                           "no-cache", "live city not found")
+
     async def city_map_js(request):
         return static_file(request, os.path.join(here, "kumar_city_map.js"), "application/javascript",
                            "no-cache", "city map not found")
@@ -3965,7 +3988,7 @@ def register(app, B):
         status, data = await dispatch(api, limiter, request.method, request.match_info["name"],
                                       request.headers.get("Authorization", ""), body)
         response = reply(data, status)
-        if request.match_info["name"] in ("ultra_agent", "newyear_preview", "ultra_agent_qa", "live"):
+        if request.match_info["name"] in ("ultra_agent", "newyear_preview", "ultra_agent_qa", "live", "live_city"):
             response.headers["Cache-Control"] = "private, no-store"
         return response
 
@@ -4149,6 +4172,7 @@ def register(app, B):
     app.router.add_get("/latest-apk", latest_apk)
     app.router.add_get("/warehouse.js", warehouse_js)
     app.router.add_get("/city_map.js", city_map_js)
+    app.router.add_get("/live_city.js", live_city_js)
     app.router.add_get("/launcher-photo", launcher_photo)
     app.router.add_get("/music/{tid}", music_file)
     app.router.add_post("/music_upload", music_upload)
