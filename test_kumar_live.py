@@ -407,6 +407,22 @@ class LiveAPI(unittest.IsolatedAsyncioTestCase):
     async def req(self, method, data, header):
         with patch.object(W.NY,"active",return_value=False),patch.object(W,"sync"):
             return await W.dispatch(self.api,self.limiter,method,"live",header,data)
+    async def test_brand_only_boss_can_set_and_public_directory_gets_it(self):
+        body={"action":"brand","confirm":True,"emblem":"dragon","description":"Дружная команда"}
+        status,_=await self.req("POST",body,auth(2))
+        self.assertEqual(status,400)
+        status,result=await self.req("POST",body,auth(1))
+        self.assertEqual(status,200)
+        self.assertEqual(result["live"]["team"]["badge"]["id"],"dragon")
+        self.assertEqual(result["live"]["team"]["description"],"Дружная команда")
+        self.assertEqual(result["live"]["team"]["roster"][1]["clan_badge"]["id"],"dragon")
+        self.assertEqual(self.b.get_user_economy(1)["balance"],12345)
+        status,result=await self.req("POST",{"_view":True},auth(5))
+        self.assertEqual(status,200)
+        row=next(x for x in result["live"]["directory"] if x["id"]==CID)
+        self.assertEqual(row["badge"]["id"],"dragon")
+        self.assertNotIn("roster",row)
+
     async def test_real_dispatch_signed_user_and_legacy_vote_rejected(self):
         status,_=await self.req("POST",body(self.b,1),"tma invalid")
         self.assertEqual(status,401)

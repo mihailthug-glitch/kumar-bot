@@ -243,7 +243,8 @@ def invite_target(B, token, now):
 
 
 def _public_team(c, day):
-    return {"id": str(c.get("id")), "name": str(c.get("name", "Бригада"))[:32], "emoji": str(c.get("emoji", "🏴"))[:8],
+    from kumar_clan_brand import badge, description
+    return {"badge":badge(c),"description":description(c),"id": str(c.get("id")), "name": str(c.get("name", "Бригада"))[:32], "emoji": str(c.get("emoji", "🏴"))[:8],
             "member_count": len(c.get("members", [])), **_team_stats(c, day)}
 
 
@@ -530,7 +531,7 @@ def health(B, now, territory=True):
     root = B.get_global_data()
     day = day_at(now).isoformat()
     record = (root.get("live_territory_director_2027" if territory else "live_director_2027") or {}).get(day)
-    return {"ok": True, "build": "live-2027.2", "territory": "territory-2027.1", "chapter": {"day": day,
+    return {"ok": True, "build": "live-2027.3", "territory": "territory-2027.2", "chapter": {"day": day,
             "source": record.get("source", "script") if record else "pending"},
             "last_week_settled": (root.get("live_awards_2027") or {}).get("through")}
 
@@ -560,7 +561,8 @@ def view(B, uid, econ, now, token=None, search=None):
                 "today": _summary(today, key), "history": [_summary(days[d], d) for d in sorted(days, reverse=True) if d < key][:7],
                 "rank": next((row["rank"] for row in rows if row["id"] == str(c.get("id"))), None),
                 "last_week_champion": any(row["id"] == str(c.get("id")) for row in winners),
-                "trophies": len(_live(c).get("award_trophies", {}))}
+                "trophies": len(_live(c).get("award_trophies", {})),
+                "can_edit_brand": uid == c.get("owner_id")}
         # Names are visible only to members of this existing game brigade.
         roster = []
         roles = c.get("roles") or {}
@@ -571,7 +573,7 @@ def view(B, uid, econ, now, token=None, search=None):
             except Exception:
                 name = "Участник"
             role = "boss" if member == c.get("owner_id") else roles.get(str(member), "recruit")
-            entry = {"name": name, "me": member == uid, "role": role,
+            entry = {"name": name, "clan_badge": team["badge"], "me": member == uid, "role": role,
                      "participated": str(member) in votes,
                      "mission_role": votes.get(str(member), {}).get("role")}
             from kumar_identity import miniapp_presence
@@ -602,7 +604,9 @@ def view(B, uid, econ, now, token=None, search=None):
                 "prize": award_history.get(prev_week), "title": title_for(econ),
                 "award_count": int(awards.get("count", 0)),
             }, "branch": branch, "previous_choice": previous_choice, "map": public_map, "last_week": winners[:5],
-            "invite": _public_team(invitation, day) if invitation and not c else None, "candidates": candidates, "search": query,
+            "invite": _public_team(invitation, day) if invitation and not c else None, "candidates": candidates,
+            "directory": [r for r in rows if not query or query in r["name"].casefold()][:30], "search": query,
+            "emblems": __import__("kumar_clan_brand").choices(),
             "admin_stats": _owner_stats(B, day, uid)}
 
 

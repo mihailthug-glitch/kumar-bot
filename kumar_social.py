@@ -95,6 +95,7 @@ class Kumreddit:
                     'avatar': card.get('avatar') or '👤',
                     'bio': card.get('bio') or e.get('social_bio', 'Игрок района'),
                     'avatar_photo': card.get('avatar_photo'),
+                    'clan_badge': card.get('clan_badge'),
                     'virtual': False,
                     'title': card.get('title') or self.B.get_title(e.get('authority', 0)),
                     'authority': int(e.get('authority', 0) or 0),

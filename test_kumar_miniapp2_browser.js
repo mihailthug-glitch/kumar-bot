@@ -46,6 +46,11 @@ async function assertHomeAlignment(page,label){
    let result={ok:true};
    if(u.pathname==='/api/me')result.me=me;
    else if(u.pathname==='/api/profile'){
+    if(body.avatar||body.remove_avatar){
+      const photo=body.remove_avatar?null:{mime:'image/jpeg',data:body.avatar};
+      me={...me,identity:{...(me.identity||{}),avatar_photo:photo}};
+      return r.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,profile:{id:123,name:me.name,avatar_photo:photo},me})});
+    }
     assert.equal(body._view,true);const id=String(body.target);if(id==='123')await ownProfileGate;result.profile=id==='777'?{id:777,hidden:true,name:'Скрытый профиль'}:{id:Number(id),name:id==='123'?me.name:'Другая персона',avatar:'👤',title:'Игрок',authority:24,reputation:3,donor_tier:id==='123'?4:0};
    }else if(u.pathname==='/api/search'){
     assert.equal(body._view,true);result.players=[{id:777,name:'Скрытый профиль',avatar:'🔒',title:'Игрок'},{id:456,name:'Другая персона',avatar:'👤',title:'Игрок'}];result.mode='search';
@@ -74,10 +79,25 @@ async function assertHomeAlignment(page,label){
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
   assert.equal(overflow,false,'horizontal overflow on home '+width);
   await assertHomeAlignment(page,'home '+width);
+  if(width===390&&!admin&&!holiday){
+   // Same personal avatar storage from Home and My Profile; explicit confirmation.
+   await page.locator('[data-avatar-edit]').tap();
+   await page.locator('#quick-avatar-file').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZsAAAAASUVORK5CYII=','base64')});
+   assert.equal(calls.filter(([p,b])=>p==='/api/profile'&&b.avatar).length,0);
+   await page.locator('[data-avatar-save]').click();
+   await page.locator('.k2-welcome [data-avatar-edit] img').waitFor();
+   assert.equal(calls.filter(([p,b])=>p==='/api/profile'&&b.avatar).length,1);
+   await page.locator('[data-avatar-edit]').tap();
+   await page.locator('[data-avatar-remove]').click();
+   await page.locator('#sheet').waitFor({state:'hidden'});
+   assert.equal(await page.locator('.k2-welcome [data-avatar-edit] img').count(),0);
+  }
   assert.equal(await page.locator('#tabs button').count(),5);
   assert.equal(await page.locator('#tabs [aria-current="page"]').count(),1);
   if(holiday){
    assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('ny-active')),true);
+   // Real home starts with the seasonal panel collapsed to save space.
+   await page.locator('[data-ny-collapse="0"]').click();
    await page.getByText('Новый год на районе!').waitFor();
    await page.locator('[data-ny-collapse="1"]').click();
    await page.locator('[data-ny-collapse="0"]').waitFor();

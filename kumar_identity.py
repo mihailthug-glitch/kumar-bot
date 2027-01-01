@@ -391,6 +391,7 @@ def public_user(
         "temp_debuff": temp_debuff,
         "title": title,
         "avatar": avatar,
+        "clan_badge": __import__("kumar_clan_brand").member_badge(B.get_global_data(),uid_i,econ),
         "avatar_photo": avatar_photo,
         "cover_photo": cover_photo,
         "bio": str(econ.get("social_bio") or "")[:300],
