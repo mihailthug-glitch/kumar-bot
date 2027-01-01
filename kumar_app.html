@@ -901,8 +901,35 @@ body.motion-paused .ny-snow,body.motion-paused .premium-frame,body.motion-paused
 .k4-day-hero{background:linear-gradient(125deg,#182e31,#213b33)!important;padding:14px}.k4-hub-head{display:flex;align-items:center;gap:10px}.k4-hub-head .grow{min-width:0}.k4-day-score{min-width:55px;text-align:center;font-size:23px;background:#ffffff0b;border-radius:13px;padding:8px;color:var(--lime);flex:none}.k4-day-hero .bar,.k4-goal .bar,.k4-rank .bar{margin:8px 0}
 .k4-day-row{display:flex;align-items:center;gap:8px;min-height:54px;border-bottom:1px solid var(--bd);padding:7px 0}.k4-day-row .btn{width:auto;flex:none;min-width:58px}.k4-day-row:last-of-type{border-bottom:0}.k4-day-check{display:grid;place-items:center;flex:none;width:26px;height:26px;border:1px solid var(--bd);border-radius:8px;color:var(--mu)}.k4-day-check.complete{background:#1d4437;color:#9af7c3;border-color:#50a77977}
 .k4-goal-value{font-size:clamp(16px,5vw,25px);font-weight:800;overflow-wrap:anywhere}.k4-goal-value small{font-size:12px;color:var(--mu)}.k4-goal .search-box{display:flex;gap:6px;align-items:center}.k4-goal .search-box input{min-width:0;flex:1}.k4-goal .search-box button{width:auto;flex:none}
-</style></head><body data-shell="gate">
-<div id="app" data-shell="gate" data-kumar-build="2.0" data-workspace-build="3.1"><div id="top"></div><main id="view"></main></div>
+</style>
+<style id="kumar-workspace32">
+.tc-map-chip[data-stale="true"] i{background:#ffbb74;box-shadow:none}
+.tc-node-no{position:absolute;top:5px;left:7px;line-height:1;font-size:11px;color:#c4e7e2}
+.tc-cell.lit .tc-node-no{color:#05281d}
+.tc-radar-strip,.kc-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.tc-radar-strip .tc-btn{font-size:13px;min-height:42px;margin:0;padding:7px}
+.tc-target{display:flex;align-items:center;gap:8px;min-width:0;width:100%;color:var(--tx);background:var(--s2);border:1px solid var(--bd);border-radius:14px;text-align:left;padding:11px 9px;font-size:13px}
+.tc-target.hot{border-color:#5cd7ae;background:linear-gradient(110deg,#24856a3b,transparent)}
+.tc-target .grow{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0}
+.tc-target>span:last-child{flex:none;text-align:right;font-size:11px}
+.tc-target small,.tc-target .cd{display:block;color:var(--mu);font-size:11px}
+.kc-links{margin-bottom:10px}
+.kc-links button{color:#dcfff8;border:1px solid #477f77;border-radius:16px;background:linear-gradient(125deg,#174642,#13282d);text-align:left;padding:12px 10px;font-size:13px}
+.kc-links button:first-child{background:linear-gradient(125deg,#343566,#1b2640);border-color:#63679e}
+.kc-links small{display:block;color:#cadada;font-size:11px;margin-top:4px}
+.kc-game.card{max-width:460px;margin:0 auto;padding:16px;border:1px solid #396575;background:radial-gradient(ellipse at 92% 10%,#214654,#122333 60%,#111b29);color:#e1fbfc}
+.kc-game h2{margin:6px 0 12px}.kc-game p{font-size:13px;line-height:1.45;margin:12px 0}.kc-game .mu{display:block;color:#a8bed0;line-height:1.4;margin-top:12px}
+.kc-stats,.kc-tools{display:flex;gap:6px;text-align:center;font-size:11px;color:#b1d1dc}
+.kc-stats span{flex:1;background:#07172988;border-radius:11px;padding:8px 0}.kc-stats b{display:block;color:#a3fdd9;font-size:20px}
+.kc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;max-width:312px;margin:0 auto}
+.kc-cell{border-radius:18%;aspect-ratio:1;border:1px solid #39536c;background:#203349;color:#9eb4cd;font-size:22px;touch-action:manipulation}
+.kc-cell.lit{background:linear-gradient(135deg,#afffe0,#48dcbc);box-shadow:inset 0 -4px 0 #14545533,0 0 14px #4ee6bb21;color:#116058;border-color:#ceffee}
+.kc-cell.hint{outline:3px solid #ffe682;outline-offset:1px}
+.kc-finish{text-align:center;padding:24px 0 4px}.kc-finish strong{font-size:62px;color:#8effd7}
+.kc-tools{margin-top:12px}.kc-tools .btn{flex:1;padding:9px 5px;min-height:42px;font-size:12px}
+</style>
+</head><body data-shell="gate">
+<div id="app" data-shell="gate" data-kumar-build="2.0" data-workspace-build="3.2"><div id="top"></div><main id="view"></main></div>
 <nav id="tabs" aria-label="Разделы Кумара"><div></div></nav>
 <button id="player-fab" type="button" aria-label="Плеер">🎵</button>
 <div id="player-panel"><div>
@@ -927,7 +954,7 @@ body.motion-paused .ny-snow,body.motion-paused .premium-frame,body.motion-paused
 <audio id="player-audio" preload="metadata"></audio>
 <div id="sheet"></div><div id="toast" role="status" aria-live="polite"></div><canvas id="fx"></canvas>
 <script src="/city_map.js?v=compact-2027.2"></script>
-<script src="/live_city.js?v=don-2027.3"></script>
+<script src="/live_city.js?v=radar-3.2"></script>
 <script>
 const tg=window.Telegram&&Telegram.WebApp,$=s=>document.querySelector(s);
 const NY_PREVIEW=new URLSearchParams(location.search).get("newyear_preview")==="1";
@@ -978,7 +1005,7 @@ async function api(path,body){
     // Любой ответ сервера с снимком игрока обновляет напасы (в т.ч. долгий wait в Crash и автовывод)
     if(j&&j.me&&typeof j.me==='object'&&j.me.balance!==undefined)setMe(j.me,false);
     return j;
-  }catch(e){return{ok:false,msg:e&&e.name==='AbortError'?'Сервер долго не отвечает. Попробуй ещё раз.':'Нет связи с сервером'}}
+  }catch(e){return{ok:false,networkError:true,msg:e&&e.name==='AbortError'?'Сервер долго не отвечает. Попробуй ещё раз.':'Нет связи с сервером'}}
   finally{clearTimeout(timer)}
 }
 function toast(msg,kind){const t=$('#toast');t.textContent=msg;t.className='show '+(kind||'');clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',2800)}
@@ -1281,7 +1308,7 @@ function viewMove(){
   if(S.sub.move==='crash')return viewCrashPage(back);
   if(S.sub.move==='mines')return viewMinesPage(back);
   if(S.sub.move==='slots')return viewSlotsPage(back);
-  return police+`<h2 style="margin:4px 0 10px">🎮 Движ</h2><div class="work-list">${nyActive()?'<button class="work-job" data-move-game="olivier"><div class="work-preview">🥗</div><div class="work-body"><b>Оливье от Дона</b><p class="mu">Новогодняя игра · 1 000 напасов за ложку</p></div></button>':''}${MOVE_GAMES.map(g=>`<button class="work-job" data-move-game="${g.id}"><div class="work-preview ${g.cls}">${g.icon}</div><div class="work-body"><b>${g.title}</b><p class="mu">${g.desc}</p></div></button>`).join('')}</div>`;
+  return police+`<h2 style="margin:4px 0 10px">🎮 Движ</h2><div class="work-list">${nyActive()?'<button class="work-job" data-move-game="olivier"><div class="work-preview">🥗</div><div class="work-body"><b>Оливье от Дона</b><p class="mu">Новогодняя игра · 1 000 напасов за ложку</p></div></button>':''}${NY_PREVIEW?'':'<button class="work-job" data-more="code"><div class="work-preview">💠</div><div class="work-body"><b>Код района</b><p class="mu">Погаси все огни за минимум ходов</p></div></button>'}${MOVE_GAMES.map(g=>`<button class="work-job" data-move-game="${g.id}"><div class="work-preview ${g.cls}">${g.icon}</div><div class="work-body"><b>${g.title}</b><p class="mu">${g.desc}</p></div></button>`).join('')}</div>`;
 }
 const ICON_ZAMUT=`<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true"><path d="M4 30 H14 M1 37 H11 M7 44 H15" stroke="#b8f23c" stroke-width="3" stroke-linecap="round"/><path d="M16 40 L19 29 Q21 24 27 24 L40 24 Q46 24 50 29 L56 32 Q60 34 60 39 L60 42 L16 42 Z" fill="#ff5d6c"/><path d="M26 25 L31 16 L41 16 L45 25 Z" fill="#ffc2c9"/><circle cx="27" cy="43" r="6" fill="#16191e" stroke="#e8edf2" stroke-width="2"/><circle cx="49" cy="43" r="6" fill="#16191e" stroke="#e8edf2" stroke-width="2"/></svg>`;
 const ICON_ROULETTE=(()=>{let p='';for(let i=0;i<12;i++){const a0=(i*30-90)*Math.PI/180,a1=((i+1)*30-90)*Math.PI/180;const r=28;const x0=32+r*Math.cos(a0),y0=32+r*Math.sin(a0),x1=32+r*Math.cos(a1),y1=32+r*Math.sin(a1);const col=i%3===0?'#1f9d62':i%2?'#2b3038':'#d63a4a';p+=`<path d="M32 32 L${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${col}"/>`}return `<svg viewBox="0 0 64 64" width="92" height="92" aria-hidden="true">${p}<circle cx="32" cy="32" r="28" fill="none" stroke="#f5c542" stroke-width="2.5"/><circle cx="32" cy="32" r="5" fill="#f5c542"/></svg>`})();
@@ -1822,6 +1849,7 @@ function viewPrivileges(){
 function viewMore(){
   const m=S.me,p=m.pet,s=S.sub.more;
   if(s==='daily')return viewDailyHub();
+  if(s==='code')return viewCode();
   if(s==='fun')return viewFun();
   if(s==='privileges')return viewPrivileges();
   if(s==='history'){
@@ -1860,6 +1888,104 @@ function viewMore(){
 // favorites never save balances, profiles, credentials or execute game actions.
 // Workspace 3.1 — personal control centre. All progress comes from the signed
 // current-player snapshot. Saving a target is a local preference, not a balance operation.
+// Код района. Rows are four bits each, bit zero is the upper left light.
+let codeCalendar;
+function codeDay(){
+ const date=new Date(Date.now()+S.skew*1000);
+ codeCalendar??=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Warsaw',day:'2-digit',month:'2-digit',year:'numeric'});
+ const parts=codeCalendar.format(date).split('/').map(Number);
+ return Date.UTC(parts[2],parts[1]-1,parts[0])/86400000;
+}
+function codeFlip(board,i){
+ const b=1<<i;
+ return (board^b^(b>>4)^(b<<4)^((b&0x7777)<<1)^((b&0xeeee)>>1))&65535;
+}
+function codeSolve(board){
+ // After choosing the first row, every lit tile must be pressed from below.
+ let best=null;
+ for(let top=0;top<16;top++){
+  let bits=board;const path=[];
+  for(let i=0;i<16;i++){
+   if(i<4?top&(1<<i):bits&(1<<(i-4))){bits=codeFlip(bits,i);path.push(i)}
+  }
+  if(!bits&&(!best||path.length<best.length))best=path;
+ }
+ return best;
+}
+function codeBoard(day){
+ let seed=Math.imul(day,2654435761)>>>0;
+ for(let n=0;n<16;n++){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  let board=0;
+  for(let i=0;i<16;i++)if(seed&(1<<(16+i)))board=codeFlip(board,i);
+  if(codeSolve(board).length>=4)return board;
+ }
+ return [0,2,9,15].reduce(codeFlip,0);
+}
+function codeState(){
+ const day=codeDay(),key=k3PinKey()?.replace('workspace_pins_v1','district_code_v1');
+ if(S.code?.day===day&&S.code.key===key)return S.code;
+ let saved={};
+ try{if(key)saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
+ const start=codeBoard(day),same=saved.day===day;
+ const valid=n=>Number.isInteger(n)&&n>0&&n<=10000;
+ const best=same&&valid(saved.best)?saved.best:0;
+ const streak=valid(saved.streak)&&(best||saved.last===day-1)?saved.streak:0;
+ const moves=same&&Array.isArray(saved.moves)&&saved.moves.length<=256&&saved.moves.every(i=>Number.isInteger(i)&&i>=0&&i<16)?saved.moves:[];
+ const g={day,key,start,moves,best,last:best?day:streak?day-1:0,streak,assisted:same&&saved.assisted===true,hint:-1};
+ g.board=moves.reduce(codeFlip,start);
+ if(!g.board&&!best){g.board=start;g.moves=[]}
+ return S.code=g;
+}
+function codeSave(g){
+ const {day,moves,best,last,streak,assisted}=g;
+ try{if(g.key)localStorage.setItem(g.key,JSON.stringify({day,moves,best,last,streak,assisted}))}catch{g.temporary=true}
+}
+function codeLabel(day){return new Date(day*86400000).toISOString().slice(5,10).split('-').reverse().join('.')}
+async function codeShare(g){
+ const msg='🟩 Кумар · Код района '+codeLabel(g.day)+'\nМой результат — '+g.moves.length+' ходов'+(g.assisted?' с подсказкой':' без подсказок')+'. Сможешь быстрее?\nОткрой «Штаб дня» → «Код района».';
+ try{
+  if(navigator.share){await navigator.share({text:msg});return}
+  if(navigator.clipboard){await navigator.clipboard.writeText(msg);toast('Результат скопирован');return}
+ }catch(e){if(e.name==='AbortError')return}
+ sheet('<h3>Поделись результатом</h3><textarea readonly style="width:100%;height:130px">'+esc(msg)+'</textarea><button class="btn" data-tc-close="1">Готово</button>');
+}
+function codeAction(d){
+ const g=codeState();
+ if(String(g.day)!==d.day){render();toast('Новый день, новый код');return}
+ const i=Number(d.codeCell);
+ g.hint=-1;
+ if(d.codeAction==='restart'){g.moves=[];g.board=g.start;g.assisted=false}
+ else if(!g.board){if(d.codeAction==='share')return codeShare(g);return}
+ else if(d.codeAction==='undo'&&g.moves.length)g.board=codeFlip(g.board,g.moves.pop());
+ else if(d.codeAction==='hint'){g.hint=codeSolve(g.board)[0];g.assisted=true}
+ else if(Number.isInteger(i)&&i>=0&&i<16){
+  if(g.moves.length>=256)return toast('Начни заново или отмени ход');
+  g.moves.push(i);g.board=codeFlip(g.board,i);
+  if(!g.board){
+   if(!g.best){g.streak=g.last===g.day-1?g.streak+1:1;g.last=g.day}
+   g.best=Math.min(g.best||Infinity,g.moves.length);
+  }
+  hap(g.board?'light':'win');
+ }else return;
+ codeSave(g);render();
+}
+function viewCode(){
+ const g=codeState(),won=!g.board,day=' data-day="'+g.day+'"';
+ const btn=(action,title,off=false)=>'<button class="btn alt sm" data-code-action="'+action+'"'+day+(off?' disabled':'')+'>'+title+'</button>';
+ const grid=Array.from({length:16},(_,i)=>{
+  const lit=!!(g.board&(1<<i)),hint=g.hint===i;
+  return '<button class="kc-cell'+(lit?' lit':'')+(hint?' hint':'')+'" data-code-cell="'+i+'"'+day+' aria-pressed="'+lit+'" aria-label="Ячейка '+(i+1)+(hint?', подсказка':'')+'">'+(hint?'↓':lit?'◆':'·')+'</button>';
+ }).join('');
+ const target=codeSolve(g.start).length;
+ return '<button class="k2-back" data-more="daily">'+k2Icon('back')+' Штаб дня</button>'+
+ '<section class="kc-game card"><div class="live-eyebrow">ЕЖЕДНЕВНАЯ ИГРА · '+codeLabel(g.day)+'</div><h2>Код района</h2>'+
+ '<div class="kc-stats"><span>Ходы<b>'+g.moves.length+'</b></span><span>Лучший<b>'+(g.best||'—')+'</b></span><span>Дней подряд<b>'+g.streak+'</b></span></div>'+
+ (won?'<div class="kc-finish" role="status"><strong>✓</strong><h2>'+(target===g.moves.length?'Идеальный маршрут!':'Код разгадан!')+'</h2><p>Ходов — '+g.moves.length+' · Минимум — '+target+'</p>'+btn('share','Поделиться результатом')+'</div>':
+ '<p>Погаси все огни. Нажатие переключает клетку и её соседей по вертикали и горизонтали.</p><div class="kc-grid">'+grid+'</div>')+
+ '<div class="kc-tools">'+(won?'':btn('undo','Назад',!g.moves.length)+btn('hint','Подсказка'))+btn('restart',won?'Улучшить результат':'Заново')+'</div>'+
+ '<small class="mu">У всех один код до полуночи по Варшаве. '+(g.temporary?'Память устройства недоступна, прогресс останется до закрытия.':'Серия и рекорд сохраняются на этом устройстве.')+'</small></section>';
+}
 function k4DayStatus(){
  const m=S.me||{},q=m.quest;
  const free=Number(m.free_ts)<=Date.now()/1000+S.skew;
@@ -1873,6 +1999,7 @@ function k4Goal(){
  const k=k4GoalKey();if(!k)return 0;
  try{const n=Number(localStorage.getItem(k));return Number.isSafeInteger(n)&&n>=1&&n<=1e12?n:0}catch(e){return 0}
 }
+document.addEventListener('input',e=>{if(e.target.id==='k4-goal-input')S.goalDraft={key:k4GoalKey(),value:e.target.value}});
 function k4SetGoal(clear=false){
  const key=k4GoalKey();if(!key)return;
  let n=0;if(!clear){
@@ -1880,7 +2007,7 @@ function k4SetGoal(clear=false){
   if(!/^\d+$/.test(raw)||!Number.isSafeInteger(n=Number(raw))||n<1||n>1e12){toast('Укажи цель от 1 до 1 000 000 000 000','err');return}
  }
  try{if(clear)localStorage.removeItem(key);else localStorage.setItem(key,String(n))}catch(e){toast('Не удалось сохранить цель','err');return}
- render();toast(clear?'Цель сброшена':'Цель сохранена');
+ S.goalDraft=null;render();toast(clear?'Цель сброшена':'Цель сохранена');
 }
 function viewDailyHub(){
  const m=S.me||{},status=k4DayStatus(),goal=k4Goal(),bal=Math.max(0,Number(m.balance)||0),progress=goal?k2Percent(100*bal/goal):0;
@@ -1888,18 +2015,19 @@ function viewDailyHub(){
  const rows=status.rows.map(r=>`<div class="k4-day-row"><span class="k4-day-check ${r.done?'complete':''}">${r.done?'✓':'·'}</span><div class="grow"><b>${r.name}</b><small>${r.note}</small></div>${r.done?'':r.id==='quest'?'<button class="btn alt sm" data-tab="home">Задание</button>':buttons[r.id]}</div>`).join('');
  return `<button class="k2-back" data-more="">${k2Icon('back')} Меню</button>
  <section class="card k4-day-hero"><div class="k4-hub-head"><div class="grow"><h1>Штаб дня</h1><p class="mu">Твои дела и прогресс в одном месте</p></div><b class="k4-day-score">${status.done}/${status.total}</b></div><div class="bar"><div style="width:${k2Percent(status.done/status.total*100)}%"></div></div></section>
+ <div class="kc-links"><button data-more="code"><b>💠 Код района</b><small>${codeState().best?'Лучший счёт · '+codeState().best:'Разгадать код дня'}</small></button><button data-tab="live"><b>◎ Kumar LIVE</b><small>Радар и тренировка</small></button></div>
  <div class="card k4-day-list"><h3>Сегодня</h3>${rows}<p class="mu">Квесты и подгон используют обычные игровые правила. Уход за питомцем — подсказка, а не новая награда.</p></div>
  <section class="card k4-goal"><div class="row between"><h3>Цель накопления</h3>${goal?'<button class="k2-text-action" data-k4-goal-clear="1">Сбросить</button>':''}</div>
  ${goal?`<div class="k4-goal-value">${fmt(bal)} <small>/ ${fmt(goal)} 🚬</small></div><div class="bar"><div style="width:${progress}%"></div></div><p class="mu">${bal>=goal?'✓ Цель достигнута!':'Осталось '+fmt(Math.max(0,goal-bal))+' напасов'}</p>`:'<p class="mu">Выбери сумму, которую хочешь накопить. Цель не списывает напасы и хранится только на этом устройстве.</p>'}
- <div class="search-box"><input id="k4-goal-input" type="text" inputmode="numeric" maxlength="13" aria-label="Цель в напасах" placeholder="Например, 100000" value="${goal||''}"><button type="button" class="btn alt sm" data-k4-goal-save="1">Сохранить</button></div></section>
+ <div class="search-box"><input id="k4-goal-input" type="text" inputmode="numeric" maxlength="13" aria-label="Цель в напасах" placeholder="Например, 100000" value="${S.goalDraft?.key===k4GoalKey()?esc(S.goalDraft.value):goal||''}"><button type="button" class="btn alt sm" data-k4-goal-save="1">Сохранить</button></div></section>
  <section class="card k4-rank"><h3>Следующий титул</h3><div class="row between"><b>${esc(m.title||'Игрок')}</b><span class="mu">${m.title_next?esc(m.title_next):'Максимальный'}</span></div><div class="bar"><div style="width:${k2Percent(m.title_pct)}%"></div></div><p class="mu">${m.title_next?'До титула: '+fmt(m.title_left)+' авторитета':'Все титулы открыты'}</p><button class="btn alt" data-more="titles">Все титулы</button></section>
- <div class="k2-section-title k3-section"><h2>Куда дальше</h2></div><div class="k2-quick-grid">${['work','live','kumreddit','shop'].map(k3Tile).join('')}</div>`;
+ <div class="k2-section-title k3-section"><h2>Куда дальше</h2></div><div class="k2-quick-grid">${['work','players','kumreddit','shop'].map(k3Tile).join('')}</div>`;
 }
 function k3Catalog(){
  const m=S.me||{},p=m.pet||{};
  const groups=[
   ['world','Район и люди','🌆',[
-   ['live','🌆','Kumar LIVE','Бригады, территории, город','tab','битва клан команда кумаргород'],
+   ['live','🌆','Kumar LIVE','Радар, битвы, тренировка','tab','битва клан команда кумаргород территории город'],
    ['daily','🎯','Штаб дня','Подгон, квест, титулы и цель','','радар прогресс задания накопления план'],
    ['city','🏆','Рейтинг и бригады','Игроки и территории','tab','топ авторитет кланы'],
    ['kumreddit','🍊','Kumreddit','Посты и обсуждения','tab','соцсеть лента новости'],
@@ -1908,6 +2036,7 @@ function k3Catalog(){
    ['fun','🏘','Жизнь района','Хата, газета, суд, коллекции','','события']]],
   ['play','Игры и работа','🎮',[
    ['work','💼','Работа','Склад, LG, смены','tab','заработок труд коробки подметальщик'],
+   ['code','💠','Код района','Головоломка дня • 4 × 4','','огни логика головоломка код'],
    ['move','🎮','Движ','Игровые режимы','tab','замут нарды дурак crash mines slots рулетка'],
    ['duels','⚔️','Дуэли','Вызовы и принятие','','сражение']]],
   ['character','Персонаж','👤',[
@@ -2262,6 +2391,7 @@ document.addEventListener('click',async e=>{
     const allowed=(d.shell&&['gate','kumar','os'].includes(d.shell))||['home','move'].includes(d.tab)||['home','themes','ultra_agent'].includes(d.osView)||d.gateMotion!==undefined||d.osFold!==undefined||d.nyCollapse!==undefined||d.nyOpen!==undefined||d.nyPresent!==undefined||d.nyPresentArt!==undefined||d.nyPlay!==undefined||d.nyReset!==undefined||d.moveGame===''||d.moveGame==='olivier'||d.uaQa!==undefined||d.uaAccess!==undefined||d.uaAction!==undefined||d.uaExample!==undefined||d.uaStop!==undefined||d.v4==='theme'||d.back!==undefined;
     if(!allowed){e.preventDefault();toast('В предпросмотре это действие отключено','err');return}
   }
+  if(d.codeCell!==undefined||d.codeAction!==undefined)return codeAction(d);
   if(d.k4GoalSave!==undefined){k4SetGoal();return}
   if(d.k4GoalClear!==undefined){k4SetGoal(true);return}
   if(d.k3Pin!==undefined){k3TogglePin(d.k3Pin);return}
@@ -2278,7 +2408,7 @@ document.addEventListener('click',async e=>{
   if(d.tcAction!==undefined){await tcAction(d.tcAction,d);return}
   if(d.tab==='evo'&&!NY_PREVIEW){tcOpen('map');return}
   if(d.gateMotion!==undefined){setKMotionPreference(!S.reduceMotion);render();return}
-  if(d.gateLive!==undefined){if(NY_PREVIEW)return;S.shell='kumar';S.tab='live';S.prevTab='home';S.livePanel=S.liveInvite?'hq':'map';S.live=null;S.liveError='';scrollTo(0,0);header();tabs();render();return}
+  if(d.gateLive!==undefined){if(NY_PREVIEW)return;S.shell='kumar';S.tab='live';S.prevTab='home';S.livePanel=S.liveInvite?'hq':'map';S.live=null;S.liveError='';TC.state=null;TC.error='';scrollTo(0,0);header();tabs();render();return}
   if(d.osFold!==undefined){e.preventDefault();toggleOsFold(d.osFold,b);return}
   if(d.openRanking!==undefined){S.prevTab=S.tab;S.tab='city';S.sub.city='top';S.data.top=null;scrollTo(0,0);hap();render();return}
   if(d.liveJoinOpen!==undefined){await liveAction('join_open',d.liveJoinOpen);return}
@@ -2770,7 +2900,12 @@ async function refreshBalance(){
 }
 
 setInterval(()=>{if(!document.hidden&&S.shell==='kumar'&&['kumreddit','profile'].includes(S.tab)&&!S.busy&&!S.socialEditing&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName))refreshSocial()},60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBalance()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)return;
+ refreshBalance();
+ if(tcCurrent()&&!TC.dialog&&!TC.base&&!TC.busy&&tcPanel()==='map'&&(TC.error||Date.now()/1000+S.skew-(TC.state?.now||0)>25))tcRefresh(true);
+ if(S.tab==='more'&&S.sub.more==='code'&&S.code?.day!==codeDay())render();
+});
 setInterval(()=>{if(!document.hidden)refreshBalance()},30000);
 const K3_POLLS=new Set();
 async function k3Poll(key,task){

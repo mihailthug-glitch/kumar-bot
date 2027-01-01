@@ -32,11 +32,16 @@ function tcOpen(panel='map'){
 }
 async function tcRefresh(force=false,silent=false){
  if(NY_PREVIEW||TC.loading||(!force&&TC.state))return;
- TC.loading=true;TC.error='';
+ TC.loading=true;const snapshot=TC.state;
  const r=await api('live_city');
  TC.loading=false;
- if(r.ok&&r.city)TC.state=r.city;else TC.error=r.msg||'Город недоступен. Попробуй ещё раз.';
- if(tcCurrent()&&!TC.base&&!TC.dialog&&!silent&&!window.KumarCity?.isInteracting?.())render();
+ if(TC.state!==snapshot){
+  if(!TC.state&&tcCurrent())return tcRefresh(true);
+  return;
+ }
+ if(r.ok&&r.city){TC.state=r.city;TC.error=''}else TC.error=r.msg||'Город недоступен. Попробуй ещё раз.';
+ if(tcCurrent()&&!TC.base&&(!TC.dialog||TC.dialog.kind==='radar')&&!silent&&!window.KumarCity?.isInteracting?.())render();
+ if(tcCurrent()&&TC.dialog?.kind==='radar')tcRadar(TC.dialog.filter);
  if(TC.dialog?.kind==='site'&&r.ok&&r.city&&tcCurrent())tcShowSite(TC.dialog.site);
 }
 async function tcRefreshProgress(){
@@ -44,7 +49,7 @@ async function tcRefreshProgress(){
  if(r.ok&&r.live)S.live=r.live;
 }
 function tcEnterPanel(panel){
- if(TC.base)tcExitBase();
+ if(TC.base||TC.baseBusy)tcExitBase();
  tcCloseDialog();S.livePanel=panel;scrollTo(0,0);render();
  if(panel==='map'||panel==='rank')tcRefresh(true);
 }
@@ -57,6 +62,70 @@ function tcClaimText(b){
 function tcBrief(){
  const s=TC.state;return s?.briefing?.scene||'Районы ждут команды. Выбери здание на карте: проверь влияние, открой операцию или зайди в штаб.';
 }
+function tcSide(s,op){
+ const id=s.team?.id;
+ if(!id||!op)return '';
+ return op.attacker?.id===id?'attack':op.defender?.id===id?'defense':'';
+}
+function tcBattleInfo(s,b){
+ const op=b.operation,side=tcSide(s,op),stats=op[side];
+ const missing=stats?s.roles.filter(r=>!stats.role_counts?.[r.id]).map(r=>r.label):[];
+ const wait=op.ends_at<=Date.now()/1000+S.skew;
+ const reason=wait?'Подводим итоги':!side?'Битва других бригад':op.mine?'Твой вклад засчитан':
+  !s.supports_left?'Лимит вкладов на сегодня исчерпан':stats.people>=s.max_side_votes?'Команда в сборе':!op.can_support?'Вклад недоступен':'';
+ const hint=!stats?'':!stats.qualified&&side==='attack'?'Для захвата нужны два игрока в разных ролях':
+  side==='defense'?'При равном счёте здание остаётся у защиты':'Условие по ролям выполнено';
+ return {side,reason,missing,hint,priority:!reason?0:side?1:2};
+}
+function tcRadarRows(s,filter){
+ if(filter==='free')return s.buildings.filter(b=>b.claimable&&!b.control&&!b.operation)
+  .sort((a,b)=>b.hourly_income-a.hourly_income);
+ return s.buildings.filter(b=>b.operation&&(filter==='all'||tcSide(s,b.operation)))
+  .map(b=>({b,p:tcBattleInfo(s,b).priority})).sort((a,b)=>a.p-b.p||a.b.operation.ends_at-b.b.operation.ends_at).map(x=>x.b);
+}
+function tcRadar(filter='team'){
+ const s=TC.state;if(!s)return;
+ if(!s.team&&filter==='team')filter='all';
+ const tabs=[...(s.team?[['team','Наши']]:[]),['all','Все битвы'],['free','Свободно']];
+ const nav=tabs.map(([id,label])=>'<button class="tc-tab '+(id===filter?'active':'')+'" data-tc-action="radar-filter" data-filter="'+id+'">'+label+'</button>').join('');
+ const rows=tcRadarRows(s,filter).map(b=>{
+  const op=b.operation,info=op&&tcBattleInfo(s,b);
+  const title=op?(info.side==='attack'?'Атака':info.side==='defense'?'Защита':'Битва')+' · '+fmt(op.attack.score)+' – '+fmt(op.defense.score):'+'+fmt(b.hourly_income)+' /ч';
+  const note=op?(info.reason||'Нужен твой вклад')+(info.side&&info.missing.length?' · Свободные роли — '+info.missing.join(', '):''):'Доход всей бригады';
+  return '<button class="tc-target'+(op&&!info.reason?' hot':'')+'" data-tc-site="'+esc(b.id)+'"><span>'+esc(b.emoji)+'</span><span class="grow"><b>'+esc(b.name)+'</b><small>'+esc(note)+'</small></span><span><b>'+title+'</b>'+(op?cd(op.ends_at):'')+'</span></button>';
+ }).join('');
+ const t=s.team;
+ const summary=t?'<div class="tc-notice">Доход бригады <b>+'+fmt(t.hourly_income||0)+' /ч</b> · Вкладов осталось '+fmt(s.supports_left)+(t.officer?' · Стартов '+fmt(t.starts_left):'')+'</div>':'';
+ tcShow({kind:'radar',filter},tcDialogHtml('Радар района','KUMAR LIVE / СВОДКА',summary+'<nav class="tc-tabs">'+nav+'</nav>'+
+  (TC.error?'<div class="tc-notice">Связь прервалась. Данные могут устареть.</div>':'')+
+  (rows||'<p class="mu">'+(filter==='free'?'Все точки заняты.':filter==='team'?'У бригады пока нет битв. Проверь свободные здания.':'На карте тихо. Битв пока нет.')+'</p>')+
+  tcBtn('Обновить сводку','radar-refresh','','secondary'),false));
+ tick();
+}
+function tcPractice(role){
+ if(TC.busy||!tcCurrent())return;
+ if(!role){
+  const cards=TC.state.roles.map(r=>tcBtn(esc(r.label)+' · '+({merchant:'Маршрут',architect:'Память',organizer:'Обратный сигнал'}[r.id]||'Сигнал'),'practice','data-role="'+esc(r.id)+'"','secondary')).join('');
+  return tcShow({kind:'practice'},tcDialogHtml('Тренировка','KUMAR LIVE / СВЯЗЬ','<p class="mu">Репетируй любую роль без лимита. Тренировка не тратит вклады и не даёт очков.</p>'+cards,false));
+ }
+ const route=role==='merchant',seq=[];
+ while(seq.length<(route?4:3)){
+  const prev=seq.at(-1),choices=Array.from({length:9},(_,i)=>i).filter(i=>!seq.includes(i)&&(!route||!seq.length||Math.abs(i%3-prev%3)+Math.abs(Math.floor(i/3)-Math.floor(prev/3))===1));
+  seq.push(choices[Math.floor(Math.random()*choices.length)]);
+ }
+ TC.puzzle={practice:true,role,sequence:seq,rule:route?'route':role==='organizer'?'reverse':'repeat',taps:[],phase:'watch'};
+ tcPuzzleSheet();tcReplay();
+}
+function tcGradePractice(p){
+ const answer=p.rule==='reverse'?[...p.sequence].reverse():p.sequence;
+ const won=answer.every((v,i)=>p.taps[i]===v);
+ tcResetTimers();TC.puzzle=null;
+ const line=values=>values.map(v=>v+1).join(' → ');
+ tcShow({kind:'practice'},tcDialogHtml(won?'Чистый сигнал':'Сигнал сбился','ТРЕНИРОВКА / '+TC_ROLE_NAMES[p.role],
+  '<div class="tc-notice">Твой маршрут · '+line(p.taps)+'<br>Верный маршрут · '+line(answer)+'</div>'+
+  tcBtn('Ещё раунд','practice','data-role="'+esc(p.role)+'"','primary')+tcBtn('Сменить роль','practice','','secondary'),false));
+ hap(won?'win':'err');
+}
 function tcMap(){
  const s=TC.state;
  if(TC.base)return tcBaseView();
@@ -64,13 +133,15 @@ function tcMap(){
  const t=s.team,p=S.live?.personal;
  const active=s.buildings.filter(b=>b.operation).length;
  const own=s.buildings.filter(b=>b.control?.mine);
- const quick=s.buildings.filter(b=>b.operation&&(b.operation.can_support||b.control?.mine)).slice(0,3);
+ const quick=tcRadarRows(s,'team').slice(0,3);
  const ownHTML=own.map(b=>'<button class="tc-quick" data-tc-site="'+esc(b.id)+'"><span>'+esc(b.emoji)+'</span><b>'+esc(b.name)+'</b><small>'+esc(tcClaimText(b))+'</small></button>').join('');
  const battleHTML=quick.map(b=>'<button class="tc-quick active" data-tc-site="'+esc(b.id)+'"><span>!</span><b>'+esc(b.name)+'</b><small>'+cd(b.operation.ends_at)+'</small></button>').join('');
  return '<section class="tc-hud"><div><small>БРИГАДА</small><b>'+esc(t?.name||'Вольный игрок')+'</b></div><div><small>ЗДАНИЯ</small><b>'+fmt(t?.control_count||0)+'/'+fmt(s.max_control)+'</b></div><div><small>БИТВЫ</small><b>'+fmt(active)+'</b></div></section>'+
- '<section class="tc-city-scene"><div id="city-map" class="tc-map-canvas" aria-label="Интерактивная карта зданий Кумар LIVE"></div><div class="tc-map-top"><span class="tc-map-chip"><i></i> ГОРОД · ОНЛАЙН</span><span class="tc-map-zoom"><button type="button" data-tc-action="zoom-out" class="tc-map-icon" aria-label="Уменьшить карту">−</button><button type="button" data-tc-action="zoom-in" class="tc-map-icon" aria-label="Приблизить карту">+</button><button type="button" data-tc-action="fit" class="tc-map-icon" aria-label="Обзор всей карты">⤢</button></span></div><div class="tc-map-bottom"><span>◈ Крыша · ◆ Владение · ★ База · ! Битва</span><button data-tc-action="sites" class="tc-map-small">Здания</button></div></section>'+
+ '<section class="tc-city-scene"><div id="city-map" class="tc-map-canvas" aria-label="Интерактивная карта зданий Кумар LIVE"></div><div class="tc-map-top"><span class="tc-map-chip" data-stale="'+!!TC.error+'"><i></i> '+(TC.error?'НЕТ СВЯЗИ':'ГОРОД · ОНЛАЙН')+'</span><span class="tc-map-zoom"><button type="button" data-tc-action="zoom-out" class="tc-map-icon" aria-label="Уменьшить карту">−</button><button type="button" data-tc-action="zoom-in" class="tc-map-icon" aria-label="Приблизить карту">+</button><button type="button" data-tc-action="fit" class="tc-map-icon" aria-label="Обзор всей карты">⤢</button></span></div><div class="tc-map-bottom"><span>◈ Крыша · ◆ Владение · ★ База · ! Битва</span><button data-tc-action="sites" class="tc-map-small">Здания</button></div></section>'+
  '<div class="tc-operations"><button class="tc-brief" data-tc-action="brief"><span class="tc-portrait small"><img src="/launcher-photo" alt=""></span><span class="grow"><small>ДОН КУМАР · НА СВЯЗИ</small><b>'+esc(s.daily_done?'Патруль завершён':'Дело на сегодня')+'</b><span>'+esc(s.daily_done?'Ищи битвы на карте':'Сигнальная операция')+'</span></span>'+k2Icon('arrow')+'</button>'+
  (t?.base?'<button class="tc-base-shortcut" data-tc-action="enter-base">'+tcIcon('base')+'<span>Войти в базу</span></button>':'<button class="tc-base-shortcut" data-live-panel="hq">'+tcIcon('team')+'<span>'+(t?'Штаб':'Найти бригаду')+'</span></button>')+'</div>'+
+ '<div class="tc-radar-strip">'+tcBtn('◎ Радар · '+active,'radar','','secondary')+tcBtn('Тренировка','practice','','secondary')+'</div>'+
+ (TC.error?'<div role="status" class="tc-notice">Не удалось обновить карту. Показаны последние данные.</div>':'')+
  (battleHTML?'<div class="tc-quick-list">'+battleHTML+'</div>':'')+(ownHTML?'<div class="tc-quick-list">'+ownHTML+'</div>':'')+
  '<div class="tc-footerline"><span>Сегодня: '+(s.daily_done?'✓ участие засчитано':'патруль доступен')+'</span><span>Вкладов в битвы: '+fmt(s.supports_left)+'</span></div>'+(s.don?'<button class="tc-don-link" data-tc-action="don-profile"><span>🤖</span><b>Дон Кумар · ИИ</b><small>Профиль и действия →</small></button>':'');
 }
@@ -107,16 +178,20 @@ function tcShowSite(site){
 
  if(op){
   content+='<div class="tc-battle-score"><div><small>'+esc((op.attacker?.name||'Атака')+(op.attacker?.ai?' · ИИ':''))+'</small><b>'+fmt(op.attack.score)+'</b><span>'+fmt(op.attack.people)+' участников / '+fmt(op.attack.roles)+' ролей</span></div><strong>VS</strong><div><small>'+esc((op.defender?.name||'Нейтральная зона')+(op.defender?.ai?' · ИИ':''))+'</small><b>'+fmt(op.defense.score)+'</b><span>'+fmt(op.defense.people)+' участников / '+fmt(op.defense.roles)+' ролей</span></div></div><div class="tc-clockline">До итога: '+cd(op.ends_at)+'</div>';
+  const info=tcBattleInfo(s,b);
+  if(info.side)content+='<div class="tc-notice">'+esc(info.hint)+(info.missing.length?'<br>Свободные роли — '+esc(info.missing.join(', ')):'')+'</div>';
   if(op.mine)content+='<div class="tc-notice">✓ Твой вклад в битву уже засчитан.</div>';
-  else if(op.can_support&&s.supports_left>0)content+=tcBtn('Внести вклад в битву','battle','data-site="'+esc(site)+'"','primary');
+  else if(!info.reason)content+=tcBtn('Внести вклад в битву','battle','data-site="'+esc(site)+'"','primary');
   else if(!t)content+=tcBtn('Найти свою бригаду','hq','','secondary');
-  else content+='<div class="tc-notice">Можно поддерживать только свою сторону.</div>';
+  else content+='<div class="tc-notice">'+esc(info.reason)+'</div>';
  }else{
   const now=Date.now()/1000+S.skew,blocked=ctl&&ctl.locked_until>now,bshield=b.shield_until>now;
   if(blocked||bshield)content+='<div class="tc-notice">Защита: '+cd(Math.max(ctl?.locked_until||0,b.shield_until||0))+'</div>';
   if(b.claimable&&t&&t.officer){
    const mode=!ctl?'protect':ctl.mine&&ctl.kind==='protected'?'own':!ctl.mine?'challenge':'';
-   if(mode&&!blocked&&(!bshield||ctl?.mine)&&t.starts_left>0)content+=tcBtn(esc(TC_MODES[mode]),'confirm-start','data-site="'+esc(site)+'"','primary');
+   const full=mode==='own'?t.owned_count>=s.max_owned:t.control_count>=s.max_control;
+   if(mode&&!blocked&&(!bshield||ctl?.mine)&&(!t.starts_left||full))content+='<div class="tc-notice">'+(!t.starts_left?'Операции на сегодня закончились':mode==='own'?'Достигнут лимит владений':'Достигнут лимит зданий')+'</div>';
+   else if(mode&&!blocked&&(!bshield||ctl?.mine)&&t.starts_left>0)content+=tcBtn(esc(TC_MODES[mode]),'confirm-start','data-site="'+esc(site)+'"','primary');
    if(ctl?.mine&&ctl.kind==='owned'&&!b.base)content+=tcBtn('Назначить базой бригады','confirm-base','data-site="'+esc(site)+'"','secondary');
    if(ctl?.mine)content+=tcBtn('Освободить здание','confirm-release','data-site="'+esc(site)+'"','small');
   }
@@ -153,22 +228,23 @@ function tcShowSites(filter=TC.siteFilter){
 }
 function tcRoles(site,kind){
  const b=tcSite(site),s=TC.state;if(!b||!s)return;
- const side=b.operation?(b.operation.attacker?.id===s.team?.id?b.operation.attack:b.operation.defense):null;
+ const side=kind==='battle'&&b.operation?.[tcSide(s,b.operation)];
  const roles=s.roles.map(r=>'<button type="button" class="tc-role" data-tc-role="'+esc(r.id)+'" data-site="'+esc(site)+'" data-kind="'+kind+'"><span class="tc-role-icon">'+tcIcon(r.icon)+'</span><span><b>'+esc(r.label)+'</b><small>'+esc(r.description)+(side?' · '+((side.role_counts?.[r.id]||0)?fmt(side.role_counts[r.id])+' в роли':'нужна роль'):'')+'</small></span>'+k2Icon('arrow')+'</button>').join('');
  tcShow({kind:'roles',site},tcDialogHtml(b.name,kind==='battle'?'КОМАНДНАЯ ОПЕРАЦИЯ':'ЛИЧНОЕ ДЕЛО',tcSpeech('Кумар','Выбери свою роль. Разные участники и роли делают бригаду сильнее.')+'<div class="tc-role-list">'+roles+'</div>'+tcBtn('Назад','site','data-site="'+esc(site)+'"','secondary')));
 }
 async function tcChallenge(site,kind,role){
  if(TC.busy||!tcCurrent())return;TC.busy=true;
+ const dialog=TC.dialog;
  const r=await api('live_city',{action:'challenge',site,kind,role});TC.busy=false;
- if(!tcCurrent())return;
+ if(!tcCurrent()||TC.dialog!==dialog)return;
  if(!r.ok||!r.challenge){toast(r.msg||'Операция недоступна','err');return}
  TC.puzzle={...r.challenge,taps:[],phase:'watch'};
  tcPuzzleSheet();tcReplay();
 }
 function tcPuzzleSheet(){
  const p=TC.puzzle;if(!p)return;
- const grid=Array.from({length:9},(_,i)=>'<button type="button" class="tc-cell" data-tc-cell="'+i+'" aria-label="Узел '+(i+1)+'"><span class="tc-cell-ring"></span><b></b></button>').join('');
- const title=tcSite(p.site)?.name||'Район',count=p.sequence.length,task=p.rule==='route'?'Запомни маршрут':p.rule==='reverse'?'Обратный сигнал':'Запомни сигналы';
+ const grid=Array.from({length:9},(_,i)=>'<button type="button" class="tc-cell" data-tc-cell="'+i+'" aria-label="Узел '+(i+1)+'"><span class="tc-cell-ring"></span>'+(p.practice?'<small class="tc-node-no">'+(i+1)+'</small>':'')+'<b></b></button>').join('');
+ const title=p.practice?'Тренировка':tcSite(p.site)?.name||'Район',count=p.sequence.length,task=p.rule==='route'?'Запомни маршрут':p.rule==='reverse'?'Обратный сигнал':'Запомни сигналы';
  const slots=Array.from({length:count},(_,i)=>'<i>'+(i+1)+'</i>').join('');
  tcShow({kind:'puzzle',site:p.site},tcDialogHtml(title,'СИГНАЛЬНАЯ ОПЕРАЦИЯ / '+esc(TC_ROLE_NAMES[p.role]||'РОЛЬ'),'<div class="tc-puzzle-status"><b id="tc-puzzle-title">'+esc(task)+'</b><small id="tc-puzzle-hint">'+count+' узла загорятся по очереди.</small></div><div class="tc-puzzle-grid" id="tc-puzzle-grid">'+grid+'</div><div class="tc-puzzle-slots" id="tc-puzzle-slots">'+slots+'</div><div class="tc-puzzle-tools"><button data-tc-action="replay" class="tc-btn secondary sm">Повторить</button><button data-tc-action="reset" class="tc-btn secondary sm">Сбросить</button></div><button data-tc-action="submit" class="tc-btn primary" id="tc-submit" disabled>Закрепить сигнал</button>'));
 }
@@ -181,11 +257,12 @@ function tcUpdateGrid(){
  const btn=$('#tc-submit');if(btn)btn.disabled=p.phase!=='input'||p.taps.length!==p.sequence.length||TC.busy;
 }
 function tcReplay(){
- const p=TC.puzzle;if(!p)return;tcResetTimers();p.phase='watch';p.taps=[];tcUpdateGrid();
+ const p=TC.puzzle;if(!p||TC.busy)return;tcResetTimers();p.phase='watch';p.taps=[];tcUpdateGrid();
  const title=$('#tc-puzzle-title'),hint=$('#tc-puzzle-hint');if(!title)return;
  title.textContent=p.rule==='route'?'Запомни маршрут':p.rule==='reverse'?'Обратный сигнал':'Запомни сигналы';hint.textContent=p.rule==='reverse'?'Запомни порядок, затем повтори наоборот.':'Смотри на порядок вспышек.';
  const reduced=S.reduceMotion||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
  const cells=Array.from(document.querySelectorAll('#tc-puzzle-grid .tc-cell'));
+ cells.forEach(el=>el.classList.remove('lit'));
  const beginInput=()=>{if(TC.puzzle!==p)return;cells.forEach(el=>{el.classList.remove('lit');el.querySelector('b').textContent=''});p.phase='input';title.textContent='Твой ход';hint.textContent=p.rule==='reverse'?'Повтори узлы в обратном порядке.':'Коснись узлов в том же порядке.';tcUpdateGrid()};
  if(reduced){p.sequence.forEach((v,i)=>{cells[v].classList.add('lit');cells[v].querySelector('b').textContent=i+1});TC.timers.push(setTimeout(beginInput,p.sequence.length*750))}
  else{p.sequence.forEach((v,i)=>{TC.timers.push(setTimeout(()=>{if(TC.puzzle!==p)return;cells[v].classList.add('lit');cells[v].querySelector('b').textContent=i+1},i*620));TC.timers.push(setTimeout(()=>{if(TC.puzzle!==p)return;cells[v].classList.remove('lit');cells[v].querySelector('b').textContent=''},i*620+490))});TC.timers.push(setTimeout(beginInput,p.sequence.length*620+190))}
@@ -197,21 +274,24 @@ function tcTapCell(v){
 }
 async function tcSubmit(){
  const p=TC.puzzle;if(!p||p.phase!=='input'||p.taps.length!==p.sequence.length||TC.busy)return;
+ if(p.practice)return tcGradePractice(p);
  TC.busy=true;tcUpdateGrid();
  const r=await api('live_city',{action:'submit',token:p.token,sequence:[...p.taps]});TC.busy=false;
- if(TC.puzzle!==p||!tcCurrent())return;
+ if(r.ok&&r.valid&&r.city){TC.state=r.city;TC.error=''}
+ if(TC.puzzle!==p||!tcCurrent()){if(tcCurrent()&&r.valid){render();tcRefreshProgress()}return}
  if(!r.ok){toast(r.msg||'Связь потеряна','err');tcUpdateGrid();return}
  if(!r.valid){p.taps=[];const hint=$('#tc-puzzle-hint');if(hint)hint.textContent=r.msg;hap('err');if(r.expired){TC.puzzle=null;tcRoles(p.site,p.kind);toast(r.msg,'err')}else tcUpdateGrid();return}
- if(r.city)TC.state=r.city;tcResetTimers();TC.puzzle=null;
+ tcResetTimers();TC.puzzle=null;
  if(tcCurrent())render();tcRefreshProgress().then(()=>{if(tcCurrent())render()});
  tcShow({kind:'result',site:p.site},tcDialogHtml('Связь установлена','ОПЕРАЦИЯ ВЫПОЛНЕНА', '<div class="tc-success-symbol">✓</div>'+tcSpeech('Кумар',r.msg||'Твой вклад засчитан.')+(r.daily_counted?'<div class="tc-notice success">Дневной вклад в рейтинг записан.</div>':'')+tcBtn('Проверить здание','site','data-site="'+esc(p.site)+'"','primary')+tcBtn('На карту','close','','secondary')));
  hap('win');
 }
 async function tcRun(action,site){
  if(TC.busy||!tcCurrent())return;TC.busy=true;
+ const dialog=TC.dialog;
  const r=await api('live_city',{action,site,confirm:true});TC.busy=false;
  if(!tcCurrent())return;
- if(r.ok&&r.city){TC.state=r.city;render();if(r.msg)toast(r.msg,'win');tcShowSite(site)}
+ if(r.ok&&r.city){TC.state=r.city;TC.error='';render();if(r.msg)toast(r.msg,'win');if(TC.dialog===dialog)tcShowSite(site)}
  else{toast(r.msg||'Действие недоступно','err');await tcRefresh(true)}
 }
 function tcBaseArtwork(b){
@@ -227,14 +307,14 @@ function tcBaseView(){
 }
 async function tcEnterBase(){
  if(TC.baseBusy||!tcCurrent())return;TC.baseBusy=true;const epoch=++TC.baseEpoch;
- const r=await api('live_city',{action:'enter_base'});TC.baseBusy=false;
- if(!tcCurrent()||epoch!==TC.baseEpoch)return;
+ const r=await api('live_city',{action:'enter_base'});if(epoch!==TC.baseEpoch)return;TC.baseBusy=false;
+ if(!tcCurrent())return;
  if(!r.ok||!r.base){toast(r.msg||'База недоступна','err');return}
  tcCloseDialog();S.livePanel='map';TC.base=r.base;TC.baseLast=Date.now();TC.baseMove=null;scrollTo(0,0);render();
 }
 function tcExitBase(){
  if(!TC.base&&!TC.baseBusy)return;
- TC.baseEpoch++;TC.base=null;TC.baseMove=null;TC.baseBusy=false;tcCloseDialog();
+ TC.baseEpoch++;TC.baseRetry=false;TC.base=null;TC.baseMove=null;TC.baseBusy=false;tcCloseDialog();
  api('live_city',{action:'leave_base'});if(tcCurrent())render();
 }
 function tcUpdateBaseActors(){
@@ -254,8 +334,14 @@ function tcUpdateBaseActors(){
 async function tcSyncBase(){
  if(!TC.base||TC.baseBusy||!tcCurrent()||document.hidden)return;
  TC.baseBusy=true;const epoch=TC.baseEpoch,p=TC.baseMove||TC.base.position;
- const r=await api('live_city',{action:'base_sync',x:p.x,y:p.y});TC.baseBusy=false;
- if(epoch!==TC.baseEpoch||!TC.base||!tcCurrent())return;
+ const r=await api('live_city',{action:'base_sync',x:p.x,y:p.y});if(epoch!==TC.baseEpoch)return;TC.baseBusy=false;
+ if(!TC.base||!tcCurrent())return;
+ if(r.networkError&&!TC.baseRetry){
+  TC.baseRetry=true;TC.baseLast=Date.now();
+  const status=$('.tc-base-status b');if(status)status.textContent='Восстанавливаем связь…';
+  return;
+ }
+ TC.baseRetry=false;
  if(r.ok&&r.base){TC.base=r.base;if(TC.baseMove===p)TC.baseMove=null;TC.baseLast=Date.now();tcUpdateBaseActors()}
  else{toast(r.msg||'База недоступна','err');tcExitBase()}
 }
@@ -263,7 +349,7 @@ function tcMoveBase(x,y){
  if(!TC.base)return;
  const p={x:Math.min(91,Math.max(9,x)),y:Math.min(90,Math.max(12,y))};TC.baseMove=p;
  const el=$('#tc-base-actors .mine');if(el){el.style.left=p.x+'%';el.style.top=p.y+'%'}
- if(Date.now()-TC.baseLast>2500)tcSyncBase();
+ if(!TC.baseRetry&&Date.now()-TC.baseLast>2500)tcSyncBase();
 }
 function tcStation(id){
  const b=TC.base;if(!b)return;
@@ -275,6 +361,9 @@ function tcStation(id){
  if(id==='table'){const roster=(S.live?.team?.roster||[]).map(u=>'<div class="live-roster-row"><b>'+esc(u.name)+'</b><span class="mu">'+(u.participated?'✓ В деле':'Ожидает')+'</span></div>').join('');tcShow({kind:'station'},tcDialogHtml('Команда','ШТАБ',roster+tcBtn('Управление бригадой','manage','','secondary'),false))}
 }
 function tcAction(action,d){
+ if(action==='radar'||action==='radar-filter')return tcRadar(d.filter);
+ if(action==='radar-refresh')return tcRefresh(true);
+ if(action==='practice')return tcPractice(d.role);
  if(action==='music')return Player.togglePanel(true);
  if(action==='refresh')return Promise.all([tcRefresh(true),loadLive(true)]);
  if(action==='fit')return window.KumarCity?.fit();
@@ -308,7 +397,7 @@ function tcAction(action,d){
  if(action==='confirm-release')return tcConfirm(d.site,'release');
  if(action==='run')return tcRun(d.command,d.site);
  if(action==='replay')return tcReplay();
- if(action==='reset'){if(TC.puzzle?.phase==='input'){TC.puzzle.taps=[];tcUpdateGrid()}return}
+ if(action==='reset'){if(!TC.busy&&TC.puzzle?.phase==='input'){TC.puzzle.taps=[];tcUpdateGrid()}return}
  if(action==='submit')return tcSubmit();
  if(action==='enter-base')return tcEnterBase();
  if(action==='exit-base')return tcExitBase();
