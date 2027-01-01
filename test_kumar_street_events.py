@@ -6,13 +6,14 @@ import ast
 import datetime
 import re
 import unittest
+from pathlib import Path
 
 WANTED = {"_street_event", "STREET_EVENT_TYPES", "NIGHT_STREET_EVENT_TYPES", "EXTRA_DAY_EVENT_TYPES",
           "EXTRA_NIGHT_EVENT_TYPES", "NEW_YEAR_EVENT_TYPES", "is_new_year_season"}
 
 
 def load_events():
-    src = open("bot.py", encoding="utf-8").read()
+    src = Path("bot.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     keep = []
     for node in tree.body:
@@ -77,7 +78,7 @@ class StreetEventTemplateTests(unittest.TestCase):
 
 class MiniAppMenuTests(unittest.TestCase):
     def setUp(self):
-        self.html = open("kumar_app.html", encoding="utf-8").read()
+        self.html = Path("kumar_app.html").read_text(encoding="utf-8")
 
     def test_bottom_bar_has_five_tabs(self):
         m = re.search(r"const TABS=\[(.*?)\];", self.html)
@@ -97,6 +98,66 @@ class MiniAppMenuTests(unittest.TestCase):
         for title in ("'Игра'", "'Люди'", "'Мой персонаж'", "'Деньги и статус'", "'Настройки'"):
             self.assertIn(title, self.html)
         self.assertNotIn("build: contacts+player", self.html)
+
+class RetiredStreetEventsTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        import asyncio
+        from types import SimpleNamespace
+        self.accounts = {11: {"balance": 1000, "authority": 100}, 12: {"balance": 2000, "authority": 200}}
+        self.event = {"id": "old", "ends_ts": 100, "options": [{"id": "a", "success": .8}],
+                      "participants": {"11": {"option": "a", "bal0": 1000, "auth0": 100}}}
+        self.root = {"active_events": [self.event], "events_today_count": 1}
+        self.saves = []
+        async def save(**kw):
+            self.saves.append(kw)
+        # No bot in this namespace: any unprompted message will fail.
+        self.ns = {"asyncio": asyncio, "random": SimpleNamespace(random=lambda: .1, uniform=lambda a,b:a),
+                   "get_global_data": lambda: self.root, "get_user_economy": self.accounts.__getitem__,
+                   "now_local": lambda: SimpleNamespace(timestamp=lambda: 101), "save_memory_to_storage": save}
+        tree = ast.parse(Path("bot.py").read_text(encoding="utf-8"))
+        keep = [n for n in tree.body if getattr(n, "name", "") in ("spawn_street_event", "settle_retired_street_events", "street_events_loop")]
+        exec(compile(ast.Module(body=keep,type_ignores=[]),"bot.py","exec"),self.ns)
+
+    async def test_old_participant_is_settled_once_without_message(self):
+        await self.ns["street_events_loop"]()
+        self.assertEqual(self.accounts[11],{"balance":1010,"authority":101})
+        self.assertEqual(self.root["active_events"],[])
+        self.assertEqual(self.saves,[{"force":True,"reason":"Завершение старого уличного ивента"}])
+        await self.ns["street_events_loop"]()
+        self.assertEqual(len(self.saves),1)
+        self.assertEqual(self.accounts[11]["balance"],1010)
+
+    async def test_empty_state_does_not_spawn_or_poll(self):
+        self.root["active_events"]=[]
+        self.assertIsNone(self.ns["spawn_street_event"]())
+        await self.ns["street_events_loop"]()
+        self.assertEqual(self.saves,[])
+        self.assertEqual(self.root["events_today_count"],1)
+
+    def test_not_due_preserved(self):
+        self.assertFalse(self.ns["settle_retired_street_events"](self.root,99))
+        self.assertEqual(self.root["active_events"],[self.event])
+        self.assertEqual(self.accounts[11]["balance"],1000)
+
+    def test_exception_does_not_partially_award(self):
+        self.event["participants"]["12"]={"option":"a","bal0":"broken","auth0":200}
+        with self.assertRaises(ValueError):
+            self.ns["settle_retired_street_events"](self.root,101)
+        self.assertEqual(self.accounts[11]["balance"],1000)
+        self.assertEqual(self.root["active_events"],[self.event])
+
+    def test_old_buttons_and_api_closed_newyear_unaffected(self):
+        source=Path("bot.py").read_text(encoding="utf-8")
+        html=Path("kumar_app.html").read_text(encoding="utf-8")
+        web=Path("kumar_webapp.py").read_text(encoding="utf-8")
+        self.assertNotIn("'menu:event'", source)
+        self.assertNotIn('BotCommand(command="event"',source)
+        self.assertNotIn("Ивент заспавнен",source)
+        self.assertNotIn('data-ev=',html)
+        self.assertIn('"event": None',web)
+        self.assertIn('raise ApiError("Старые уличные ивенты отключены.")',web)
+        self.assertIn('NY.watch(',source)
+        self.assertIn('NY.play(econ',web)
 
 
 if __name__ == "__main__":

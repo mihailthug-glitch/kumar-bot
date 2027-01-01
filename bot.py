@@ -1156,32 +1156,8 @@ def is_new_year_season(dt) -> bool:
 
 
 def spawn_street_event() -> dict | None:
-    g = get_global_data()
-    # Не спавним если уже есть активный
-    active = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_local().timestamp()]
-    if active:
-        return None
-
-    now_dt = now_local()
-    is_night = now_dt.hour >= 23 or now_dt.hour < 5
-    pool = list(NIGHT_STREET_EVENT_TYPES + EXTRA_NIGHT_EVENT_TYPES) if is_night else list(STREET_EVENT_TYPES + EXTRA_DAY_EVENT_TYPES)
-    if is_new_year_season(now_dt) and random.random() < 0.6:
-        pool = list(NEW_YEAR_EVENT_TYPES)  # в сезон новогодние ивенты выпадают чаще обычных
-    template = random.choice(pool)
-    event_id = uuid.uuid4().hex[:8]
-    now_ts = now_local().timestamp()
-    event = {
-        "id": event_id,
-        "type": template["id"],
-        "title": template["title"],
-        "desc": template["desc"],
-        "options": template["options"],
-        "started_ts": now_ts,
-        "ends_ts": now_ts + template["duration"],
-        "participants": {},  # uid -> option_id
-    }
-    g["active_events"] = [event]
-    return event
+    """Legacy street events are retired. Do not create any new events."""
+    return None
 
 
 def has_kebab_shop(econ: dict) -> bool:
@@ -3315,137 +3291,78 @@ async def proactive_group_banter_loop():
             print(f"[Ошибка в proactive_group_banter_loop]: {e}")
 
 
+def settle_retired_street_events(g, now_ts):
+    """Finish participants' existing choices; no new events or Telegram messages."""
+    still_active = []
+    changed = False
+    staged = {}
+    for event in g.get("active_events", []):
+        if float(event.get("ends_ts", 0)) > now_ts:
+            still_active.append(event)
+            continue
+        options_map = {o["id"]: o for o in event.get("options", []) if isinstance(o, dict)}
+        for uid_str, pdata in event.get("participants", {}).items():
+            if not str(uid_str).isdigit() or int(uid_str) <= 0:
+                continue
+            if isinstance(pdata, dict):
+                opt_id = pdata.get("option")
+                bal0 = int(pdata.get("bal0", 0))
+                auth0 = int(pdata.get("auth0", 0))
+            else:
+                opt_id, bal0, auth0 = pdata, 0, 0
+            opt = options_map.get(opt_id)
+            if not opt:
+                continue
+            uid = int(uid_str)
+            if uid in staged:
+                econ, balance, authority = staged[uid]
+            else:
+                econ = get_user_economy(uid)
+                balance, authority = int(econ.get("balance", 0)), int(econ.get("authority", 0))
+            if bal0 <= 0:
+                bal0 = max(1, balance)
+            if auth0 <= 0:
+                auth0 = max(1, authority)
+            if random.random() < float(opt.get("success", 0.5)):
+                gain_n = min(100000, max(1, int(round(bal0 * random.uniform(0.01, 0.07)))))
+                gain_a = min(100, max(1, int(round(auth0 * random.uniform(0.01, 0.05)))))
+                balance += gain_n
+                authority += gain_a
+            else:
+                lose_n = min(500, max(0, int(round(bal0 * random.uniform(0.005, 0.03)))))
+                lose_a = min(100, max(0, int(round(auth0 * random.uniform(0.005, 0.02)))))
+                balance = max(0, balance - lose_n)
+                authority = max(0, authority - lose_a)
+            staged[uid] = (econ, balance, authority)
+        changed = True
+    if changed:
+        # All calculations succeed before changing a balance or retiring a record.
+        # No await between the balance mutations and event removal.
+        for econ, balance, authority in staged.values():
+            econ["balance"] = balance
+            econ["authority"] = authority
+        g["active_events"] = still_active
+    return changed
+
+
 async def street_events_loop():
-    """Спавнит уличные ивенты, шлёт анонсы в ЛС и раздаёт результаты участникам."""
+    """Drain only already-started events, then stop polling permanently."""
+    dirty = False
     while True:
         try:
-            await asyncio.sleep(120)  # каждые 2 минуты проверяем
             g = get_global_data()
-            now_ts = now_local().timestamp()
-            changed = False
-
-            # Завершаем просроченные ивенты
-            active = g.get("active_events", [])
-            still_active = []
-            for event in active:
-                if float(event.get("ends_ts", 0)) > now_ts:
-                    still_active.append(event)
-                    continue
-
-                # Раздаём результаты (% от стартового баланса/авторитета)
-                participants = event.get("participants", {})
-                options_map = {o["id"]: o for o in event.get("options", []) if isinstance(o, dict)}
-
-                for uid_str, pdata in participants.items():
-                    if not uid_str.isdigit():
-                        continue
-                    # Поддержка старого формата (просто option_id) и нового (dict)
-                    if isinstance(pdata, dict):
-                        opt_id = pdata.get("option")
-                        bal0 = int(pdata.get("bal0", 0))
-                        auth0 = int(pdata.get("auth0", 0))
-                    else:
-                        opt_id = pdata
-                        bal0 = 0
-                        auth0 = 0
-
-                    opt = options_map.get(opt_id)
-                    if not opt:
-                        continue
-                    econ = get_user_economy(int(uid_str))
-                    success = random.random() < float(opt.get("success", 0.5))
-
-                    if bal0 <= 0:
-                        bal0 = max(1, int(econ.get("balance", 50)))
-                    if auth0 <= 0:
-                        auth0 = max(1, int(econ.get("authority", 10)))
-
-                    if success:
-                        pct_n = random.uniform(0.01, 0.07)  # +1–7% напасов
-                        pct_a = random.uniform(0.01, 0.05)  # +1–5% авторитета
-                        gain_n = min(100000, max(1, int(round(bal0 * pct_n))))
-                        gain_a = min(100, max(1, int(round(auth0 * pct_a))))
-                        econ["balance"] = int(econ.get("balance", 0)) + gain_n
-                        econ["authority"] = int(econ.get("authority", 0)) + gain_a
-                        result_text = (
-                            f"{event.get('title', 'Ивент')} — итог\n\n"
-                            f"✅ <b>Удачно!</b> Ты выбрал «{html.escape(str(opt.get('label', '')))}».\n"
-                            f"➕ +{gain_n} напасов ({pct_n*100:.1f}%), +{gain_a} авторитета ({pct_a*100:.1f}%)."
-                        )
-                    else:
-                        pct_n = random.uniform(0.005, 0.03)
-                        pct_a = random.uniform(0.005, 0.02)
-                        lose_n = min(500, max(0, int(round(bal0 * pct_n))))
-                        lose_a = min(100, max(0, int(round(auth0 * pct_a))))
-                        econ["balance"] = max(0, int(econ.get("balance", 0)) - lose_n)
-                        econ["authority"] = max(0, int(econ.get("authority", 0)) - lose_a)
-                        result_text = (
-                            f"{event.get('title', 'Ивент')} — итог\n\n"
-                            f"❌ <b>Не повезло...</b> Ты выбрал «{html.escape(str(opt.get('label', '')))}».\n"
-                            f"➖ -{lose_n} напасов, -{lose_a} авторитета."
-                        )
-                    try:
-                        await bot.send_message(chat_id=int(uid_str), text=result_text, parse_mode="HTML")
-                    except Exception:
-                        pass
-                changed = True
-
-            g["active_events"] = still_active
-
-            # Ивенты до 3 раз в сутки, с паузой минимум ~6 часов
-            today_str = now_local().strftime("%Y-%m-%d")
-            g.setdefault("events_day", "")
-            g.setdefault("events_today_count", 0)
-            g.setdefault("last_event_spawn_ts", 0.0)
-
-            if g.get("events_day") != today_str:
-                g["events_day"] = today_str
-                g["events_today_count"] = 0
-                changed = True
-
-            last_spawn = float(g.get("last_event_spawn_ts", 0) or 0)
-            hours_since = (now_ts - last_spawn) / 3600.0 if last_spawn > 0 else 999
-            max_per_day = 3
-            min_gap_hours = 6
-
-            can_spawn = (
-                not still_active
-                and int(g.get("events_today_count", 0)) < max_per_day
-                and hours_since >= min_gap_hours
-            )
-
-            # Небольшой шанс при проверке, чтобы ивенты не были строго по часам
-            if can_spawn and random.random() < 0.08:
-                new_event = spawn_street_event()
-                if new_event:
-                    g["last_event_spawn_ts"] = now_ts
-                    g["events_today_count"] = int(g.get("events_today_count", 0)) + 1
-                    changed = True
-                    # Анонс в ЛС всем, кто был активен за последние 7 дней
-                    announce = (
-                        f"{new_event.get('title', '🏙 Ивент на районе!')}\n\n"
-                        f"{new_event.get('desc', '')}\n\n"
-                        f"⏳ У тебя есть время поучаствовать — жми /event или кнопку в меню."
-                    )
-                    economy_map = g.get("economy", {})
-                    week_ago = now_ts - 7 * 24 * 3600
-                    for uid_str, econ in list(economy_map.items()):
-                        if not isinstance(econ, dict) or not uid_str.isdigit():
-                            continue
-                        last_act = float(econ.get("last_active_ts", 0) or 0)
-                        if last_act < week_ago:
-                            continue
-                        try:
-                            await bot.send_message(chat_id=int(uid_str), text=announce)
-                            await asyncio.sleep(0.05)
-                        except Exception:
-                            pass
-
-            if changed:
-                await save_memory_to_storage()
+            dirty = settle_retired_street_events(g, now_local().timestamp()) or dirty
+            if dirty:
+                # The settlement and removal persist in the same economy snapshot.
+                await save_memory_to_storage(force=True, reason="Завершение старого уличного ивента")
+                dirty = False
+            if not g.get("active_events"):
+                return
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
-            print(f"[Ошибка в street_events_loop]: {e}")
-
+            print(f"[Ошибка завершения старых ивентов]: {type(e).__name__}")
+        await asyncio.sleep(120)
 
 
 # ==================== СУШНЯК: ПОСЛАТЬ ЗА СУШНЯКОМ ====================
@@ -3922,8 +3839,7 @@ CONSOLE_HELP = (
     "• <code>sush list</code> — активные миссии\n"
     "• <code>sush close id|all</code> — закрыть миссию\n"
     "• <code>event list</code> — текущий ивент\n"
-    "• <code>event force</code> — форс-спавн ивента\n"
-    "• <code>event clear</code> — снять активный ивент\n\n"
+    "\n"
     "<b>Прочее:</b>\n"
     "• <code>stats</code> — сводка по району\n"
     "• <code>top bal|auth</code> — топ-10\n"
@@ -4185,48 +4101,7 @@ async def run_admin_console(admin_user: types.User, raw_cmd: str, chat_id: int) 
                     f"⏳ ~{left // 60} мин. | участников: <b>{parts_n}</b>\n"
                     f"{html.escape(str(e.get('desc', '')))}"
                 )
-            if args[0].lower() == "clear":
-                g["active_events"] = []
-                await save_memory_to_storage()
-                log_admin_action(f"{admin_name}: event clear")
-                return "✅ Активные ивенты сняты."
-            if args[0].lower() == "force":
-                g["active_events"] = []
-                g["last_event_spawn_ts"] = 0.0
-                # сбросить лимит дня мягко
-                g["events_today_count"] = 0
-                new_event = spawn_street_event()
-                if not new_event:
-                    return "⚠️ Не удалось заспавнить (уже есть активный?)."
-                g["last_event_spawn_ts"] = now_local().timestamp()
-                g["events_today_count"] = int(g.get("events_today_count", 0)) + 1
-                await save_memory_to_storage()
-                log_admin_action(f"{admin_name}: event force → {new_event.get('id')}")
-                # Анонс активным за 7 дней
-                week_ago = now_local().timestamp() - 7 * 24 * 3600
-                announce = (
-                    f"{new_event.get('title', '🏙 Ивент')}\n\n"
-                    f"{new_event.get('desc', '')}\n\n"
-                    f"⏳ Жми /event"
-                )
-                sent = 0
-                for uid_str, econ in list(g.get("economy", {}).items()):
-                    if not uid_str.isdigit() or not isinstance(econ, dict):
-                        continue
-                    if float(econ.get("last_active_ts", 0) or 0) < week_ago:
-                        continue
-                    try:
-                        await bot.send_message(chat_id=int(uid_str), text=announce)
-                        sent += 1
-                        await asyncio.sleep(0.03)
-                    except Exception:
-                        pass
-                return (
-                    f"✅ Ивент заспавнен: <b>{html.escape(str(new_event.get('title')))}</b>\n"
-                    f"ID: <code>{new_event.get('id')}</code>\n"
-                    f"Анонс ушёл: <b>{sent}</b> чел."
-                )
-            return "⚠️ <code>event list|force|clear</code>"
+            return "🔕 Старые уличные ивенты отключены. Уже начатые завершатся без рассылки."
 
         if cmd == "clan":
             g = get_global_data()
@@ -4983,7 +4858,7 @@ async def menu_callback_handler(callback: types.CallbackQuery):
 
     if action.startswith('section_'):
         groups = {
-            'game':[('📇 Контакты','npc:list:all'),('🛒 Магазин','shop:main'),('🎰 Казино','casino:main'),('🏘 Район и мемы','menu:fun'),('🎯 Квест','menu:quest'),('🚬 Сушняк','menu:sushnyak'),('🏙 Ивент','menu:event'),('🕶 Рынок','market:main')],
+            'game':[('📇 Контакты','npc:list:all'),('🛒 Магазин','shop:main'),('🎰 Казино','casino:main'),('🏘 Район и мемы','menu:fun'),('🎯 Квест','menu:quest'),('🚬 Сушняк','menu:sushnyak'),('🕶 Рынок','market:main')],
             'business':[('🥙 Кебабная','kbiz:main'),('🏡 Дом','menu:house'),('💼 Бизнесы','menu:businesses')],
             'clan':[('🏴 Моя бригада','menu:clan'),('🏙 Территории','terr:main'),('📦 Задания бригады','menu:clan_tasks')],
             'profile':[('📊 Профиль','menu:stats'),('📜 История','menu:history'),('🎨 Оформление','menu:appearance'),('🏆 Звания и награды','menu:title'),('🎒 Инвентарь','menu:inventory'),('🐾 Питомец','pet:main'),('🏆 Рейтинг','rate:main'),('📈 Рейтинг дня','district:main'),('🛠 Что нового','menu:updateinfo'),('ℹ️ Информация','menu:info')]
@@ -5197,52 +5072,7 @@ async def menu_callback_handler(callback: types.CallbackQuery):
         return
 
     if action == "event":
-        g = get_global_data()
-        now_ts = now_local().timestamp()
-        active = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_ts]
-        if not active:
-            text = (
-                "🏙 Сейчас на районе спокойно — активных уличных ивентов нет.\n"
-                "Они появляются сами каждые несколько часов."
-            )
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
-            ])
-            await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
-            await callback.answer()
-            return
-
-        event = active[0]
-        ends_in = int(float(event["ends_ts"]) - now_ts)
-        mins = max(1, ends_in // 60)
-        uid_str = str(user.id)
-        already = event.get("participants", {}).get(uid_str)
-
-        lines = [
-            f"{event.get('title', 'Ивент')}",
-            f"{event.get('desc', '')}",
-            f"⏳ Осталось: ~{mins} мин.\n",
-        ]
-        if already:
-            lines.append(f"✅ Ты уже участвуешь. Жди результатов!")
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")],
-            ])
-            await callback.message.edit_text("\n".join(lines), reply_markup=kb, parse_mode="HTML")
-            await callback.answer()
-            return
-
-        lines.append("<b>Выбери действие:</b>")
-        rows = []
-        for opt in event.get("options", []):
-            rows.append([InlineKeyboardButton(
-                text=opt.get("label", "Вариант"),
-                callback_data=f"event:join:{event['id']}:{opt['id']}"
-            )])
-        rows.append([InlineKeyboardButton(text="⬅️ Назад в меню", callback_data="menu:main")])
-        kb = InlineKeyboardMarkup(inline_keyboard=rows)
-        await callback.message.edit_text("\n".join(lines), reply_markup=kb, parse_mode="HTML")
-        await callback.answer()
+        await callback.answer("Старые уличные ивенты отключены. Игры доступны в /app → Движ.", show_alert=True)
         return
 
     if action == "title":
@@ -5388,7 +5218,6 @@ async def cmd_help(message: types.Message):
         "• <b>/title</b> — твой титул по авторитету.\n"
         "• <b>/clan</b> — бригады; <b>/clan war</b> — войны, казна, должности и история.\n"
         "• <b>/players</b> — ограбления, союзы, задания вдвоём и охота за наградой.\n"
-        "• <b>/event</b> — текущий уличный ивент на районе.\n"
         "• <b>/sushnyak</b> — послать пацана за сушняком (ответом / пересылом).\n"
         "• <b>/market</b> — чёрный рынок: Булик, Фонарик, Glock и инфа (цены меняются раз в ~4 часа).\n"
         "• <b>/territory</b> — территории района: бригада захватывает точки ради дохода.\n"
@@ -8763,100 +8592,13 @@ async def cmd_clan(message: types.Message, command: CommandObject):
 
 @dp.message(Command("event", "events"))
 async def cmd_event(message: types.Message):
-    user = message.from_user
-    if not user:
-        return
-    update_chat_meta(message)
-    g = get_global_data()
-    now_ts = now_local().timestamp()
-    active = [e for e in g.get("active_events", []) if float(e.get("ends_ts", 0)) > now_ts]
-
-    if not active:
-        await message.answer(
-            "🏙 Сейчас на районе спокойно — активных уличных ивентов нет.\n"
-            "Они появляются сами до трёх раз в сутки: днём, а после 23:00 — ночные.\n"
-            + ("🎄 Идёт новогодний сезон: ёлки, салюты и подозрительный Дед Мороз ждут своего часа.\n" if is_new_year_season(now_local()) else "")
-            + "Как появится — придёт сообщение в ЛС или жми /event"
-        )
-        return
-
-    event = active[0]
-    ends_in = int(float(event["ends_ts"]) - now_ts)
-    mins = max(1, ends_in // 60)
-    uid_str = str(user.id)
-    already = event.get("participants", {}).get(uid_str)
-
-    lines = [
-        f"{event.get('title', 'Ивент')}",
-        f"{event.get('desc', '')}",
-        f"⏳ Осталось: ~{mins} мин.\n",
-    ]
-
-    if already:
-        opt_label = already.get("option", already) if isinstance(already, dict) else already
-        lines.append(f"✅ Ты уже участвуешь. Жди результатов в личку!")
-        await message.answer("\n".join(lines), parse_mode="HTML")
-        return
-
-    lines.append("<b>Выбери действие:</b>")
-    rows = []
-    for opt in event.get("options", []):
-        rows.append([InlineKeyboardButton(
-            text=opt.get("label", "Вариант"),
-            callback_data=f"event:join:{event['id']}:{opt['id']}"
-        )])
-
-    kb = InlineKeyboardMarkup(inline_keyboard=rows)
-    await message.answer("\n".join(lines), reply_markup=kb, parse_mode="HTML")
+    # Old command links remain safe; nothing is spawned or announced.
+    await message.answer("🔕 Старые уличные ивенты отключены. Остальные игры — в /app → Движ.")
 
 
 @dp.callback_query(F.data.startswith("event:"))
 async def event_callback_handler(callback: types.CallbackQuery):
-    user = callback.from_user
-    if not user:
-        return
-    parts = callback.data.split(":")
-    if len(parts) < 4 or parts[1] != "join":
-        await callback.answer()
-        return
-
-    event_id = parts[2]
-    option_id = parts[3]
-    g = get_global_data()
-    now_ts = now_local().timestamp()
-    event = next((e for e in g.get("active_events", []) if e.get("id") == event_id), None)
-
-    if not event or float(event.get("ends_ts", 0)) <= now_ts:
-        await callback.answer("Ивент уже закончился!", show_alert=True)
-        return
-
-    uid_str = str(user.id)
-    if uid_str in event.get("participants", {}):
-        await callback.answer("Ты уже участвуешь!", show_alert=True)
-        return
-
-    valid_opt = next((o for o in event.get("options", []) if o.get("id") == option_id), None)
-    if not valid_opt:
-        await callback.answer("Неизвестный вариант", show_alert=True)
-        return
-
-    econ = get_user_economy(user.id, user.first_name)
-    # Сохраняем выбор + стартовые баланс/авторитет для % награды
-    event.setdefault("participants", {})[uid_str] = {
-        "option": option_id,
-        "bal0": int(econ.get("balance", 0)),
-        "auth0": int(econ.get("authority", 0)),
-    }
-    await save_memory_to_storage()
-    await callback.answer(f"Ты выбрал: {valid_opt.get('label')}")
-    try:
-        await callback.message.edit_text(
-            f"{event.get('title')}\n\n✅ <b>{html.escape(get_player_name(user))}</b> выбрал: <b>{html.escape(valid_opt.get('label', ''))}</b>\n"
-            f"Жди окончания ивента — результаты придут в личку.",
-            parse_mode="HTML",
-        )
-    except Exception:
-        pass
+    await callback.answer("Старые уличные ивенты отключены.", show_alert=True)
 
 
 @dp.message(Command("clear"))
@@ -10410,7 +10152,6 @@ async def setup_bot_commands():
         BotCommand(command="pet", description="Питомец: породы, эволюция, соревнования"),
         BotCommand(command="players", description="Ограбления, союзы, задания и охота"),
         BotCommand(command="district", description="Районный рейтинг за сутки (призы 500/300/150)"),
-        BotCommand(command="event", description="Текущий уличный ивент на районе"),
         BotCommand(command="sushnyak", description="Послать пацана за сушняком (20 мин)"),
         BotCommand(command="updateinfo", description="Версия бота и список обновлений"),
         BotCommand(command="shop", description="Магазин, казино, Glock, кебабная и тачки"),
