@@ -55,7 +55,7 @@ class WsIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def _start(self):
         app = web.Application()
-        W.register(app, self.B)
+        W.register(app, self.B, world_enabled=True)
         self.server = TestServer(app)
         await self.server.start_server()
 

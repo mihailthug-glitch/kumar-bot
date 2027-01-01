@@ -182,14 +182,14 @@ async function assertHomeAlignment(page,label){
   assert.equal(calls.filter(([p])=>p==='/api/free').length,1);
   await page.locator('#tabs [data-tab="district"]').click();
   await page.getByText('Твой мир.').waitFor();
-  assert.equal(await page.locator('button[data-tab="world"]').count(),1);
+  assert.equal(await page.locator('button[data-tab="world"]').count(),0);
   assert.equal(await page.locator('button[data-tab="evo"]').count(),0);
   await page.locator('button[data-tab="city"]').click();
   await page.getByText('Топ авторитетов').waitFor();
   assert.equal(await page.locator('#tabs [aria-current="page"]').getAttribute('data-tab'),'district');
   await page.locator('[data-back]').click();await page.getByText('Твой мир.').waitFor();
   await page.locator('#tabs [data-tab="more"]').click();
-  assert.equal(await page.locator('#app').getAttribute('data-workspace-build'),'3.0');
+  assert.equal(await page.locator('#app').getAttribute('data-workspace-build'),'3.1');
   if(width===390&&!admin&&!holiday){
    // Compact groups are closed on first entry, and searching reveals matching rows
    // across categories without making an API call.
@@ -201,8 +201,8 @@ async function assertHomeAlignment(page,label){
    assert.equal(await page.locator('[data-k3-pin="pay"]').getAttribute('aria-pressed'),'false');
    await page.locator('[data-k3-category="world"]').click();
    assert.equal(await page.locator('[data-k3-category="wallet"]').getAttribute('aria-expanded'),'false');
-   await page.locator('[data-k3-pin="world"]').click();
-   assert.equal(await page.locator('[data-k3-pin="world"]').getAttribute('aria-pressed'),'true');
+   await page.locator('[data-k3-pin="daily"]').click();
+   assert.equal(await page.locator('[data-k3-pin="daily"]').getAttribute('aria-pressed'),'true');
    assert.equal(await page.locator('#k3-pin-count').textContent(),'4/4');
    // Limit and permission guard apply even with manually corrupted local storage.
    await page.locator('[data-k3-pin="live"]').click();
@@ -210,11 +210,13 @@ async function assertHomeAlignment(page,label){
    await page.locator('#k2-menu-search').fill('склад');
    assert.equal(await page.locator('[data-k2-menu-item]:visible').count(),1);
    assert.equal(await page.locator('[data-k2-menu-item]:visible').getAttribute('data-tab'),'work');
-   await page.locator('#k2-menu-search').fill('ДОМ ПРОГУЛКИ');
-   assert.equal(await page.locator('[data-k2-menu-item]:visible').getAttribute('data-tab'),'world');
+   await page.locator('#k2-menu-search').fill('штаб цель');
+   assert.equal(await page.locator('[data-k2-menu-item]:visible').getAttribute('data-more'),'daily');
+   await page.locator('#k2-menu-search').fill('Kumar World');
+   await page.locator('#k2-menu-empty').waitFor();
    assert.equal(calls.length,requestCount,'Local navigation settings must not call API');
    await page.locator('#tabs [data-tab="home"]').click();
-   assert.equal(await page.locator('.k3-shortcuts [data-tab="world"]').count(),1);
+   assert.equal(await page.locator('.k3-shortcuts [data-more="daily"]').count(),1);
    assert.equal(await page.locator('.k3-shortcuts [data-more="pay"]').count(),0);
    await page.locator('[data-k3-fold="home-life"] > summary').click();
    assert.equal(await page.locator('[data-k3-fold="home-life"]').evaluate(e=>e.open),true);
@@ -228,11 +230,28 @@ async function assertHomeAlignment(page,label){
     return {other,filtered,saved:k3Pins()};
    });
    assert.deepEqual(pins.other,['work','pay','player','shop']);
-   assert.deepEqual(pins.filtered,['world','shop']);
-   assert.deepEqual(pins.saved,['work','player','shop','world']);
+   assert.deepEqual(pins.filtered,['daily','shop']);
+   assert.deepEqual(pins.saved,['work','player','shop','daily']);
    await page.reload();
    await page.getByRole('button',{name:/Войти в Кумар/}).click();
-   assert.equal(await page.locator('.k3-shortcuts [data-tab="world"]').count(),1);
+   assert.equal(await page.locator('.k3-shortcuts [data-more="daily"]').count(),1);
+   const countBeforeGoal=calls.filter(([p])=>p!=='/api/me').length;
+   await page.locator('.k4-hub-link').click();
+   await page.getByRole('heading',{name:'Штаб дня'}).waitFor();
+   assert.equal(await page.locator('.k4-day-row').count(),3);
+   await page.locator('#k4-goal-input').fill('2000000');
+   await page.locator('[data-k4-goal-save]').click();
+   assert.equal(await page.locator('.k4-goal-value').count(),1);
+   assert.equal(await page.evaluate(()=>k4Goal()),2000000);
+   assert.equal(await page.evaluate(()=>{const id=S.me.id;S.me.id=124;const v=k4Goal();S.me.id=id;return v}),0);
+   assert.equal(calls.filter(([p])=>p!=='/api/me').length,countBeforeGoal);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await page.goto('https://test.kumar/app?workspace=31');
+   await page.getByRole('heading',{name:'Штаб дня'}).waitFor();
+   assert.equal(await page.evaluate(()=>k4Goal()),2000000);
+   await page.locator('[data-k4-goal-clear]').click();
+   assert.equal(await page.evaluate(()=>k4Goal()),0);
+   assert.equal(calls.filter(([p])=>['/api/world','/ws-ticket'].includes(p)).length,0);
    await page.locator('#tabs [data-tab="more"]').click();
   }
   await page.locator('#k2-menu-search').fill('история баланса');

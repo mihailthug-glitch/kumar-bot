@@ -95,7 +95,7 @@ async def _noop_save():
 class WorldApiTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.B = FakeBot()
-        self.api = W.KumarWebApi(self.B)
+        self.api = W.KumarWebApi(self.B, world_enabled=True)
         self.api._save = _noop_save  # сохранение на диск в тестах не нужно
         self.limiter = W.RateLimiter(limit=1000, window=1.0)
         # Гарантируем, что есть открытый парк и банк, а школа — разрушена

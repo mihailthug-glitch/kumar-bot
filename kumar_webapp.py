@@ -124,8 +124,9 @@ def _int(v, lo=None, hi=None) -> int:
 
 
 class KumarWebApi:
-    def __init__(self, B):
+    def __init__(self, B, *, world_enabled=False):
         self.B = B
+        self.world_enabled = bool(world_enabled)
         self.purchase_previews = {}
         self.live_director = LIVE.DIRECTOR
         self._presence_save_task = None
@@ -3856,6 +3857,8 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     tg = validate_init_data(auth_header[4:] if auth_header.lower().startswith("tma ") else "", B.BOT_TOKEN)
     if not tg:
         return 401, {"ok": False, "msg": "Открой мини-апп из Telegram"}
+    if name in ("world", "admin_world") and not api.world_enabled:
+        return 410, {"ok": False, "msg": "Kumar World закрыт. Данные сохранены; открой Район или Штаб дня."}
     is_sync = isinstance(body, dict) and body.get("action") == "sync" and name in ("wh_room", "lg_room")
     bucket = getattr(limiter, "sync", None) if is_sync else None
     if not (bucket or limiter).allow(tg["id"]):
@@ -3919,11 +3922,11 @@ async def dispatch(api, limiter, method: str, name: str, auth_header: str, body)
     return http_status, res
 
 
-def register(app, B):
+def register(app, B, *, world_enabled=False):
     """Подключает страницу /app и API /api/* к существующему aiohttp-приложению."""
     from aiohttp import web
 
-    api, limiter = KumarWebApi(B), RateLimiter()
+    api, limiter = KumarWebApi(B, world_enabled=world_enabled), RateLimiter()
     limiter.sync = RateLimiter(limit=60, window=10.0)  # синхронизация смены: ~4 запроса/с
     upload_limiter = RateLimiter(limit=4, window=60.0)  # загрузка треков: не больше 4 в минуту на игрока
 
@@ -4043,7 +4046,7 @@ def register(app, B):
             return reply({"ok": False, "msg": "Ошибка сервера при загрузке, попробуй ещё раз."}, 500)
 
     # ---- Kumar World realtime: WebSocket на существующем aiohttp-сервере ----
-    rt_world = KWP.World(obstacles=KWP.city_obstacles(E_CATALOG))
+    rt_world = KWP.World(obstacles=KWP.city_obstacles(E_CATALOG)) if world_enabled else None
 
     def _rt_primary():
         st = getattr(api.B, "STORAGE", None)
@@ -4086,7 +4089,7 @@ def register(app, B):
     rt_hub = RT.Hub(rt_world, _rt_persist, on_zone=_rt_zone,
                     authorize_room=_rt_authorize_room, room_layout=_rt_room_layout,
                     authorize_public_room=_rt_authorize_public_room,
-                    public_room_layout=_rt_public_room_layout)
+                    public_room_layout=_rt_public_room_layout) if world_enabled else None
     rt_flush = {"task": None}
     # Short-lived, one-use WebSocket tickets keep reusable Telegram initData out of URLs/logs.
     ws_tickets: dict[str, tuple[int, float]] = {}
@@ -4110,6 +4113,8 @@ def register(app, B):
         tg = validate_init_data(init, api.B.BOT_TOKEN)
         if not tg:
             return reply({"ok": False, "msg": "Открой мини-апп из Telegram."}, 401)
+        if not world_enabled:
+            return reply({"ok": False, "msg": "Kumar World закрыт."}, 410)
         uid = int(tg["id"])
         if not ws_ticket_limiter.allow(uid):
             return reply({"ok": False, "msg": "Слишком много подключений."}, 429)
@@ -4131,6 +4136,8 @@ def register(app, B):
 
     async def ws_handler(request):
         from aiohttp import WSMsgType
+        if not world_enabled:
+            return web.Response(status=410, text="Kumar World закрыт.")
         if not _same_origin(request):
             return web.Response(status=403, text="Недопустимый источник запроса")
         ticket = request.query.get("ticket", "")

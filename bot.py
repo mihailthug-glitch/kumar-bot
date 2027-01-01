@@ -53,6 +53,7 @@ from aiogram.exceptions import TelegramBadRequest
 import kumar_chat
 import kumar_welcome
 import kumar_holiday_2027
+import kumar_workspace_notice
 import kumar_newyear_event as NY
 import kumar_holiday_video_2027
 import kumar_account_ai
@@ -5144,6 +5145,16 @@ async def cmd_newyear_preview(message: types.Message):
     kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text="🎄 Открыть закрытый тест",web_app=WebAppInfo(url=f"{WEBAPP_URL}/app?newyear_preview=1"))]])
     await message.answer("Закрытый тест New Year Edition · только для владельца. Тестовые напасы, агент симулирован, рассылки не запускаются.",reply_markup=kb)
+
+
+@dp.message(Command("workspace_status"))
+async def cmd_workspace_status(message: types.Message):
+    await kumar_workspace_notice.owner_command(message, owner_id=OWNER_TELEGRAM_ID)
+
+
+@dp.message(Command("workspace_cancel"))
+async def cmd_workspace_cancel(message: types.Message):
+    await kumar_workspace_notice.owner_command(message, owner_id=OWNER_TELEGRAM_ID, cancel=True)
 
 
 @dp.message(Command("newyear_status"))
@@ -11284,6 +11295,8 @@ async def main():
     import jarviss_updates
     asyncio.create_task(jarviss_updates.watch(sys.modules[__name__], save_memory_to_storage))
     # Owner-authorized, one-time New Year notification. No recurring nudge.
+    workspace_task = asyncio.create_task(kumar_workspace_notice.watch(
+        sys.modules[__name__], can_send=lambda: not INSTANCE_LOST and not WF.is_closed()))
     holiday_task = asyncio.create_task(kumar_holiday_2027.watch(
         sys.modules[__name__],
         can_send=lambda: not INSTANCE_LOST and not WF.is_closed(),
@@ -11325,6 +11338,8 @@ async def main():
     try:
         await dp.start_polling(bot)
     finally:
+        if not workspace_task.done():
+            workspace_task.cancel()
         if not holiday_task.done():
             holiday_task.cancel()
         if not holiday_video_task.done():
@@ -11341,7 +11356,7 @@ async def main():
             live_territory_task.cancel()
         if not live_don_task.done():
             live_don_task.cancel()
-        await asyncio.gather(holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, ultra_qa_task, live_week_task, live_territory_task, live_don_task, return_exceptions=True)
+        await asyncio.gather(workspace_task, holiday_task, holiday_video_task, holiday_club_task, newyear_event_task, ultra_qa_task, live_week_task, live_territory_task, live_don_task, return_exceptions=True)
         if INSTANCE_LOST:
             await _disconnect_personal_clients()
         else:
