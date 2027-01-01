@@ -43,11 +43,23 @@ const site='restaurant',cid='cafebabe',rival='decafbad';
    const canvas=p.locator('#city-map canvas'),box=await canvas.boundingBox();
    const s=Math.min(box.width/1000,box.height/800)*.98;
    const ox=1000*s<box.width?(box.width-1000*s)/2:0,oy=800*s<box.height?(box.height-800*s)/2:0;
-   await canvas.click({position:{x:ox+460*s,y:oy+620*s}});
+   // Native pin click / touch plus coordinate hit; no mouse-only event.
+   await p.locator('[data-map-site="'+site+'"]').tap();
+   await p.locator('.tc-dialog-head b').getByText('Ресторан',{exact:true}).waitFor();
+   await p.locator('[data-tc-close]').tap();
+   await p.touchscreen.tap(box.x+ox+460*s,box.y+oy+620*s);
    await p.locator('.tc-dialog-head b').getByText('Ресторан',{exact:true}).waitFor();
  }
  async function pickSite(p){
-   await p.locator('[data-tc-action="sites"]').click();await p.locator('.tc-dialog [data-tc-site="'+site+'"]').click();
+   await p.locator('[data-tc-action="sites"]').tap();
+   const tiles=p.locator('.tc-site-grid .tc-site-tile');
+   assert.equal(await tiles.count(),24);
+   const boxes=await tiles.evaluateAll(nodes=>nodes.slice(0,2).map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}}));
+   assert.ok(Math.abs(boxes[0].y-boxes[1].y)<2 && boxes[1].x>boxes[0].x,'compact grid, not vertical list '+JSON.stringify(boxes));
+   if(!global.gridCaptured){await p.screenshot({path:'/tmp/kumar-compact-grid.png',fullPage:false});global.gridCaptured=true}
+   await p.locator('[data-tc-action="site-filter"][data-filter="claim"]').tap();
+   assert.equal(await tiles.count(),13);
+   await p.locator('.tc-dialog [data-tc-site="'+site+'"]').tap();
    await p.locator('.tc-dialog-head b').getByText('Ресторан',{exact:true}).waitFor();
  }
  async function close(p){await p.locator('[data-tc-close]').click()}
@@ -106,7 +118,7 @@ const site='restaurant',cid='cafebabe',rival='decafbad';
    const denied=await fetch(base+'/api/live_city',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'tma '+enemyAuth},body:JSON.stringify({action:'enter_base'})});
    assert.equal(denied.status,400);
    const final=await state();assert.equal(final.territory.controls[site].kind,'owned');assert.equal(final.territory.bases[cid].site,site);
-   assert.equal(final.legacy_unchanged,true);assert.equal(final.balances['1'],12345);assert.equal(final.balances['2'],12345);
+   assert.equal(final.legacy_unchanged,true);assert.equal([1,2,3].reduce((n,i)=>n+final.balances[i]-12345,0),1600);
    await p4.locator('[data-tc-action="refresh"]').click();await pickSite(p4);
    assert.equal(await p4.locator('.tc-dialog [data-tc-action="enter-base"]').count(),0);
    // End the base shield, attack the actual owned restaurant from another clan.
@@ -124,7 +136,7 @@ const site='restaurant',cid='cafebabe',rival='decafbad';
    if(await p1.locator('#tc-base-scene').count())await p1.evaluate(()=>tcSyncBase());
    await p1.locator('#city-map canvas').waitFor();
    assert.equal(after.legacy_unchanged,true);
-   assert.equal(after.balances['1'],12345);
+   assert.equal([1,2,3].reduce((n,i)=>n+after.balances[i]-12345,0),4000);
    console.log('PASS rival capture, former base revoked and client exits');
    // Test actual in-LIVE treasury and role management, with no silent debit.
    await p1.locator('.live-nav [data-live-panel="hq"]').click();
@@ -139,14 +151,30 @@ const site='restaurant',cid='cafebabe',rival='decafbad';
    await p1.locator('[data-tc-action="manage"][data-section="treasury"]').click();
    await p1.locator('#tc-donation').fill('100');
    await p1.locator('[data-tc-action="manage-donate"]').click();
-   assert.equal((await state()).balances['1'],12345);
+   assert.equal((await state()).balances['1'],after.balances['1']);
    await p1.locator('[data-tc-action="manage-confirm"]').click();
    await p1.locator('#tc-donation').waitFor();
    const managed=await state();
-   assert.equal(managed.balances['1'],12245);assert.equal(managed.treasury[cid],877);
+   assert.equal(managed.balances['1'],after.balances['1']-100);assert.equal(managed.treasury[cid],877);
    assert.equal(managed.legacy_unchanged,true);
    await p1.locator('[data-tc-close]').click();
    console.log('PASS in-LIVE roles and treasury via real existing API, explicit confirmation');
+   await p1.locator('[data-tc-action="brand-edit"]').tap();
+   await p1.locator('[data-tc-action="brand-pick"][data-emblem="dragon"]').tap();
+   await p1.locator('#tc-brand-description').tap();
+   await p1.locator('#tc-brand-description').fill('Сильная команда');
+   await p1.locator('[data-tc-action="brand-save"]').tap();
+   await p1.locator('.tc-team-title').getByText('Сильная команда',{exact:true}).waitFor();
+   assert.equal(await p1.locator('.tc-team-title .clan-emblem').textContent(),'🐉');
+   await p1.locator('[data-tc-action="hq-detail"][data-detail="roster"]').tap();
+   assert.ok(await p1.locator('.tc-roster-grid .clan-emblem').count()>=2);
+   await p1.locator('[data-tc-close]').tap();
+   await p1.locator('[data-tc-action="hq-detail"][data-detail="directory"]').tap();
+   await p1.locator('[data-tc-action="clan-detail"][data-clan-id="'+cid+'"]').tap();
+   await p1.getByText('Сильная команда',{exact:true}).last().waitFor();
+   await p1.locator('[data-tc-close]').tap();
+   console.log('PASS boss emblem/description real API, directory and member badges');
+
 
    if(errors.length)throw Error(errors.join('\n'));
    console.log('PASS real API + interactive map + six-hour operation + ownership + two-player private base + no lost legacy data');

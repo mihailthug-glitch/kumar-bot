@@ -1,10 +1,11 @@
 """Kumar LIVE Territory: fictional, nonviolent competition on the existing city map.
-No legacy city/ownership/economy record is modified by territory controls.
+Legacy city and ownership records never change; new territory income credits wallets.
 All durable mutations and the existing daily LIVE credit share one fenced snapshot.
 """
 from __future__ import annotations
 
 import asyncio
+import copy
 import math
 import secrets
 import uuid
@@ -28,6 +29,7 @@ MAX_SUPPORT = 3
 MAX_SIDE_VOTES = 15
 CHALLENGE_TTL = 240
 ROOM_TTL = 40
+INCOME_INTERVAL = 3600
 ROLES = (
     {"id": "architect", "label": "Разведчик", "icon": "scan", "track": "build", "description": "Находи сигналы на карте"},
     {"id": "merchant", "label": "Логист", "icon": "supply", "track": "trade", "description": "Собирай маршрут команды"},
@@ -118,7 +120,8 @@ def _public(root, cid):
     c = _clans(root).get(cid)
     if not isinstance(c, dict) or not c.get("members"):
         return None
-    return {"id": cid, "name": str(c.get("name", "Бригада"))[:32], "emoji": str(c.get("emoji", "🏴"))[:8],
+    from kumar_clan_brand import badge, description
+    return {"badge": badge(c), "description": description(c), "id": cid, "name": str(c.get("name", "Бригада"))[:32], "emoji": str(c.get("emoji", "🏴"))[:8],
             "member_count": len(c.get("members", []))}
 
 
@@ -158,6 +161,62 @@ def _record_result(st, site, op, now, outcome, winner=None):
         stats["wins"] = int(stats.get("wins", 0))+1
         key = "defenses" if winner == op.get("defender") else "captures"
         stats[key] = int(stats.get(key, 0))+1
+
+
+def hourly_income(site):
+    """New district income is separate from historical personal investments."""
+    return max(100, min(1000, int(CATALOG[site]["hourly_level1"]))) if site in CLAIMABLE else 0
+
+
+def _income_members(root, cid):
+    clan = _clans(root).get(cid) or {}
+    economy = root.get("economy", {})
+    return sorted({str(uid) for uid in clan.get("members", [])
+                   if isinstance(economy.get(str(uid)), dict)
+                   and str(economy[str(uid)].get("clan_id") or "") == cid})
+
+
+def _pay_income(root, site, ctl, through):
+    """Settle only complete hours. The paid-through cursor and wallet mutations
+    are committed in the same fenced snapshot; no claims or client time.
+    No retroactive accrual for controls predating this feature.
+    """
+    next_at = ctl.get("income_next")
+    if type(next_at) not in (int, float) or not math.isfinite(next_at) or next_at <= 0:
+        ctl["income_next"] = through + INCOME_INTERVAL
+        ctl["income_ticks"] = 0
+        return True
+    if next_at > through:
+        return False
+    hours = int((through - next_at) // INCOME_INTERVAL) + 1
+    members = _income_members(root, ctl["clan"])
+    try:
+        ticks = max(0, int(ctl.get("income_ticks", 0)))
+    except (ValueError,TypeError,OverflowError):
+        ticks = 0
+    if members:
+        from kumar_tx import credit
+        total = hourly_income(site)
+        n = len(members)
+        share, remainder = divmod(total, n)
+        # Cycle the indivisible remainder across all members, including offline
+        # players. Aggregate missed hours without looping over every hour.
+        extras, tail = divmod(remainder * hours, n)
+        offset = (ticks * remainder) % n
+        staged = {}
+        for index, uid in enumerate(members):
+            amount = share * hours + extras + int((index-offset) % n < tail)
+            if amount:
+                e = copy.deepcopy(root["economy"][uid])
+                credit(e, amount, reason="KUMAR LIVE: доход · "+CATALOG[site]["name"], now=through)
+                staged[uid] = e
+        for uid, e in staged.items():
+            current = root["economy"][uid]
+            current.clear()
+            current.update(e)
+    ctl["income_next"] = next_at+hours*INCOME_INTERVAL
+    ctl["income_ticks"] = ticks+hours
+    return True
 
 
 def settle(root, now):
@@ -201,8 +260,17 @@ def settle(root, now):
         wins = score["qualified"] and (mode != "challenge" or score["score"] > defense["score"])
         if wins and has_capacity:
             kind = "owned" if mode == "own" else "protected"
-            st["controls"][site] = {"clan": atk, "kind": kind, "since": now,
-                                     "locked_until": now+PEACE_SECONDS}
+            if mode == "own":
+                # Same brigade keeps its uninterrupted income schedule.
+                ctl.update(kind=kind, locked_until=now+PEACE_SECONDS)
+            else:
+                if ctl:
+                    # An overdue capture must not credit the former brigade
+                    # for intervals after the actual operation deadline.
+                    _pay_income(root, site, ctl, min(now, op["ends_at"]))
+                st["controls"][site] = {"clan": atk, "kind": kind, "since": now,
+                                         "locked_until": now+PEACE_SECONDS,
+                                         "income_next": now+INCOME_INTERVAL, "income_ticks": 0}
             if defender and st["bases"].get(defender, {}).get("site") == site:
                 st["bases"].pop(defender, None)
             _record_result(st, site, op, now, "won", atk)
@@ -214,6 +282,8 @@ def settle(root, now):
             active_defense = mode == "challenge" and defense["qualified"] and defense["score"] >= score["score"]
             _record_result(st, site, op, now, "capacity" if wins else "defended" if active_defense else "failed",
                            defender if active_defense else None)
+    for site, ctl in st["controls"].items():
+        changed = _pay_income(root, site, ctl, now) or changed
     return changed
 
 
@@ -306,7 +376,10 @@ def _site_view(root, st, site, cid, now):
     row.update({"level":1, "status":"active", "claimable":site in CLAIMABLE,
                 "control": {"clan": _public(root, ctl["clan"]), "kind":ctl["kind"],
                             "locked_until":ctl.get("locked_until", 0),
-                            "mine":ctl["clan"]==cid} if ctl else None,
+                            "mine":ctl["clan"]==cid,
+                            "income_next":ctl.get("income_next",0),
+                            "income_members":len(_income_members(root,ctl["clan"]))} if ctl else None,
+                "hourly_income":hourly_income(site),
                 "base":bool(base.get("site")==site),
                 "shield_until":base.get("shield_until",0) if base.get("site")==site else 0,
                 "operation": None})
@@ -351,6 +424,9 @@ def city_view(B, uid, econ, now):
             "team": {**_public(root,cid),"officer":_officer(uid,clan),
                      "base":st["bases"].get(cid),"control_count":_counts(st,cid)[0],
                      "owned_count":_counts(st,cid)[1],
+                     "hourly_income":sum(hourly_income(k) for k,v in st["controls"].items() if v["clan"]==cid),
+                     "income_members":len(_income_members(root,cid)),
+                     "income_next":min((v.get("income_next",now+INCOME_INTERVAL) for v in st["controls"].values() if v["clan"]==cid), default=0),
                      "starts_left":max(0,MAX_STARTS-int(day.get("starts",{}).get(cid,0)))} if clan else None,
             "daily_done":LIVE._personal(econ).get("day")==LIVE.day_at(now).isoformat(),
             "supports_left":max(0,MAX_SUPPORT-int(day.get("support",{}).get(str(uid),0))),
@@ -572,7 +648,9 @@ class CityEngine:
                     root=B.get_global_data()
                     self.dirty=settle(root,now) or self.dirty
                     await self._save(B)
-                    deadlines=[op["ends_at"] for op in _state(root)["operations"].values()]
+                    state=_state(root)
+                    deadlines=[op["ends_at"] for op in state["operations"].values()]
+                    deadlines.extend(v["income_next"] for v in state["controls"].values() if v.get("income_next"))
                     delay=max(1,min(3600,min(deadlines)-now if deadlines else 3600))
                     self.wake.clear()
                 try:await asyncio.wait_for(self.wake.wait(),timeout=delay)

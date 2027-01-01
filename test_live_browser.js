@@ -62,15 +62,21 @@ const legacy={clan:{id:cid,name:row.name,level:4,balance:777,owner_id:123,member
   await page.getByRole('heading',{name:'Самые сильные бригады'}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('[data-live-panel="hq"]').click();
-  await page.getByRole('heading',{name:'Территория бригады'}).waitFor();
+  await page.locator('[data-tc-action="hq-detail"][data-detail="territory"]').tap();
+  await page.getByText('Территория бригады',{exact:true}).waitFor();
+  await page.locator('[data-tc-close]').tap();
+  await page.locator('[data-tc-action="hq-detail"][data-detail="roster"]').tap();
   assert.equal(await page.locator('.live-roster-row').count(),2);
+  await page.locator('[data-tc-close]').tap();
   if(width===390)await page.screenshot({path:'/tmp/kumar-live-hq.png',fullPage:true});
+  await page.locator('[data-tc-action="hq-detail"][data-detail="share"]').tap();
   await page.locator('[data-live-action="share"]').click();
   assert.equal(new URL(await page.evaluate(()=>window.__shared)).searchParams.get('url'),invite);
   // The actual in-app PNG download is created only on the explicit click.
   const download=page.waitForEvent('download');
   await page.locator('[data-live-action="card"]').click();
   assert.equal((await download).suggestedFilename(),'kumar-live.png');
+  await page.locator('[data-tc-close]').tap();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('[data-live-manage]').click();
   await page.getByRole('heading',{name:'Состав и должности'}).waitFor();

@@ -89,22 +89,9 @@
 
  function buildTerritoryBackground(){
   const c=buildBackground(4),g=c.getContext('2d');
-  // Dense low-contrast background blocks; only the 24 catalog buildings
-  // are clickable. Existing routes, river and coordinates never change.
-  const buildings=data?.buildings||[];
+  // Background remains scenery, never looks like an interactive building.
+  // Actual catalog buildings have explicit high-contrast touch markers.
   g.save();
-  for(let row=0;row<12;row++)for(let col=0;col<16;col++){
-   const x=35+col*61,y=32+row*58;
-   if(y>675||Math.abs(y-420)<48||Math.abs(x-500)<48||
-      Math.abs(x-(120+(y/800)*80))<37||Math.abs(x-(860+(y/800)*40))<37||
-      (x>435&&x<582&&y>480&&y<625)||buildings.some(b=>Math.hypot(b.x-x,b.y-y)<65)||
-      rnd(row*91+col+81)>.54)continue;
-   const w=17+rnd(col*217+row*3)*20,h=16+rnd(col*83+row*13)*19;
-   g.fillStyle='#132629';g.fillRect(x-2,y+4,w+6,h+5);
-   g.fillStyle=['#354846','#3b4848','#46514d','#34434a'][Math.floor(rnd(row*18+col)*4)];g.fillRect(x,y,w,h);
-   g.strokeStyle='#a1aca62a';g.lineWidth=1;g.strokeRect(x,y,w,h);
-   g.fillStyle='#9fb7a833';g.fillRect(x+4,y+4,5,4);g.fillRect(x+w-9,y+4,5,4);
-  }
   g.font='800 16px system-ui';g.fillStyle='#9db9af4a';g.textAlign='center';
   g.fillText('СЕВЕРНЫЙ РАЙОН',500,88);g.fillText('ЦЕНТР',500,350);g.fillText('ЮЖНЫЙ РАЙОН',490,674);
   g.restore();return c;
@@ -385,7 +372,7 @@
   if(data.pick==='world')drawActors();
   if(data.pick!=='territory'&&Object.keys(anims).length)requestDraw();
  }
- function requestDraw(){if(!raf)raf=requestAnimationFrame(draw)}
+ function requestDraw(){if(pins)layoutPins();if(!raf)raf=requestAnimationFrame(draw)}
  function clampView(){
   const vw=cv.clientWidth,vh=cv.clientHeight;
   view.s=Math.max(data?.pick==='territory'?Math.min(MIN_S,vw/W*.98,vh/H*.98):MIN_S,Math.min(MAX_S,view.s));
@@ -406,34 +393,89 @@
   let best=null;
   for(const b of data.buildings){
    const sz=SIZE[b.tier]||50;
-   const pad=data.pick==='territory'?Math.max(0,8/view.s-sz/2):0;
-   if(p.x>=b.x-sz/2-pad&&p.x<=b.x+sz/2+pad&&p.y>=b.y-sz/2-pad&&p.y<=b.y+sz/2+pad+(data.pick==='territory'?Math.max(10,9/view.s):0)){if(!best||(data.pick==='territory'?Math.hypot(p.x-b.x,p.y-b.y)<Math.hypot(p.x-best.x,p.y-best.y):b.y>best.y))best=b}
+   if(data.pick==='territory'){
+    const screenX=b.x*view.s+view.x,screenY=b.y*view.s+view.y;
+    const half=Math.max(16,sz*view.s*.565+4);
+    if(Math.abs(px-screenX)<=half&&Math.abs(py-screenY)<=half+8&&
+       (!best||Math.hypot(p.x-b.x,p.y-b.y)<Math.hypot(p.x-best.x,p.y-best.y)))best=b;
+   }else if(p.x>=b.x-sz/2&&p.x<=b.x+sz/2&&p.y>=b.y-sz/2&&p.y<=b.y+sz/2&&(!best||b.y>best.y))best=b;
+
   }
   return best?{building:best}:null;
  }
- function local(e){const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
-
+ let pins=null,pressOrigin=null,pinPressed=null,territoryDrag=false,lastPointerEnd=0;
+ function local(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*cv.clientWidth/(r.width||1),y:(e.clientY-r.top)*cv.clientHeight/(r.height||1)}}
+ function selectTerritory(id){if(id&&data?.pick==='territory'&&window.__KUMAR_TERRITORY_SELECT)window.__KUMAR_TERRITORY_SELECT(id)}
+ function layoutPins(){
+  if(!pins||data?.pick!=='territory'||!pins.isConnected)return;
+  const key=[view.x,view.y,view.s,cv.clientWidth,cv.clientHeight,pins.childElementCount].join('|');
+  if(pins._layoutKey===key&&pins._layoutData===data)return;
+  pins._layoutKey=key;pins._layoutData=data;
+  for(const node of pins.children){
+   const b=data.buildings.find(x=>x.id===node.dataset.mapSite);if(!b)continue;
+   const x=b.x*view.s+view.x,y=b.y*view.s+view.y;
+   node.style.left=x+'px';node.style.top=y+'px';
+   node.hidden=x<-20||y<-20||x>cv.clientWidth+20||y>cv.clientHeight+20;
+   node.dataset.tone=b.operation?'battle':b.control?.mine?'mine':b.claimable?'claim':'public';
+  }
+ }
+ function mountPins(){
+  if(data.pick!=='territory'){if(pins)pins.remove();pins=null;return}
+  if(!pins||pins.parentNode!==host){
+   if(pins)pins.remove();
+   pins=document.createElement('div');pins.className='tc-map-pins';host.appendChild(pins);bindTarget(pins);
+   pins.addEventListener('click',e=>{const b=e.target.closest('button[data-map-site]');if(!b||Date.now()-lastPointerEnd<350)return;e.stopPropagation();selectTerritory(b.dataset.mapSite)});
+  }
+  const ids=data.buildings.map(b=>b.id).join(',');
+  if(pins.dataset.ids!==ids){
+   pins.dataset.ids=ids;pins.replaceChildren();
+   for(const b of data.buildings){
+    const button=document.createElement('button');button.type='button';button.className='tc-map-pin';button.dataset.mapSite=b.id;button.setAttribute('aria-label',b.name);button.textContent=b.emoji||'•';pins.appendChild(button);
+   }
+  }
+  layoutPins();
+ }
+ const begin=e=>{
+  try{cv.setPointerCapture(e.pointerId)}catch(_){}
+  const pos=local(e);pointers.set(e.pointerId,pos);
+  if(pointers.size===1){moved=0;pressOrigin=pos;territoryDrag=false;pinPressed=e.target.closest?.('[data-map-site]')?.dataset.mapSite||null;}
+  if(pointers.size===2){const [a,b]=[...pointers.values()];gesture={d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),s:view.s};moved=99;territoryDrag=true;pinPressed=null}
+ };
+ const move=e=>{
+  if(!pointers.has(e.pointerId))return;const p=local(e),prev=pointers.get(e.pointerId);pointers.set(e.pointerId,p);
+  if(pointers.size===1){
+   if(data.pick==='territory'&&!territoryDrag&&pressOrigin){
+    const distance=Math.hypot(p.x-pressOrigin.x,p.y-pressOrigin.y);
+    if(distance<(e.pointerType==='touch'?12:7))return;
+    view.x+=p.x-pressOrigin.x;view.y+=p.y-pressOrigin.y;territoryDrag=true;moved=99;
+   }else{view.x+=p.x-prev.x;view.y+=p.y-prev.y;moved+=Math.abs(p.x-prev.x)+Math.abs(p.y-prev.y);}
+   followMe=false;clampView();layoutPins();requestDraw();
+  }else if(pointers.size===2&&gesture){
+   const [a,b]=[...pointers.values()],d=Math.hypot(a.x-b.x,a.y-b.y);
+   const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,w0=toWorld(mx,my);view.s=gesture.s*(d/gesture.d);clampView();
+   view.x=mx-w0.x*view.s;view.y=my-w0.y*view.s;clampView();moved=99;layoutPins();requestDraw();
+  }
+ };
+ const end=e=>{
+  if(!pointers.has(e.pointerId))return;
+  const was=pointers.size;pointers.delete(e.pointerId);
+  if(was===1&&moved<8&&!territoryDrag){
+   const p=local(e),h=hit(p.x,p.y);
+   if(data?.pick==='territory'){lastPointerEnd=Date.now();const id=pinPressed||h?.building?.id;if(id)setTimeout(()=>selectTerritory(id),60);}
+   else if(data&&data.pick==='world'){const wp=toWorld(p.x,p.y),ac=actorAt(wp);
+    if(ac){if(window.__KUMAR_WORLD_PLAYER)window.__KUMAR_WORLD_PLAYER(ac.id)}
+    else if(h&&h.building){if(window.__KUMAR_WORLD_PICK)window.__KUMAR_WORLD_PICK(h.building.id)}
+    else if(window.__KUMAR_WORLD_GROUND)window.__KUMAR_WORLD_GROUND(Math.round(wp.x),Math.round(wp.y))}
+   else if(h&&h.npc&&window.__KUMAR_EVO_NPC)window.__KUMAR_EVO_NPC(h.npc);
+   else if(h&&h.building&&window.__KUMAR_EVO_SELECT)window.__KUMAR_EVO_SELECT(h.building.id);
+  }else if(was===1&&data?.pick==='territory')lastPointerEnd=Date.now();
+  if(pointers.size<2)gesture=null;
+  if(!pointers.size){pressOrigin=null;pinPressed=null;territoryDrag=false;}
+ };
+ function cancel(e){pointers.delete(e.pointerId);gesture=null;pinPressed=null;territoryDrag=true;if(!pointers.size)pressOrigin=null}
+ function bindTarget(target){target.addEventListener('pointerdown',begin);target.addEventListener('pointermove',move);target.addEventListener('pointerup',end);target.addEventListener('pointercancel',cancel);target.addEventListener('lostpointercapture',e=>{if(pointers.has(e.pointerId))cancel(e)})}
  function bind(){
-  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pointers.set(e.pointerId,local(e));moved=0;
-    if(pointers.size===2){const [a,b]=[...pointers.values()];gesture={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s}}});
-  cv.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;const p=local(e),prev=pointers.get(e.pointerId);
-    pointers.set(e.pointerId,p);
-    if(pointers.size===1){followMe=false;view.x+=p.x-prev.x;view.y+=p.y-prev.y;moved+=Math.abs(p.x-prev.x)+Math.abs(p.y-prev.y);clampView();requestDraw()}
-    else if(pointers.size===2&&gesture){const [a,b]=[...pointers.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);
-      const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,w0=toWorld(mx,my);view.s=gesture.s*(d/gesture.d);clampView();
-      view.x=mx-w0.x*view.s;view.y=my-w0.y*view.s;clampView();moved=99;requestDraw()}});
-  const end=e=>{const was=pointers.size;pointers.delete(e.pointerId);
-    if(was===1&&moved<8){const p=local(e);const h=hit(p.x,p.y);
-      // режим Kumar World: тап по зданию = перейти туда, NPC и панель города не трогаем
-      if(data&&data.pick==='world'){const wp=toWorld(p.x,p.y),ac=actorAt(wp);
-        if(ac){if(window.__KUMAR_WORLD_PLAYER)window.__KUMAR_WORLD_PLAYER(ac.id)}
-        else if(h&&h.building){if(window.__KUMAR_WORLD_PICK)window.__KUMAR_WORLD_PICK(h.building.id)}
-        else if(window.__KUMAR_WORLD_GROUND)window.__KUMAR_WORLD_GROUND(Math.round(wp.x),Math.round(wp.y))}
-      else if(data?.pick==='territory'&&h&&h.building&&window.__KUMAR_TERRITORY_SELECT)window.__KUMAR_TERRITORY_SELECT(h.building.id);
-      else if(h&&h.npc&&window.__KUMAR_EVO_NPC)window.__KUMAR_EVO_NPC(h.npc);
-      else if(h&&h.building&&window.__KUMAR_EVO_SELECT)window.__KUMAR_EVO_SELECT(h.building.id)}
-    if(pointers.size<2)gesture=null};
-  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);gesture=null});
+  bindTarget(cv);
   cv.addEventListener('wheel',e=>{e.preventDefault();const p=local(e),w0=toWorld(p.x,p.y);view.s*=e.deltaY<0?1.12:1/1.12;clampView();view.x=p.x-w0.x*view.s;view.y=p.y-w0.y*view.s;clampView();requestDraw()},{passive:false});
  }
 
@@ -460,7 +502,7 @@ function bindKeyboard(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden){keyVec={};if(window.__KUMAR_WORLD_INPUT)window.__KUMAR_WORLD_INPUT(0,0)}});
 }
 function mount(d){
-  host=document.getElementById('city-map');if(!host)return;
+  const next=document.getElementById('city-map');if(next!==host){pointers.clear();gesture=null;pressOrigin=null;pinPressed=null;territoryDrag=false}host=next;if(!host)return;
   const previousPick=data?.pick;data=d;if(previousPick!==d.pick){fitted=false;followMe=d.pick==='world'}if(d.pick!=='territory')noteLevels(d);bindKeyboard();
   // Мини-апп перерисовывает экран целиком (тап по зданию, обновление данных): host каждый раз новый элемент.
   // position:relative нужен именно ему, иначе absolute-canvas растягивается на весь экран и «пропадает».
@@ -473,7 +515,7 @@ function mount(d){
   bindJoystick();
   resize();
   if(!fitted){fit();fitted=true}else clampView();
-  requestDraw();
+  mountPins();requestDraw();
   // лёгкий тик: жители ходят и день сменяется, без постоянного цикла анимации
   if(!npcTimer)npcTimer=setInterval(()=>{if(!host||!host.isConnected)return;if(!document.hidden&&!(data?.pick==='territory'&&document.body.classList.contains('reduce-motion')))requestDraw()},200);
  }
@@ -483,5 +525,5 @@ function mount(d){
   const w=host.clientWidth||320,h=host.clientHeight||380;
   cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
  }
- window.KumarCity={mount,fit:()=>{followMe=data?.pick==='world';fit();requestDraw()},zoom:factor=>{if(!cv||!data)return;const mx=cv.clientWidth/2,my=cv.clientHeight/2,w0=toWorld(mx,my);followMe=false;view.s=Math.min(MAX_S,view.s*factor);view.x=mx-w0.x*view.s;view.y=my-w0.y*view.s;clampView();requestDraw()},setActors,follow:()=>{followMe=true;requestDraw()}};
+ window.KumarCity={isInteracting:()=>pointers.size>0,mount,fit:()=>{followMe=data?.pick==='world';fit();requestDraw()},zoom:factor=>{if(!cv||!data)return;const mx=cv.clientWidth/2,my=cv.clientHeight/2,w0=toWorld(mx,my);followMe=false;view.s=Math.min(MAX_S,view.s*factor);view.x=mx-w0.x*view.s;view.y=my-w0.y*view.s;clampView();requestDraw()},setActors,follow:()=>{followMe=true;requestDraw()}};
 })();

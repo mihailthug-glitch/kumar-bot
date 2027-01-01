@@ -831,6 +831,36 @@ body.motion-paused .ny-snow,body.motion-paused .premium-frame,body.motion-paused
 .tc-base-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.tc-base-head h2{margin-top:5px}.tc-base-scene{position:relative;aspect-ratio:360/260;border-radius:19px;background:#0d2027;border:1px solid #739b9080;overflow:hidden;touch-action:manipulation;isolation:isolate}.tc-base-scene>svg{display:block;width:100%;height:100%}.tc-station{position:absolute;transform:translate(-50%,-50%);width:32px;height:32px;border-radius:11px;background:#0b2028e8;color:#b2f2da;border:1px solid #b6ffda77;z-index:3;display:grid;place-items:center}.tc-station svg{width:21px;height:21px}.tc-actor{position:absolute;z-index:2;display:grid;justify-items:center;transform:translate(-50%,-50%);transition:left .2s linear,top .2s linear;pointer-events:none}.tc-actor i{display:grid;place-items:center;border-radius:50%;width:26px;height:26px;font-style:normal;color:#eafff4;background:#397b6c;border:2px solid #a1e4c3;box-shadow:0 3px 4px #0007;font-size:12px;font-weight:850}.tc-actor.mine i{color:#152c22;background:#b8e994;border-color:#e8ffd4}.tc-actor small{font-size:9px;line-height:1.15;color:white;background:#09191cdd;padding:2px 4px;border-radius:5px;max-width:80px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}.tc-base-caption{text-align:center;color:#b8d2ce;font-size:11px;line-height:1.35;padding:6px 5px 8px}.tc-base-status{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#aec4c1}.tc-base-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 @media(max-width:350px){.tc-hud small{font-size:8px}.tc-hud b{font-size:12px}.tc-map-canvas{height:clamp(215px,calc(100dvh - 395px),360px)}.tc-brief>svg{display:none}.tc-brief .tc-portrait{display:none}.tc-map-bottom>span{font-size:9px}.tc-puzzle-grid{max-width:250px}.tc-dialog{gap:7px}.tc-dialog-head .grow>b{font-size:15px}.tc-speech p{font-size:13px}.tc-btn{padding:9px 8px;min-height:39px}.tc-role-icon{width:35px;height:35px}}
 .tc-manage-member{padding:10px 0;border-bottom:1px solid var(--bd)}.tc-manage-member .row{gap:8px}.tc-manage-member select{flex:1;min-width:0}.tc-manage-member .tc-btn{flex:none;width:auto;margin:0}.tc-dialog #tc-donation{margin:8px 0}body.reduce-motion .tc-success-symbol{animation:none}body.reduce-motion .tc-actor{transition:none}@media(prefers-reduced-motion:reduce){.tc-success-symbol{animation:none}.tc-actor{transition:none}}
+
+/* Compact density: keep native tap targets and avoid long all-in-one lists. */
+.tc-wrap{gap:7px}.tc-hud>div{padding:7px 8px}.tc-operations{gap:6px}.tc-brief,.tc-base-shortcut{min-height:56px;padding:8px}.tc-brief .tc-portrait{display:none}
+.tc-site-grid,.tc-hq-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:6px 0;min-width:0}
+.tc-site-tile,.tc-hq-tile{min-width:0;min-height:68px;display:grid;align-content:center;justify-items:center;gap:3px;padding:6px 4px;border:1px solid var(--bd);background:var(--s2);color:var(--tx);border-radius:12px;text-align:center;line-height:1.15;touch-action:manipulation}
+.tc-site-tile>span,.tc-hq-tile>span{font-size:23px;line-height:1.1}.tc-site-tile b,.tc-hq-tile b{font-size:11px;overflow-wrap:anywhere;line-height:1.15}.tc-site-tile small,.tc-hq-tile small{font-size:9px;color:var(--mu);overflow-wrap:anywhere}.tc-site-tile.mine,.tc-site-tile.selected{border-color:#81e7ba}.tc-site-tile.battle{border-color:#e9b46b}.tc-site-tile.public{opacity:.83}.tc-site-tile:active,.tc-hq-tile:active{transform:scale(.97)}
+@media(min-width:380px){.tc-site-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tc-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding:3px;border-radius:12px;background:var(--s2);margin:5px 0}
+.tc-tab{min-width:0;min-height:40px;padding:5px 3px;border-radius:9px;color:var(--mu);font-weight:750;font-size:11px;background:transparent;overflow-wrap:anywhere}.tc-tab.active{background:#386b57;color:#e8fff3}
+.tc-dense-panel.card,.tc-team-head.card{padding:11px;margin-bottom:6px}.tc-dense-panel h2{font-size:17px;margin:0 0 6px}.tc-team-title{display:flex;align-items:center;gap:8px}.tc-team-title h2{font-size:18px;margin:2px 0;overflow-wrap:anywhere}.tc-team-title p{font-size:11px;color:var(--mu);overflow-wrap:anywhere;margin:2px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tc-metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:8px}.tc-metric-grid>div{background:var(--s2);padding:6px 4px;border-radius:8px;display:grid;gap:2px;text-align:center;min-width:0}.tc-metric-grid small{font-size:9px;color:var(--mu)}.tc-metric-grid b{font-size:12px;overflow-wrap:anywhere}.tc-income-mini{font-size:11px;color:#8ce5b5;margin-top:6px}
+.tc-income-card{padding:8px;border:1px solid #78cba54d;background:#233e34;border-radius:10px;display:grid;grid-template-columns:1fr auto;gap:3px;font-size:12px}.tc-income-card b{color:#acffcd}.tc-income-card small{grid-column:1/-1;color:#c6ddd1;font-size:10px}
+.tc-rank-row,.tc-log-row{padding:6px 0;font-size:12px;min-height:35px;gap:6px}.tc-rank-row .grow,.tc-log-row .grow{gap:2px}.tc-rank-row small,.tc-log-row small{font-size:10px}.tc-prize-strip{text-align:center;background:#3a3425;color:#ffe0a2;padding:8px;border-radius:10px;font-size:11px;font-weight:800}.tc-pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin:4px 0}.tc-pagination button{min-width:40px;height:40px;border-radius:10px;background:var(--s2);color:var(--tx);font-size:24px}.tc-pagination button:disabled{opacity:.3}.tc-details{border:1px solid var(--bd);border-radius:10px;padding:8px;font-size:12px;margin-top:6px}.tc-details summary{cursor:pointer;min-height:28px;padding:3px 0;font-weight:750}.tc-details p{margin:5px 0}
+.tc-roster-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.tc-roster-grid .live-roster-row{display:block;min-width:0;padding:7px;border:1px solid var(--bd);border-radius:10px}.tc-roster-grid b,.tc-roster-grid small{overflow-wrap:anywhere;line-height:1.15;font-size:11px}.tc-roster-grid small{display:block;font-size:10px}.tc-clan-profile{text-align:center;display:grid;justify-items:center;gap:4px}.tc-clan-profile p{overflow-wrap:anywhere;white-space:pre-wrap;margin:0}
+.clan-emblem{--clan-color:#b7c8ce;display:inline-grid;place-items:center;vertical-align:middle;margin-right:3px;box-sizing:border-box;width:20px;height:20px;line-height:1;font-size:12px;background:linear-gradient(145deg,#172e35,#28373d);color:var(--clan-color);border:1px solid var(--clan-color);border-radius:6px;flex:none}.clan-emblem.large{width:42px;height:42px;font-size:23px;border-radius:12px;border-width:2px}.clan-emblem.violet{--clan-color:#c3a2eb}.clan-emblem.gold{--clan-color:#f1ce7b}.clan-emblem.jade{--clan-color:#70ddb3}.clan-emblem.red{--clan-color:#ef9592}.clan-emblem.blue{--clan-color:#90caff}
+.tc-map-pins{position:absolute;inset:0;pointer-events:none;z-index:1;touch-action:none}.tc-map-pin{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);width:30px;height:30px;display:grid;place-items:center;padding:0;border:1px solid #aeb9a8;border-radius:9px;background:#102126ec;color:white;font-size:17px;line-height:1;touch-action:none;box-shadow:0 2px 5px #0008}.tc-map-pin[data-tone="mine"]{border:2px solid #7ae9b8}.tc-map-pin[data-tone="battle"]{border:2px solid #ffd189}.tc-map-pin[data-tone="public"]{border-color:#97a9b0}.tc-map-pin[hidden]{display:none}
+#sheet:has(.tc-dialog)>div{padding:12px 12px calc(10px + env(safe-area-inset-bottom))}.tc-dialog-head{padding-bottom:6px}.tc-dialog-head .tc-portrait{width:38px;height:38px}.tc-dialog-head .grow>b{font-size:16px}.tc-dialog{gap:7px}.tc-dialog textarea{display:block;width:100%;margin-top:5px}
+#app[data-shell="kumar"] #view>.card{padding:12px;margin-bottom:8px}#app[data-shell="kumar"] .k2-section-title{margin:7px 0;gap:6px}
+#app[data-tab="home"] .k2-welcome.card{padding:10px;margin-bottom:7px}#app[data-tab="home"] .k2-welcome .k2-eyebrow{display:none}#app[data-tab="home"] .k2-welcome h1{font-size:clamp(17px,5vw,25px)}#app[data-tab="home"] .k2-progress{margin-top:7px}#app[data-tab="home"] .live-teaser{padding:9px;margin:0 0 7px;gap:7px;min-height:52px}#app[data-tab="home"] .live-teaser-art{display:none}#app[data-tab="home"] .live-teaser .grow>span{display:none}
+.k2-ultra-small{display:flex;justify-content:space-between;align-items:center;gap:8px}.k2-ultra-small h3{margin:0;font-size:13px}.k2-ultra-small small{font-size:10px;color:var(--mu)}.k2-ultra-small .btn{width:auto;margin:0;white-space:nowrap;padding:7px 10px}
+#app[data-tab="home"] .k2-quick-grid,#app[data-tab="player"] .k2-quick-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#app[data-tab="home"] .k2-quick-grid .k2-tile,#app[data-tab="player"] .k2-quick-grid .k2-tile{display:grid;justify-items:center;align-content:center;gap:4px;text-align:center;padding:7px 4px;min-height:68px}#app[data-tab="home"] .k2-quick-grid .k2-tile>svg,#app[data-tab="home"] .k2-quick-grid .k2-tile small,#app[data-tab="player"] .k2-quick-grid .k2-tile>svg,#app[data-tab="player"] .k2-quick-grid .k2-tile small{display:none}#app[data-tab="home"] .k2-quick-grid .k2-tile b{font-size:11px;overflow-wrap:anywhere}#app[data-tab="home"] .k2-quick-grid .k2-tile-icon{width:30px;height:30px;font-size:19px}
+#app[data-tab="home"] .k2-today .card{padding:9px;min-height:0}#app[data-tab="home"] .k2-today .k2-tile-icon{display:none}#app[data-tab="home"] .k2-today h3{font-size:13px;margin:0 0 4px}#app[data-tab="home"] .k2-today p{font-size:11px;margin:4px 0}
+.k2-avatar-edit{position:relative;display:grid;place-items:center;flex:none;padding:0;background:transparent;border:0;border-radius:50%;width:48px;height:48px;overflow:visible}.k2-avatar-edit .social-avatar{width:100%;height:100%;object-fit:cover;border-radius:50%;max-width:none}.k2-avatar-edit i{position:absolute;bottom:-2px;right:-2px;border-radius:6px;background:var(--s2);border:1px solid var(--bd);font-size:12px;font-style:normal;padding:2px;color:var(--tx)}
+
+#app[data-tab="more"] .more-grid,#app[data-tab="district"] .k2-hub-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#app[data-tab="more"] .more-item,#app[data-tab="district"] .k2-hub-list .k2-tile{min-width:0;min-height:70px;display:grid;align-content:center;justify-items:center;gap:4px;padding:7px 4px;text-align:center;border-radius:12px}
+#app[data-tab="more"] .more-item[hidden]{display:none}#app[data-tab="more"] .more-item .chev,#app[data-tab="more"] .more-item .mu,#app[data-tab="district"] .k2-hub-list .k2-tile>svg,#app[data-tab="district"] .k2-hub-list .k2-tile small{display:none}
+#app[data-tab="more"] .more-item b,#app[data-tab="district"] .k2-hub-list .k2-tile b{font-size:11px;line-height:1.15;overflow-wrap:anywhere}#app[data-tab="more"] .more-icon,#app[data-tab="district"] .k2-hub-list .k2-tile-icon{width:30px;height:30px;font-size:19px}
+#app[data-tab="more"] .os-cat-title{margin:8px 0 5px}#app[data-tab="district"] .k2-district-hero{padding:10px 12px}#app[data-tab="district"] .k2-district-hero .k2-eyebrow{margin-bottom:3px}#app[data-tab="district"] .k2-district-hero h1{font-size:21px}#app[data-tab="district"] .k2-district-hero p{margin:4px 0;font-size:12px}
+#app.os-mode .os-head{padding-top:8px;padding-bottom:5px}#app.os-mode .os-head h1{font-size:18px}#app.os-mode .os-card{padding:10px;margin-bottom:7px}#app.os-mode .os-back{margin-bottom:6px}#app.os-mode .os-app-grid{gap:6px;margin-top:8px}#app.os-mode .os-app-tile{padding:8px 4px;gap:4px}#app.os-mode .os-fold{margin-top:5px}
 </style>
 </head><body data-shell="gate">
 <div id="app" data-shell="gate" data-kumar-build="2.0"><div id="top"></div><main id="view"></main></div>
@@ -857,8 +887,8 @@ body.motion-paused .ny-snow,body.motion-paused .premium-frame,body.motion-paused
 </div></div>
 <audio id="player-audio" preload="metadata"></audio>
 <div id="sheet"></div><div id="toast" role="status" aria-live="polite"></div><canvas id="fx"></canvas>
-<script src="/city_map.js"></script>
-<script src="/live_city.js"></script>
+<script src="/city_map.js?v=compact-2027.2"></script>
+<script src="/live_city.js?v=compact-2027.2"></script>
 <script>
 const tg=window.Telegram&&Telegram.WebApp,$=s=>document.querySelector(s);
 const NY_PREVIEW=new URLSearchParams(location.search).get("newyear_preview")==="1";
@@ -1011,7 +1041,7 @@ function nyTree(){return `<svg class="ny-tree" viewBox="0 0 220 222" role="img" 
 <g><rect x="33" y="185" width="42" height="22" rx="3" fill="url(#tbox)"/><rect x="30" y="180" width="48" height="7" rx="2" fill="#f28a80"/><path d="M53 180V207M34 193H74" stroke="#ffe0a0" stroke-width="5"/><path d="M54 181C35 171 47 166 54 180C62 164 74 173 54 181Z" fill="#ffd075"/><rect x="138" y="184" width="51" height="25" rx="3" fill="#266b5a"/><rect x="135" y="178" width="57" height="8" rx="2" fill="#5caf8c"/><path d="M161 178V209M139 196H188" stroke="#edca79" stroke-width="5"/><path d="M161 179C144 169 154 163 161 178C169 165 183 170 161 179Z" fill="#edca79"/><rect x="81" y="193" width="49" height="20" rx="3" fill="#cc922f"/><rect x="78" y="188" width="55" height="7" rx="2" fill="#ffce6c"/><path d="M105 188V213" stroke="#91444b" stroke-width="6"/><path d="M105 189C89 179 98 175 105 188C112 176 122 179 105 189Z" fill="#a63d4d"/></g>
 <g class="ny-twinkle" fill="#d5efdc"><circle cx="24" cy="44" r="2"/><circle cx="188" cy="33" r="2.5"/><circle cx="46" cy="80" r="1.5"/><circle cx="192" cy="93" r="2"/><circle cx="21" cy="123" r="1.4"/><circle cx="201" cy="151" r="2"/><path d="M35 25v10m-5-5h10M194 64v12m-6-6h12" stroke="#e5fada" stroke-width="1"/></g></svg>`}
 function nyCollapseKey(){return 'kumar_newyear_2027_collapsed_'+(NY_PREVIEW?'preview':String(S.me?.id||'guest'))}
-function nyIsCollapsed(){const k=nyCollapseKey();if(S.nyCollapsedKey===k)return S.nyCollapsed===true;S.nyCollapsedKey=k;try{S.nyCollapsed=localStorage.getItem(k)==='1'}catch(e){S.nyCollapsed=false}return S.nyCollapsed}
+function nyIsCollapsed(){const k=nyCollapseKey();if(S.nyCollapsedKey===k)return S.nyCollapsed===true;S.nyCollapsedKey=k;try{const v=localStorage.getItem(k);S.nyCollapsed=v===null?!NY_PREVIEW:v==='1'}catch(e){S.nyCollapsed=false}return S.nyCollapsed}
 function nySetCollapsed(value){const k=nyCollapseKey();S.nyCollapsedKey=k;S.nyCollapsed=!!value;try{localStorage.setItem(k,value?'1':'0')}catch(e){}}
 function nyHero(){
  if(!nyActive())return '';
@@ -1048,19 +1078,77 @@ async function loadLive(force=false){
  else S.liveError=r.msg||'Не удалось открыть город.';
  if(S.tab==='live'&&S.shell==='kumar')render();
 }
+function clanBadge(b,large=false){
+ if(!b)return '';const tone=['violet','gold','steel','jade','red','blue'].includes(b.tone)?b.tone:'steel';
+ return '<span class="clan-emblem '+tone+(large?' large':'')+'" title="'+esc(b.name||b.label||'Бригада')+'" aria-label="'+esc(b.name||b.label||'Бригада')+'">'+esc(b.emoji||'🏴')+'</span>';
+}
+function tcHQTile(icon,title,detail,attrs){return '<button type="button" class="tc-hq-tile" '+attrs+'><span>'+icon+'</span><b>'+esc(title)+'</b><small>'+esc(detail)+'</small></button>'}
 function liveHQ(d){
  const t=d.team;
- const invited=d.invite?'<div class="card live-invited"><div class="live-eyebrow">ПРИГЛАШЕНИЕ</div><h2>'+esc(d.invite.emoji+' '+d.invite.name)+'</h2><p>Участников: '+fmt(d.invite.member_count)+' / 15. Вступить можно только с твоего подтверждения.</p><button class="btn live-primary" data-live-action="join">Вступить в бригаду</button><button class="btn alt" data-live-action="dismiss">Не сейчас</button></div>':S.liveInvite&&!t?'<div class="card"><p>Приглашение недействительно или истекло.</p><button class="btn alt" data-live-action="dismiss">Закрыть</button></div>':'';
+ const invited=d.invite?'<div class="card live-invited"><div class="live-eyebrow">ПРИГЛАШЕНИЕ</div><h2>'+esc(d.invite.emoji+' '+d.invite.name)+'</h2><p>Участников: '+fmt(d.invite.member_count)+' / 15.</p><div class="tc-tabs"><button class="btn live-primary" data-live-action="join">Вступить в бригаду</button><button class="btn alt" data-live-action="dismiss">Не сейчас</button></div></div>':S.liveInvite&&!t?'<div class="card"><p>Приглашение недействительно или истекло.</p><button class="btn alt" data-live-action="dismiss">Закрыть</button></div>':'';
  if(!t){
-  const found=(d.candidates||[]).map(row=>'<div class="live-find-team"><span class="live-avatar">'+esc(row.emoji)+'</span><span class="grow"><b>'+esc(row.name)+'</b><small>'+fmt(row.member_count)+'/15 · уровень '+fmt(row.level)+'</small></span><button class="btn alt sm" data-live-join-open="'+esc(row.id)+'">Вступить</button></div>').join('');
-  return invited+'<section class="live-hero"><div class="live-eyebrow">ШТАБ РАЙОНА</div><h1>Собери свою команду</h1><p>Заявите о себе на общей карте. Вступи в бригаду или создай собственную.</p>'+liveSkyline(1)+'</section><section class="card"><h2>Найти бригаду</h2><form id="live-team-search-form" class="row"><input id="live-team-search" maxlength="32" aria-label="Название бригады" placeholder="Поиск бригады" value="'+esc(S.liveSearch||'')+'"><button class="btn alt sm" type="submit">Найти</button></form><div class="live-find-list">'+(found||'<p class="mu">Бригад с таким названием не найдено.</p>')+'</div></section><section class="card"><h2>Создать бригаду</h2><input id="live-clan-name" maxlength="32" placeholder="Название района"><button class="btn live-primary" data-live-action="create">Создать · 500 напасов</button></section><button class="btn alt" data-tc-action="legacy">Архив старых личных активов</button>';
+  const found=(d.candidates||[]).slice(0,6).map(row=>tcHQTile(clanBadge(row.badge||{emoji:row.emoji},true),row.name,fmt(row.member_count)+'/15','data-tc-action="clan-detail" data-clan-id="'+esc(row.id)+'"')).join('');
+  return invited+'<section class="card tc-dense-panel"><h2>Собери свою команду</h2><form id="live-team-search-form" class="row"><input id="live-team-search" maxlength="32" aria-label="Название бригады" placeholder="Поиск бригады" value="'+esc(S.liveSearch||'')+'"><button class="btn alt sm" type="submit">Найти</button></form><div class="tc-hq-grid">'+(found||'<p class="mu">Бригад не найдено.</p>')+'</div>'+tcBtn('Все бригады','hq-detail','data-detail="directory"','secondary')+'<details class="tc-details"><summary>Создать бригаду · 500 напасов</summary><input id="live-clan-name" maxlength="32" placeholder="Название района"><button class="btn live-primary" data-live-action="create">Создать · 500 напасов</button></details></section><button class="btn alt" data-tc-action="legacy">Архив личных активов</button>';
  }
+ const tc=TC.state?.team, owned=(TC.state?.buildings||[]).filter(b=>b.control?.mine);
+ const income=tc?.hourly_income||0,n=tc?.income_members||0,low=n?Math.floor(income/n):0,high=n?Math.ceil(income/n):0;
+ return '<section class="card tc-team-head"><div class="tc-team-title">'+clanBadge(t.badge||{emoji:t.emoji},true)+'<div class="grow"><small class="live-eyebrow">ШТАБ · '+fmt(t.member_count)+'/15</small><h2>'+esc(t.name)+'</h2><p>'+esc(t.description||'Описание не задано')+'</p></div>'+(t.can_edit_brand?'<button class="tc-back-mini" data-tc-action="brand-edit" aria-label="Настроить эмблему и описание">✎</button>':'')+'</div><div class="tc-metric-grid"><div><small>Казна</small><b>'+fmt(t.treasury)+'</b></div><div><small>Очки недели</small><b>'+fmt(t.week_score)+'</b></div><div><small>Место</small><b>'+(t.rank?'#'+fmt(t.rank):'—')+'</b></div><div><small>Доход /ч</small><b>+'+fmt(income)+'</b></div></div>'+(income?'<div class="tc-income-mini">👥 '+fmt(low)+(high!==low?'–'+fmt(high):'')+' каждому /ч'+(tc.income_next?' · '+cd(tc.income_next):'')+'</div>':'')+'</section><div class="tc-hq-grid">'+
+ tcHQTile('🏙️','Территория',fmt(owned.length)+' зданий','data-tc-action="hq-detail" data-detail="territory"')+
+ tcHQTile('👥','Состав',fmt(t.member_count)+'/15','data-tc-action="hq-detail" data-detail="roster"')+
+ tcHQTile('🏴','Бригады','Каталог','data-tc-action="hq-detail" data-detail="directory"')+
+ tcHQTile('💰','Управление','Казна и роли','data-live-manage="1"')+
+ tcHQTile('🤝','Приглашение','Поделиться','data-tc-action="hq-detail" data-detail="share"')+
+ tcHQTile('🏆','История',fmt(t.trophies||0)+' трофеев','data-tc-action="hq-detail" data-detail="history"')+
+ (tc?.base?tcHQTile('🏠','Твоя база','Войти внутрь','data-tc-action="enter-base"'):'')+
+ tcHQTile('📁','Архив','Личные активы','data-tc-action="legacy"')+'</div>';
+}
+function liveHQDetail(detail){
+ const d=S.live,t=d?.team;if(!d)return;
  const owned=(TC.state?.buildings||[]).filter(b=>b.control?.mine);
- const buildings=owned.map(b=>'<button class="tc-site-row" data-tc-site="'+esc(b.id)+'"><span class="tc-lot-icon">'+esc(b.emoji)+'</span><span class="grow"><b>'+esc(b.name)+'</b><small>'+esc(tcClaimText(b))+'</small></span>'+k2Icon('arrow')+'</button>').join('');
  const labels={boss:'Босс',leader:'Босс',deputy:'Заместитель',officer:'Заместитель',fighter:'Боец',recruit:'Новобранец',member:'Участник'};
- const roster=(t.roster||[]).map(u=>'<div class="live-roster-row"><span class="live-avatar">'+esc((u.name||'У')[0].toUpperCase())+'</span><span class="grow"><b>'+esc(u.name)+(u.me?' · ты':'')+'</b><small>'+esc(labels[u.role]||'Участник')+'</small>'+miniappSeen(u)+'</span><span class="live-roster-status '+(u.participated?'done':'')+'">'+(u.participated?'✓ В деле':'Ожидает')+'</span></div>').join('');
- const history=t.history.map(h=>'<div class="item"><div class="grow"><b>'+esc(h.day)+'</b><small class="mu">'+esc(h.score?({build:'Разведка',trade:'Логистика',community:'Связь'}[h.winner]||''):'Не завершено')+' · '+fmt(h.participants)+' уч.</small></div><b>'+fmt(h.score)+'/3</b></div>').join('');
- return '<section class="live-hero"><div class="live-eyebrow">ШТАБ · '+esc(t.emoji)+'</div><h1>'+esc(t.name)+'</h1><p>Под контролем '+fmt(owned.length)+' зданий · '+fmt(t.member_count)+' из 15 участников · '+fmt(t.trophies||0)+' трофеев</p>'+(t.last_week_champion?'<span class="tag">🏆 Лидер прошлой недели</span>':'')+liveSkyline(t.level)+'<div class="live-clock"><span>Недельное место</span><strong>'+(t.rank?'#'+fmt(t.rank):'—')+'</strong></div></section><div class="live-metrics"><div><small>Казна</small><b>'+fmt(t.treasury)+'</b></div><div><small>Очки недели</small><b>'+fmt(t.week_score)+'</b></div><div><small>Бригада</small><b>Ур. '+fmt(t.clan_level)+'</b></div></div><section class="card"><h2>Территория бригады</h2>'+((TC.state?.team?.base)?tcBtn('Войти в базу','enter-base','','primary'):'<p class="mu">Закрепи владение зданием, чтобы назначить его базой.</p>')+(buildings||'<p class="mu">Выберите свободную точку на карте.</p>')+tcBtn('Открыть карту','close','','secondary').replace('data-tc-action="close"','data-live-panel="map"')+'</section><section class="card"><h2>Состав · '+fmt(t.member_count)+'/15</h2>'+roster+'<p class="mu">Отметки показывают дневной вклад в операции.</p></section><section class="card live-share"><h2>Пригласи друзей</h2><p>Присылай приглашение лично тем, с кем хочешь играть. Вступление подтверждает сам друг. Ссылка действует до 7 дней.</p>'+(t.invite?'<button class="btn live-primary" data-live-action="share">Поделиться приглашением</button><button class="btn alt" data-live-action="card">Сохранить карточку района</button><details class="live-copy"><summary>Ссылка для приглашения</summary><input aria-label="Ссылка бригады" readonly value="'+esc(t.invite)+'"></details>':'<p class="mu">Приглашение недоступно.</p>')+'</section><button class="btn alt" data-live-manage="1">Состав, казна и роли →</button><button class="btn alt" data-tc-action="legacy">Архив старых личных активов</button><section class="card"><h2>Недельное участие</h2>'+(history||'<p class="mu">История появится после первых операций.</p>')+'</section>';
+ let title='',content='';
+ if(detail==='territory'&&t){
+  title='Территория бригады';content=(TC.state?.team?.base?tcBtn('Войти в базу','enter-base','','primary'):'')+
+  '<div class="tc-site-grid">'+(owned.map(tcSiteTile).join('')||'<p class="mu">Выберите свободную точку на карте.</p>')+'</div><button class="tc-btn secondary" data-live-panel="map">Открыть карту</button>';
+ }else if(detail==='roster'&&t){
+  title='Состав · '+fmt(t.member_count)+'/15';
+  content='<div class="tc-roster-grid">'+(t.roster||[]).map(u=>'<div class="live-roster-row"><span class="grow"><b>'+clanBadge(u.clan_badge||t.badge)+esc(u.name)+(u.me?' · ты':'')+'</b><small>'+esc(labels[u.role]||'Участник')+' · '+(u.participated?'✓ В деле':'Ожидает')+'</small>'+miniappSeen(u)+'</span></div>').join('')+'</div>';
+ }else if(detail==='share'&&t){
+  title='Пригласи друзей';content=t.invite?'<button class="btn live-primary" data-live-action="share">Поделиться приглашением</button><button class="btn alt" data-live-action="card">Сохранить карточку района</button><details class="tc-details"><summary>Ссылка для приглашения</summary><input aria-label="Ссылка бригады" readonly value="'+esc(t.invite)+'"></details>':'<p class="mu">Приглашение недоступно.</p>';
+ }else if(detail==='history'&&t){
+  title='Недельное участие';content=(t.history||[]).map(h=>'<div class="tc-log-row"><span>'+esc(h.day)+'</span><small>'+fmt(h.participants)+' уч.</small><b>'+fmt(h.score)+'/3</b></div>').join('')||'<p class="mu">История появится после первых операций.</p>';
+ }else if(detail==='directory'){
+  title='Бригады';const rows=d.directory||d.candidates||d.map||[];
+  const p=Math.max(0,Math.min(TC.directoryPage||0,Math.max(0,Math.ceil(rows.length/9)-1)));TC.directoryPage=p;
+  content='<div class="row"><input id="tc-directory-search" maxlength="32" aria-label="Поиск бригады" placeholder="Поиск" value="'+esc(S.liveSearch||'')+'"><button class="btn alt sm" data-tc-action="directory-search">Найти</button></div><div class="tc-hq-grid">'+(rows.slice(p*9,p*9+9).map(r=>tcHQTile(clanBadge(r.badge||{emoji:r.emoji},true),r.name,fmt(r.member_count)+'/15','data-tc-action="clan-detail" data-clan-id="'+esc(r.id)+'"')).join('')||'<p class="mu">Бригад пока нет.</p>')+'</div>'+(rows.length>9?'<div class="tc-pagination"><button data-tc-action="directory-page" data-page="'+(p-1)+'" '+(p===0?'disabled':'')+'>‹</button><small>'+fmt(p+1)+' / '+fmt(Math.ceil(rows.length/9))+'</small><button data-tc-action="directory-page" data-page="'+(p+1)+'" '+((p+1)*9>=rows.length?'disabled':'')+'>›</button></div>':'');
+ }else return;
+ tcShow({kind:'hq-detail',detail},tcDialogHtml(title,'ШТАБ БРИГАДЫ',content,false));
+}
+async function tcDirectorySearch(){
+ if(S.liveLoading)return;S.liveLoading=true;
+ const q=($('#tc-directory-search')?.value||'').trim();S.liveSearch=q;
+ const r=await api('live',{_view:true,token:S.liveInvite||'',search:q});S.liveLoading=false;
+ if(!tcCurrent()||TC.dialog?.kind!=='hq-detail'||TC.dialog.detail!=='directory')return;
+ if(r.ok&&r.live){S.live=r.live;TC.directoryPage=0;liveHQDetail('directory')}else toast(r.msg||'Поиск не удался','err');
+}
+function tcClanDetail(id){
+ const d=S.live,t=[d?.team,...(d?.directory||[]),...(d?.candidates||[]),...(TC.state?.ranks||[])].find(x=>x?.id===id);if(!t)return;
+ const content='<div class="tc-clan-profile">'+clanBadge(t.badge||{emoji:t.emoji},true)+'<p>'+esc(t.description||'Описание не задано')+'</p><small>'+fmt(t.member_count)+' / 15 участников</small></div>'+(!d?.team&&t.member_count<15?'<button class="btn live-primary" data-live-join-open="'+esc(t.id)+'">Вступить</button>':'')+tcBtn('Назад','hq-detail','data-detail="directory"','secondary');
+ tcShow({kind:'clan-detail'},tcDialogHtml(t.name,'БРИГАДА',content,false));
+}
+function tcBrandEdit(reset=false,choice=null){
+ const t=S.live?.team;if(!t?.can_edit_brand)return;
+ if(reset||!TC.brandDraft)TC.brandDraft={emblem:t.badge?.id==='legacy'?'shield':t.badge?.id||'shield',description:t.description||''};
+ if(choice){TC.brandDraft.description=$('#tc-brand-description')?.value??TC.brandDraft.description;TC.brandDraft.emblem=choice}
+ const draft=TC.brandDraft;
+ const picks=(S.live.emblems||[]).map(e=>'<button class="tc-site-tile '+(draft.emblem===e.id?'selected':'')+'" data-tc-action="brand-pick" data-emblem="'+esc(e.id)+'" aria-pressed="'+(draft.emblem===e.id)+'">'+clanBadge(e,true)+'<b>'+esc(e.label)+'</b></button>').join('');
+ tcShow({kind:'brand'},tcDialogHtml('Оформление бригады','ЭМБЛЕМА И ОПИСАНИЕ','<div class="tc-site-grid">'+picks+'</div><label>Описание<textarea id="tc-brand-description" maxlength="160" rows="2" placeholder="О вашей команде">'+esc(draft.description)+'</textarea></label>'+tcBtn('Сохранить','brand-save','','primary'),false));
+}
+async function tcBrandSave(){
+ if(S.busy||!TC.brandDraft)return;
+ const draft=TC.brandDraft;draft.description=$('#tc-brand-description')?.value??draft.description;
+ const r=await act('live',{action:'brand',confirm:true,emblem:draft.emblem,description:draft.description});
+ if(r.ok&&r.live){S.live=r.live;S.me.clan_badge=r.live.team?.badge||S.me.clan_badge;TC.brandDraft=null;tcCloseDialog();render();tcRefresh(true)}
 }
 function liveAdminStats(d){
  const a=d.admin_stats;if(!a)return '';
@@ -1102,7 +1190,7 @@ async function liveAction(action,clanId){
  if(action==='join_open')body.clan_id=clanId;
  if(action==='create'){body.name=($('#live-clan-name')?.value||'').trim();if(body.name.length<3)return toast('Введи название бригады','err')}
  const r=await act('live',body);
- if(r.ok&&r.live){S.live=r.live;S.liveRole=null;S.liveTrack=null;S.liveSteps=[];if(action==='join'||action==='join_open'||action==='create'){S.liveInvite='';TC.state=null;try{const u=new URL(location.href);u.searchParams.delete('live_invite');history.replaceState(null,'',u)}catch(e){}}S.data.gameplay=null;S.data.clans=null;render()}
+ if(r.ok&&r.live){S.live=r.live;S.liveRole=null;S.liveTrack=null;S.liveSteps=[];if(action==='join'||action==='join_open'||action==='create'){tcCloseDialog();S.liveInvite='';TC.state=null;try{const u=new URL(location.href);u.searchParams.delete('live_invite');history.replaceState(null,'',u)}catch(e){}}S.data.gameplay=null;S.data.clans=null;render()}
  else if(S.tab==='live'){if(action==='contribute'&&r.msg?.startsWith('Порядок действий')){S.liveSteps=[];render()}else await loadLive(true)}
 }
 
@@ -1110,8 +1198,8 @@ function viewHome(){
   const m=S.me,q=m.quest,free=m.free_ts<=Date.now()/1000+S.skew,p=m.pet||{};
   const pct=k2Percent(m.title_pct),questPct=q?k2Percent(q.completed?100:100*(q.progress||0)/Math.max(1,q.target||0)):0;
   const frameCls=(m.role==='owner'||m.role==='admin'||m.status==='premium')?'premium-frame':m.status==='vip'?'vip-frame':'';
-  return `${nyHero()}${liveTeaser()}<section class="k2-welcome card ${frameCls} ${m.ultra&&nyReleased()?'ultra-frame':''}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><div class="ava ${donorCls(m)}">${esc((m.name||'К')[0].toUpperCase())}</div><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
-  ${m.ultra&&nyReleased()?'<section class="card ultra-center"><h3>◈ ULTRA SPACE</h3><p>Эксклюзивное оформление, персональный Кумар, автоматизации и защищённый сейф.</p><button class="btn alt" data-shell="os">Открыть Ultra Space →</button></section>':''}
+  return `${nyHero()}${liveTeaser()}<section class="k2-welcome card ${frameCls} ${m.ultra&&nyReleased()?'ultra-frame':''}"><div class="k2-eyebrow">ТВОЙ РАЙОН · ТВОИ ПРАВИЛА</div><div class="row"><button type="button" class="ava k2-avatar-edit ${donorCls(m)}" data-avatar-edit="1" aria-label="Изменить аватарку">${m.identity?.avatar_photo?socialAvatar(m.identity):esc((m.name||'К')[0].toUpperCase())}<i>✎</i></button><div class="grow"><h1>${renderPlayerName(m)}</h1><p class="mu">${esc(m.title||'Новичок')}${m.clan?' · '+esc(m.clan.name):''}</p></div><button class="k2-icon-btn" data-tab="player" aria-label="Открыть профиль">${k2Icon('arrow')}</button></div><div class="k2-progress"><div class="row between mu"><span>${m.title_next?`До «${esc(m.title_next)}» — ${fmt(m.title_left)} 🔥`:'Максимальный титул'}</span><b>${pct}%</b></div><div class="bar"><div style="width:${pct}%"></div></div></div></section>
+  ${m.ultra&&nyReleased()?'<section class="card ultra-center k2-ultra-small"><div><h3>◈ ULTRA SPACE</h3><small>ИИ · автоматизации · сейф</small></div><button class="btn alt" data-shell="os" aria-label="Открыть Ultra Space">Открыть →</button></section>':''}
   <div class="k2-section-title"><h2>Сегодня</h2><span>${free?'Подгон доступен':'Твой прогресс'}</span></div>
   ${m.police?'<div class="card k2-alert"><h3>🚨 Облава</h3><button class="btn alt" data-tab="move">Открыть событие</button></div>':''}
   <div class="k2-today"><div class="card k2-daily"><span class="k2-tile-icon">🎁</span><h3>Ежедневный подгон</h3><p class="mu">${free?'До 10 000 напасов':'Следующий через '+cd(m.free_ts)}</p><button class="btn" data-do="free" ${free?'':'disabled'}>${free?'Забрать':'Получено'}</button></div><div class="card k2-quest"><span class="k2-tile-icon">🎯</span><h3>Квест дня</h3>${q?`<p class="mu">${esc(q.desc)}</p><div class="bar"><div style="width:${questPct}%"></div></div><small>${q.completed?'✓ Выполнен':`${fmt(q.progress)}/${fmt(q.target)} · ${fmt(q.reward_napas)} 🚬`}</small>`:'<p class="mu">Нет активного квеста</p>'}</div></div>
@@ -1168,9 +1256,12 @@ function viewShop(){
   return seg('shop',[['shop','🛒 Магазин'],['market','🕶 Чёрный рынок']])+body;
 }
 function viewCity(){
-  const sub=S.sub.city,d=S.data[sub],m=S.me;let body=!d?'<div class="skel"></div><button class="btn alt" data-refresh="1">Повторить загрузку</button>':'';
-  if(d&&sub==='top')body=`<div class="card"><h2>🏆 Топ авторитетов</h2><p class="mu">Твоё место: #${d.rank||'—'} из ${d.total}</p>${d.top.map((r,i)=>`<div class="item" ${r.id===m.id?'style="background:#b8f23c14;margin:0 -8px;padding:10px 8px;border-radius:12px"':''}><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="rank-ava">${socialAvatar(r,true)}</div><div class="grow"><b>${renderPlayerName(r)}</b> ${r.badges.join('')}<div class="mu">${esc(r.title||'')} · ${r.balance!=null?'🚬 '+fmt(r.balance)+' · ':''}🌯 ${r.kebabs||0}</div></div><span class="num">🔥 ${fmt(r.authority)}</span></div>`).join('')}</div>`;
-  if(d&&sub==='district')body=`<div class="card"><h2>📈 Рейтинг дня</h2><p class="mu">Кто больше поднял авторитет за сутки. Призы: 🥇 500 · 🥈 300 · 🥉 150</p>${d.top.length?d.top.map((r,i)=>`<div class="item"><div class="num" style="width:28px">${['🥇','🥈','🥉'][i]||i+1}</div><div class="rank-ava">${socialAvatar(r,true)}</div><div class="grow"><b>${renderPlayerName(r)}</b></div><span class="num" style="color:var(--grn)">+${fmt(r.gain)}</span></div>`).join(''):'<p class="mu">Пока тихо. Сходи на замут или закрой квест!</p>'}</div>`;
+  const sub=S.sub.city,d=S.data[sub],m=S.me;
+  const pageSize=8,total=d?.top?.length||0,page=Math.max(0,Math.min(Number(S.cityPages?.[sub])||0,Math.max(0,Math.ceil(total/pageSize)-1))),offset=page*pageSize;
+  const pager=total>pageSize?'<div class="tc-pagination"><button data-city-page="'+(page-1)+'" '+(page===0?'disabled':'')+'>‹</button><small>'+fmt(page+1)+' / '+fmt(Math.ceil(total/pageSize))+'</small><button data-city-page="'+(page+1)+'" '+((page+1)*pageSize>=total?'disabled':'')+'>›</button></div>':'';
+  let body=!d?'<div class="skel"></div><button class="btn alt" data-refresh="1">Повторить загрузку</button>':'';
+  if(d&&sub==='top')body=`<div class="card"><h2>🏆 Топ авторитетов</h2><p class="mu">Твоё место: #${d.rank||'—'} из ${d.total}</p>${d.top.slice(offset,offset+pageSize).map((r,i)=>`<div class="item" ${r.id===m.id?'style="background:#b8f23c14;margin:0 -8px;padding:10px 8px;border-radius:12px"':''}><div class="num" style="width:28px">${['🥇','🥈','🥉'][i+offset]||i+offset+1}</div><div class="rank-ava">${socialAvatar(r,true)}</div><div class="grow"><b>${renderPlayerName(r)}</b> ${r.badges.join('')}<div class="mu">${esc(r.title||'')} · ${r.balance!=null?'🚬 '+fmt(r.balance)+' · ':''}🌯 ${r.kebabs||0}</div></div><span class="num">🔥 ${fmt(r.authority)}</span></div>`).join('')}${pager}</div>`;
+  if(d&&sub==='district')body=`<div class="card"><h2>📈 Рейтинг дня</h2><p class="mu">Кто больше поднял авторитет за сутки. Призы: 🥇 500 · 🥈 300 · 🥉 150</p>${d.top.length?d.top.slice(offset,offset+pageSize).map((r,i)=>`<div class="item"><div class="num" style="width:28px">${['🥇','🥈','🥉'][i+offset]||i+offset+1}</div><div class="rank-ava">${socialAvatar(r,true)}</div><div class="grow"><b>${renderPlayerName(r)}</b></div><span class="num" style="color:var(--grn)">+${fmt(r.gain)}</span></div>`).join(''):'<p class="mu">Пока тихо. Сходи на замут или закрой квест!</p>'}${pager}</div>`;
   if(d&&sub==='points')body=`<div class="card"><h2>🏙 Территории</h2><p class="mu">Свободная: ${d.cost} с личного баланса. Чужая: война, 300 из казны, босс/зам. Точка даёт казне +25 🚬 и +3 🔥 в час.</p>${d.points.map(p=>`<div class="item"><div class="grow"><b>${esc(p.name)}</b><div class="mu">${p.owner?esc(p.owner.emoji+' '+p.owner.name):'Свободна'}</div></div>${p.mine?'<span class="tag">Ваша</span>':`<button class="btn sm" data-cap="${esc(p.id)}" ${d.has_clan?'':'disabled'}>${p.owner?'⚔️ Война':'Захватить'}</button>`}</div>`).join('')}${d.has_clan?'':'<p class="mu">Сначала вступи в бригаду (/clan в чате).</p>'}</div>`;
   if(sub==='clans')body=viewGameplay();
   return seg('city',[['top','🏆 Топ'],['district','📈 День'],['points','🏙 Точки'],['clans','🏴 Бригады']])+body;
@@ -1218,7 +1309,7 @@ function socialAvatar(a,small=false){return a.avatar_photo?`<img class="social-a
 function socialAccount(a){
   if(!a||!a.id) return `<b>🎭 Аноним района</b>`;
   const nameHtml = (typeof renderPlayerName==='function')
-    ? renderPlayerName({name:a.name,nickname:a.name,role:a.role,status:a.priv_status||a.status,custom_title:a.custom_title,ultra:a.ultra,limited_title:a.limited_title,temp_debuff:a.temp_debuff,donor_tier:a.donor_tier,miniapp_seen_ts:a.miniapp_seen_ts})
+    ? renderPlayerName({name:a.name,nickname:a.name,role:a.role,status:a.priv_status||a.status,custom_title:a.custom_title,ultra:a.ultra,limited_title:a.limited_title,temp_debuff:a.temp_debuff,donor_tier:a.donor_tier,miniapp_seen_ts:a.miniapp_seen_ts,clan_badge:a.clan_badge})
     : esc(a.name);
   return `<button class="social-name" data-social-user="${esc(a.id)}">${socialAvatar(a,true)} ${nameHtml} ${a.black_mark?'⚫':''} ${a.meme_flair?'🏆 Мем недели':''}<span class="mu">${a.virtual?' · Вымышленный':''}</span></button>`;
 }
@@ -1255,7 +1346,7 @@ function viewSocial(){
  const searchInner=own?`<div class="card"><h3>🔎 Поиск игроков</h3><div class="row" style="gap:7px"><input id="social-player-search" value="${esc(S.socialSearch||'')}" placeholder="Введи ник игрока" style="min-width:0"><button class="btn sm" data-social-search="1">Найти</button></div>${d.search_query?`<p class="mu">Результаты поиска: ${esc(d.search_query)}</p>${socialAccounts(d.search_results||[])||'<p class="mu">Игроки не найдены.</p>'}`:`<h4 style="margin:12px 0 5px">✨ Рекомендации для тебя</h4><p class="mu">Сначала игроки, с которыми ты взаимодействовал, затем остальные участники Kumar.</p>${socialAccounts(d.recommendations||[])||'<p class="mu">Пока нет других игроков.</p>'}`}</div>`:'';
  const searchCard=!own?'':S.socialSearchOpen?`${searchInner}<button class="btn alt" data-social-search-open="">✖ Закрыть поиск</button>`:'<button class="btn alt" data-social-search-open="1">🔎 Поиск игроков</button>';
  const edit=own&&S.socialEditing?`<div class="social-edit"><h3>Редактировать профиль</h3><label>Фото аватарки<input id="profile-avatar" type="file" accept="image/jpeg,image/png"></label>${p.avatar_photo?'<label><input id="profile-remove-avatar" type="checkbox" style="width:auto"> Удалить фото</label>':''}<label>Описание<textarea id="profile-bio" class="social-input" maxlength="300" rows="3" placeholder="Расскажи о себе">${esc(p.bio==='Игрок района'?'':p.bio)}</textarea></label><label>Статус на 24 часа<select id="profile-status"><option value="">Оставить текущий</option>${d.statuses.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label><button class="btn" data-social-action="edit_profile">Сохранить</button><button class="btn alt" data-social-edit="cancel">Отмена</button></div>`:'';
- return `<div class="card"><div class="social-profile-head"><div class="social-profile-avatar">${socialAvatar(p)}${own?'<button class="btn alt sm" data-social-edit="open">Редактировать</button>':''}</div><div class="grow"><div class="social-profile-name"><h2>${renderPlayerName({id:p.id,name:p.name,role:p.role,status:p.priv_status||p.status,custom_title:p.custom_title,temp_debuff:p.temp_debuff,donor_tier:p.donor_tier})} ${p.black_mark?'⚫':''} ${p.meme_flair?'🏆':''}</h2>${!p.virtual?`<span class="social-status">● ${esc(p.status)}</span>`:''}</div><p class="mu">${p.virtual?'Вымышленный житель':'Игрок'} · ${esc(p.title)}</p><p class="social-text">${esc(p.bio)}</p>${!p.virtual?`<p>🔥 ${fmt(p.authority)} · ${esc(p.brigade)}</p><p class="mu">ID: ${esc(p.id.slice(2))}</p>`:''}</div></div><div class="row" style="justify-content:flex-end;margin-top:8px">${reload}</div>${searchCard}${edit}${own?'<button class="btn alt" data-social-compose="1">✍️ Создать пост</button>':`<button class="btn" data-social-action="follow" data-target="${esc(p.id)}" data-enabled="${!p.following}">${p.following?'Отписаться':'Подписаться'}</button><button class="btn alt sm" data-social-report="user">Пожаловаться</button>`}${(S.me.is_admin||S.me.is_owner)&&!p.virtual&&!own?`<div class="card" style="margin-top:10px;border-color:#EF444455"><h3>🛡️ Быстрые действия модератора</h3>
+ return `<div class="card"><div class="social-profile-head"><div class="social-profile-avatar">${socialAvatar(p)}${own?'<button class="btn alt sm" data-social-edit="open">Редактировать</button>':''}</div><div class="grow"><div class="social-profile-name"><h2>${renderPlayerName({id:p.id,name:p.name,role:p.role,status:p.priv_status||p.status,custom_title:p.custom_title,temp_debuff:p.temp_debuff,donor_tier:p.donor_tier,clan_badge:p.clan_badge})} ${p.black_mark?'⚫':''} ${p.meme_flair?'🏆':''}</h2>${!p.virtual?`<span class="social-status">● ${esc(p.status)}</span>`:''}</div><p class="mu">${p.virtual?'Вымышленный житель':'Игрок'} · ${esc(p.title)}</p><p class="social-text">${esc(p.bio)}</p>${!p.virtual?`<p>🔥 ${fmt(p.authority)} · ${esc(p.brigade)}</p><p class="mu">ID: ${esc(p.id.slice(2))}</p>`:''}</div></div><div class="row" style="justify-content:flex-end;margin-top:8px">${reload}</div>${searchCard}${edit}${own?'<button class="btn alt" data-social-compose="1">✍️ Создать пост</button>':`<button class="btn" data-social-action="follow" data-target="${esc(p.id)}" data-enabled="${!p.following}">${p.following?'Отписаться':'Подписаться'}</button><button class="btn alt sm" data-social-report="user">Пожаловаться</button>`}${(S.me.is_admin||S.me.is_owner)&&!p.virtual&&!own?`<div class="card" style="margin-top:10px;border-color:#EF444455"><h3>🛡️ Быстрые действия модератора</h3>
 <input id="mod-amount" type="number" placeholder="± напасы"><button class="btn alt sm" data-mod-action="add_balance" data-target="${esc(p.id.slice(2))}">💰 Выдать/списать</button>
 <button class="btn alt sm" data-mod-action="grant_vip" data-target="${esc(p.id.slice(2))}">⭐ VIP</button>
 <button class="btn alt sm" data-mod-action="grant_premium" data-target="${esc(p.id.slice(2))}">💎 PREMIUM</button>
@@ -1544,17 +1635,32 @@ function renderGamesBlock(g){
     <div class="game-profile-stats">${row('Раундов',fmt(s.games))}${row('Побед',fmt(s.wins))}${row('Поражений',fmt(s.losses))}${row('Лучший Crash',s.crash.best?'×'+s.crash.best.toFixed(2):'—')}</div>
     <div class="cr-hist">${last}</div>${ach}`;
 }
+function quickAvatarEdit(){
+ const p=S.me.identity||S.me;
+ sheet('<section class="tc-dialog"><header class="tc-dialog-head">'+socialAvatar(p,true)+'<span class="grow"><small>МОЙ ПРОФИЛЬ</small><b>Аватарка</b></span><button class="tc-close" data-tc-close="1" aria-label="Закрыть">×</button></header><label class="mu">JPEG или PNG · до 8 МБ<input type="file" id="quick-avatar-file" accept="image/jpeg,image/png"></label><button class="tc-btn primary" data-avatar-save="1">Сохранить фото</button>'+(p.avatar_photo?'<button class="tc-btn secondary" data-avatar-remove="1">Удалить аватарку</button>':'')+'</section>');
+}
+async function quickAvatarSave(remove=false){
+ if(S.busy||S.avatarSaving)return;
+ const file=$('#quick-avatar-file')?.files?.[0];if(!remove&&!file)return toast('Выбери фото из галереи','err');
+ S.avatarSaving=true;try{
+  const body=remove?{remove_avatar:true}:{avatar:await memeImage(file,300)};
+  const r=await act('profile',body);if(!r.ok||!r.profile)return;
+  S.me.identity={...(S.me.identity||{}),avatar_photo:r.profile.avatar_photo};
+  if(String(S.gameProfile?.id)===String(S.me.id))S.gameProfile={...S.gameProfile,avatar_photo:r.profile.avatar_photo};
+  S.data.social=null;sheet('');render();
+ }catch(e){toast(e.message||'Не удалось сохранить фото','err')}finally{S.avatarSaving=false}
+}
 function renderGameProfileCard(){
   const g=S.gameProfile; if(S.tab==='profile'&&S.socialTarget!=='p:'+String(g?.id))return ''; if(!g||g.hidden) return g&&g.hidden?'<div class="card"><p class="mu">🔒 Профиль скрыт настройками приватности.</p></div>':'';
   const isSelf=Number(g.id)===Number(S.me&&S.me.id);
   return `<div class="card"><h3>🎮 Карточка игрока</h3>
-    <div class="row">${socialAvatar(g)}
+    <div class="row">${isSelf?'<button type="button" class="k2-avatar-edit" data-avatar-edit="1" aria-label="Изменить аватарку">'+socialAvatar(g)+'<i>✎</i></button>':socialAvatar(g)}
     <div class="grow"><b>${renderPlayerName(g)}</b><div class="mu">ID ${g.id}${g.registered_ts?` · с ${new Date(g.registered_ts*1000).toLocaleDateString('ru-RU')}`:''}</div>
     ${g.live_title?`<span class="live-profile-title">🏆 ${esc(g.live_title)}</span>`:''}
     ${g.bio?`<p class="social-text">${esc(g.bio)}</p>`:''}</div></div>
     ${g.authority!=null?`<div class="game-profile-stats"><div class="stat"><span>Авторитет</span><b>🔥 ${fmt(g.authority)}</b></div><div class="stat"><span>Репутация</span><b>${g.reputation!=null?fmt(g.reputation):'—'}</b></div><div class="stat"><span>Замуты</span><b>${g.zamuts_done!=null?fmt(g.zamuts_done):'—'}</b></div><div class="stat"><span>Дуэли</span><b>${g.duels_won!=null?fmt(g.duels_won):'—'}</b></div></div>`:'<p class="mu">Статистика скрыта настройками приватности.</p>'}
-    ${g.authority!=null?renderGamesBlock(g):''}
-    ${g.clan?`<p class="mu" style="margin-top:8px">🏴 ${esc(g.clan.emoji||'')} ${esc(g.clan.name||'')}</p>`:''}
+    ${g.clan?`<p class="mu" style="margin-top:8px">${clanBadge(g.clan.badge||{emoji:g.clan.emoji})} ${esc(g.clan.name||'')}</p>`:''}
+    ${g.authority!=null&&g.games?`<details class="tc-details"><summary>Игры и достижения</summary>${renderGamesBlock(g)}</details>`:''}
     ${isSelf?`<button class="btn alt sm" style="margin-top:10px" data-open-privacy="1">🔒 Настройки приватности</button>`:''}
   </div>`;
 }
@@ -1628,7 +1734,7 @@ function renderPlayerName(p){
   else if(role==='admin'){prefix='[ADMIN] ';style='color:#EF4444;text-shadow:0 0 6px #EF4444;font-weight:800;animation:pulse 1.5s infinite';}
   else if(st==='premium'){prefix='[PREMIUM] ';style='color:#A855F7;text-shadow:0 0 8px #C084FC;font-weight:700';}
   else if(st==='vip'){prefix='[VIP] ';style='color:#FFD700;font-weight:700';}
-  let html = `<span style="${style}">${prefix}${name}</span>`;
+  let html = clanBadge(p.clan_badge||p.clan?.badge)+`<span style="${style}">${prefix}${name}</span>`;
   html += donorMark;
   if(p.ultra&&nyReleased())html+=' <span class="ultra-emblem">◈ ULTRA</span>';
   if(p.limited_title)html+=` <span class="ny-title">${esc(p.limited_title)}</span>`;
@@ -1704,7 +1810,7 @@ function viewMore(){
   if(s==='name')return `<div class="card"><h2>🏷 Игровой ник</h2><input id="nick" maxlength="24" value="${esc(m.nickname)}" placeholder="Новый ник"><button class="btn" style="margin-top:10px" data-do="name">Сохранить</button></div><button class="btn alt" data-more="">← Назад</button>`;
   if(s==='pet'||s==='players')return viewGameplay();
   const menu = [
-    ['Игра',[['district','🌆','Район','Kumar World, Кумаргород, рейтинг и бригады','tab'],['shop','🛒','Магазин','Предметы и чёрный рынок','tab'],['players','👥','Игроки','Союзы, задания и охота'],['duels','⚔️','Дуэли','Вызовы и принятие'],['fun','🏘','Жизнь района','Хата, газета, суд, коллекции']]],
+    ['Игра',[['district','🌆','Район','Kumar World, LIVE, рейтинг и бригады','tab'],['shop','🛒','Магазин','Предметы и чёрный рынок','tab'],['players','👥','Игроки','Союзы, задания и охота'],['duels','⚔️','Дуэли','Вызовы и принятие'],['fun','🏘','Жизнь района','Хата, газета, суд, коллекции']]],
     ['Люди',[['player','👤','Мой профиль','Карточка, поиск и рекомендации','tab'],['kumreddit','🍊','Kumreddit','Лента района','tab'],['contacts','📇','Контакты','Личные диалоги','tab']]],
     ['Мой персонаж',[['pet','🐾','Питомец',p.name],['business','🥙','Кебабная','Улучшения, найм и зарплаты'],['titles','🏆','Титулы',m.title],['appearance','🎨','Оформление','Значки и темы'],['name','🏷','Игровой ник',m.name]]],
     ['Деньги и статус',[['pay','💸','Переводы','Напасы другому игроку'],['history','📜','История баланса','Начисления и списания'],['privileges','👑','Привилегии','VIP / PREMIUM и бонусы'],['donate','💎','Kumar Donate','Уровни поддержки','donate']]],
@@ -1995,6 +2101,10 @@ document.addEventListener('click',async e=>{
     const allowed=(d.shell&&['gate','kumar','os'].includes(d.shell))||['home','move'].includes(d.tab)||['home','themes','ultra_agent'].includes(d.osView)||d.gateMotion!==undefined||d.osFold!==undefined||d.nyCollapse!==undefined||d.nyOpen!==undefined||d.nyPresent!==undefined||d.nyPresentArt!==undefined||d.nyPlay!==undefined||d.nyReset!==undefined||d.moveGame===''||d.moveGame==='olivier'||d.uaQa!==undefined||d.uaAccess!==undefined||d.uaAction!==undefined||d.uaExample!==undefined||d.uaStop!==undefined||d.v4==='theme'||d.back!==undefined;
     if(!allowed){e.preventDefault();toast('В предпросмотре это действие отключено','err');return}
   }
+  if(d.cityPage!==undefined){(S.cityPages||(S.cityPages={}))[S.sub.city]=Math.max(0,Number(d.cityPage)||0);render();return}
+  if(d.avatarEdit!==undefined){quickAvatarEdit();return}
+  if(d.avatarSave!==undefined){await quickAvatarSave(false);return}
+  if(d.avatarRemove!==undefined){await quickAvatarSave(true);return}
   if(d.tcClose!==undefined){tcCloseDialog();return}
   if(d.tcSite!==undefined){tcShowSite(d.tcSite);return}
   if(d.tcRole!==undefined){await tcChallenge(d.site,d.kind,d.tcRole);return}
@@ -2666,7 +2776,7 @@ const EVO_STATUS={ruined:['Разрушено','#7a7f87'],in_progress:['Восс
 const rid=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
 window.__KUMAR_EVO_SELECT=id=>{S.evoSel=id;S.evoAmt='';S.evoNpc=null;render()};
 window.__KUMAR_EVO_NPC=id=>{S.evoNpc=id;render()};
-window.__KUMAR_TERRITORY_SELECT=id=>{if(tcCurrent()&&!TC.base)tcShowSite(id)};
+window.__KUMAR_TERRITORY_SELECT=id=>{if(tcCurrent()&&tcPanel()==='map'&&!TC.base)tcShowSite(id)};
 setInterval(tcTick,1000);
 setInterval(()=>{if(tcCurrent()&&!document.hidden&&tcPanel()!=='hq'&&!TC.dialog&&!TC.base&&!TC.busy&&!TC.loading&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))tcRefresh(true)},25000);
 // ---------- Админка Кумаргорода (этап 7b): доступ у всех админов и owner ----------

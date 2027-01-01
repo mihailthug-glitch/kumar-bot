@@ -267,7 +267,8 @@ class KumarWebApi:
     def _clan_brief(self, clan):
         if not clan:
             return None
-        return {"id": clan["id"], "name": str(clan.get("name", "")), "emoji": clan.get("emoji") or "🏴",
+        from kumar_clan_brand import badge, description
+        return {"badge":badge(clan),"description":description(clan),"id": clan["id"], "name": str(clan.get("name", "")), "emoji": clan.get("emoji") or "🏴",
                 "members": len(clan.get("members", [])), "authority": int(clan.get("authority", 0)),
                 "balance": int(clan.get("balance", 0))}
 
@@ -305,7 +306,7 @@ class KumarWebApi:
             "status": identity.get("status") or "none", "role": identity.get("role") or "user",
             "custom_title": identity.get("custom_title") or "", "limited_title": identity.get("limited_title") or "", "live_title": identity.get("live_title") or "", "temp_debuff": identity.get("temp_debuff") or "",
             "newyear": NY.view(econ), "ultra": bool(identity.get("ultra")),
-            "miniapp_seen_ts": identity.get("miniapp_seen_ts"),
+            "miniapp_seen_ts": identity.get("miniapp_seen_ts"), "clan_badge":identity.get("clan_badge"),
             "god_mode": bool(econ.get("god_mode")), "wanted": int(econ.get("wanted", 0) or 0),
             "balance": int(econ.get("balance", 0)), "authority": auth, "kebabs": int(econ.get("kebabs", 0)),
             "reputation": int(econ.get("reputation", 0)), "items": items, "badges": self._badges(econ),
@@ -1333,6 +1334,17 @@ class KumarWebApi:
                 if not ok:
                     raise LIVE.LiveError(result)
                 msg = "Ты в бригаде! Открой сегодняшнюю главу."
+            elif body.get("action") == "brand":
+                if body.get("confirm") is not True:
+                    raise LIVE.LiveError("Подтверди изменение оформления.")
+                from kumar_clan_brand import update
+                clan = LIVE._clan(self.B, uid, econ)
+                try:
+                    update(clan, uid, body.get("emblem"), body.get("description"))
+                except ValueError as exc:
+                    raise LIVE.LiveError(str(exc)) from exc
+                self._rating_cache = {"ts":0.0,"payload":None}
+                msg = "Эмблема и описание сохранены."
             elif body.get("action") == "create":
                 if body.get("confirm") is not True:
                     raise LIVE.LiveError("Подтверди создание бригады за 500 напасов.")

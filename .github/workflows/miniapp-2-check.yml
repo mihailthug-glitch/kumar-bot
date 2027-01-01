@@ -24,7 +24,7 @@ jobs:
       - name: Privacy and navigation contracts
         run: |
           python -m py_compile kumar_webapp.py
-          python -m unittest -v test_kumar_miniapp2 test_kumar_view_bridge test_kumar_street_events test_kumar_live test_kumar_live_territory test_kumar_gameplay test_kumar_presence test_kumar_world_api test_kumar_city_navigation test_kumar_launcher_apk
+          python -m unittest -v test_kumar_miniapp2 test_kumar_view_bridge test_kumar_street_events test_kumar_live test_kumar_live_territory test_kumar_clan_brand test_kumar_gameplay test_kumar_presence test_kumar_world_api test_kumar_city_navigation test_kumar_launcher_apk
       - name: Existing client contracts
         run: |
           for test in test_kumar_*.js; do

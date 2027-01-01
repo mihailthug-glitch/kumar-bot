@@ -3,7 +3,7 @@
  * Functions share the existing Mini App shell/state; no background polling
  * when the player is not viewing LIVE.
  */
-const TC={state:null,loading:false,error:'',busy:false,dialog:null,puzzle:null,timers:[],base:null,baseBusy:false,baseEpoch:0,baseLast:0,baseMove:null,basePoll:null};
+const TC={state:null,loading:false,error:'',busy:false,dialog:null,puzzle:null,timers:[],base:null,baseBusy:false,baseEpoch:0,baseLast:0,baseMove:null,basePoll:null,siteFilter:'all',rankTab:'influence',rankPage:0};
 const TC_ROLE_NAMES={architect:'Разведчик',merchant:'Логист',organizer:'Связной'};
 const TC_MODES={protect:'Крыша',own:'Закрепить владение',challenge:'Битва за здание'};
 const TC_RESULT={won:'Захвачено',defended:'Защищено',failed:'Операция завершена',capacity:'Лимит зданий',cancelled:'Отмена',changed:'Статус изменился'};
@@ -36,7 +36,7 @@ async function tcRefresh(force=false,silent=false){
  const r=await api('live_city');
  TC.loading=false;
  if(r.ok&&r.city)TC.state=r.city;else TC.error=r.msg||'Город недоступен. Попробуй ещё раз.';
- if(tcCurrent()&&!TC.base&&!TC.dialog&&!silent)render();
+ if(tcCurrent()&&!TC.base&&!TC.dialog&&!silent&&!window.KumarCity?.isInteracting?.())render();
  if(TC.dialog?.kind==='site'&&r.ok&&r.city&&tcCurrent())tcShowSite(TC.dialog.site);
 }
 async function tcRefreshProgress(){
@@ -77,19 +77,27 @@ function tcMap(){
 function tcRank(){
  const s=TC.state,d=S.live;
  if(!s)return '<div class="card"><h2>Лидеры района</h2>'+tcBtn('Загрузить','refresh','','secondary')+'</div>';
- const r=s.ranks.map((t,i)=>'<div class="tc-rank-row"><span class="tc-rank-no">'+(i<3?['🥇','🥈','🥉'][i]:fmt(i+1))+'</span><span class="grow"><b>'+esc(t.emoji+' '+t.name)+'</b><small>'+fmt(t.controlled)+' зданий · '+fmt(t.owned)+' владений · '+fmt(t.wins)+' побед</small></span><b>'+fmt(t.influence)+'</b></div>').join('');
- const weekly=(d?.map||[]).filter(x=>x.week_score>0).map(t=>'<div class="tc-rank-row"><b>#'+fmt(t.rank)+'</b><span class="grow">'+esc(t.emoji+' '+t.name)+'</span><b>'+fmt(t.week_score)+'</b></div>').join('');
- const past=(d?.last_week||[]).map(t=>'<div class="tc-rank-row"><span>🏆</span><span class="grow">'+esc(t.name)+'</span><b>'+fmt(t.week_score)+'</b></div>').join('');
- const history=s.history.map(x=>'<div class="tc-log-row"><span class="grow"><b>'+esc(tcSite(x.site)?.name||x.site)+'</b><small>'+esc(TC_RESULT[x.outcome]||'Итог')+' · '+esc(x.winner?.name||x.attacker?.name||'Бригада')+'</small></span><small>'+fmt(x.attack_score)+':'+fmt(x.defense_score)+'</small></div>').join('');
- return '<section class="card tc-panel"><div class="live-eyebrow">ГОРОД / ВЛИЯНИЕ</div><h2>Самые сильные бригады</h2><p class="mu">Крыша — 1, владение — 3, база — ещё 2 очка влияния.</p>'+(r||'<p class="mu">Город пока свободен.</p>')+'</section>'+
- '<section class="card tc-panel"><div class="live-eyebrow">НЕДЕЛЬНЫЙ РЕЙТИНГ</div><h2>25 000 / 15 000 / 10 000</h2><p class="mu">Патрули и битвы засчитывают дневное участие. Разные роли дают командные очки. Награду получают до 15 наиболее активных игроков каждой бригады, помогавших минимум в двух успешно завершённых днях. Один приз в неделю по Польше.</p>'+(weekly||'<p class="mu">Пока нет очков.</p>')+(past?'<h3>Лидеры прошлой недели</h3>'+past:'')+'</section>'+
- '<section class="card tc-panel"><h2>Последние операции</h2>'+(history||'<p class="mu">Дон пока наблюдает за городом.</p>')+'</section>';
+ const tab=TC.rankTab, tabs=[['influence','Влияние'],['weekly','Неделя'],['history','История']];
+ const options=tabs.map(([id,label])=>'<button type="button" class="tc-tab '+(tab===id?'active':'')+'" data-tc-action="rank-tab" data-rank-tab="'+id+'">'+label+'</button>').join('');
+ const rows=tab==='influence'?s.ranks:tab==='weekly'?(d?.map||[]).filter(x=>x.week_score>0):s.history;
+ const size=6,page=Math.max(0,Math.min(TC.rankPage,Math.max(0,Math.ceil(rows.length/size)-1)));TC.rankPage=page;
+ const current=rows.slice(page*size,(page+1)*size);
+ const content=current.map((t,i)=>{
+  if(tab==='history')return '<div class="tc-rank-row"><span class="grow"><b>'+esc(tcSite(t.site)?.name||t.site)+'</b><small>'+esc(TC_RESULT[t.outcome]||'Итог')+' · '+esc(t.winner?.name||t.attacker?.name||'Бригада')+'</small></span><b>'+fmt(t.attack_score)+':'+fmt(t.defense_score)+'</b></div>';
+  const n=page*size+i+1;
+  return '<div class="tc-rank-row"><span class="tc-rank-no">'+(n<=3?['🥇','🥈','🥉'][n-1]:fmt(n))+'</span><span class="grow"><b>'+clanBadge(t.badge||{emoji:t.emoji})+esc(t.name)+'</b><small>'+(tab==='influence'?fmt(t.controlled)+' зданий · '+fmt(t.owned)+' владений · '+fmt(t.wins)+' побед':'Недельные очки')+'</small></span><b>'+fmt(tab==='influence'?t.influence:t.week_score)+'</b></div>';
+ }).join('');
+ const past=(d?.last_week||[]).slice(0,3).map(t=>'<div class="tc-rank-row"><span>🏆</span><span class="grow">'+esc(t.name)+'</span><b>'+fmt(t.week_score)+'</b></div>').join('');
+ const rules=tab==='influence'?'Крыша — 1, владение — 3, база — ещё 2 очка влияния.':'Патрули и битвы засчитывают дневное участие. Разные роли дают командные очки. Награду получают до 15 наиболее активных игроков каждой бригады, помогавших минимум в двух успешно завершённых днях. Один приз в неделю по Польше.';
+ return '<section class="card tc-panel tc-dense-panel"><h2>'+(tab==='influence'?'Самые сильные бригады':tab==='weekly'?'Недельный рейтинг':'Последние операции')+'</h2><nav class="tc-tabs">'+options+'</nav>'+(tab==='weekly'?'<div class="tc-prize-strip">🏆 25 000 · 15 000 · 10 000</div>':'')+(content||'<p class="mu">Пока нет результатов.</p>')+(rows.length>size?'<div class="tc-pagination"><button data-tc-action="rank-page" data-page="'+(page-1)+'" '+(page===0?'disabled':'')+'>‹</button><small>'+fmt(page+1)+' / '+fmt(Math.ceil(rows.length/size))+'</small><button data-tc-action="rank-page" data-page="'+(page+1)+'" '+((page+1)*size>=rows.length?'disabled':'')+'>›</button></div>':'')+(tab==='weekly'&&past?'<details class="tc-details"><summary>Лидеры прошлой недели</summary>'+past+'</details>':'')+(tab!=='history'?'<details class="tc-details"><summary>Как считается рейтинг</summary><p class="mu">'+esc(rules)+'</p></details>':'')+'</section>';
 }
 function tcShowSite(site){
  const b=tcSite(site),s=TC.state;if(!b||!s)return;
  const t=s.team, op=b.operation, ctl=b.control;
  let content=tcSpeech('Дон Кумар',b.claimable?(ctl?'У этой точки уже есть своё влияние.':'Эта точка пока свободна. Собери людей и заяви о районе.'):'Это общественное здание. Здесь можно выполнить патруль, но нельзя забирать городские службы.');
  content+='<div class="tc-site-status"><span>'+esc(b.emoji+' '+b.name)+'</span><b>'+esc(tcClaimText(b))+'</b></div>';
+ if(b.claimable&&b.hourly_income){const n=ctl?.income_members||0,low=n?Math.floor(b.hourly_income/n):0,high=n?Math.ceil(b.hourly_income/n):0;content+='<div class="tc-income-card"><span>Доход здания</span><b>+'+fmt(b.hourly_income)+' /ч</b>'+(ctl&&n?'<small>'+fmt(n)+' участников · '+fmt(low)+(high!==low?'–'+fmt(high):'')+' каждому /ч</small>':'<small>Делится поровну между участниками бригады</small>')+(ctl?.mine&&ctl.income_next?'<small>Следующее начисление: '+cd(ctl.income_next)+'</small>':'')+'</div>'}
+
  if(op){
   content+='<div class="tc-battle-score"><div><small>'+esc(op.attacker?.name||'Атака')+'</small><b>'+fmt(op.attack.score)+'</b><span>'+fmt(op.attack.people)+' участников / '+fmt(op.attack.roles)+' ролей</span></div><strong>VS</strong><div><small>'+esc(op.defender?.name||'Нейтральная зона')+'</small><b>'+fmt(op.defense.score)+'</b><span>'+fmt(op.defense.people)+' участников / '+fmt(op.defense.roles)+' ролей</span></div></div><div class="tc-clockline">До итога: '+cd(op.ends_at)+'</div>';
   if(op.mine)content+='<div class="tc-notice">✓ Твой вклад в битву уже засчитан.</div>';
@@ -125,10 +133,16 @@ function tcShowBrief(){
  const prize=p?.prize?'<div class="tc-notice success">🏆 '+esc(p.prize.title)+' · +'+fmt(p.prize.amount)+' напасов за прошлую неделю</div>':'';
  tcShow({kind:'brief'},tcDialogHtml('На связи, братан','ДОН КУМАР / СЕГОДНЯ',tcSpeech('Кумар',tcBrief())+prize+(s.daily_done?'<div class="tc-notice success">✓ Сегодня ты уже выполнил патруль. Можешь участвовать в битвах на карте.</div>':tcBtn('Начать сигнальный патруль','patrol','data-site="'+esc(b.id)+'"','primary'))+tcBtn('Вернуться к карте','close','','secondary')));
 }
-function tcShowSites(){
- const s=TC.state;if(!s)return;
- const list=s.buildings.map(b=>'<button class="tc-site-row" data-tc-site="'+esc(b.id)+'"><span class="tc-lot-icon">'+esc(b.emoji)+'</span><span class="grow"><b>'+esc(b.name)+'</b><small>'+esc(tcClaimText(b))+'</small></span>'+k2Icon('arrow')+'</button>').join('');
- tcShow({kind:'sites'},tcDialogHtml('Все здания','КАРТА / ЛОКАЦИИ',list,false));
+function tcSiteTile(b){
+ const status=b.operation?'Битва':b.base?'База':b.control?.mine?'Наше':b.control?'Занято':b.claimable?'Свободно':'Общее';
+ const tone=b.operation?'battle':b.control?.mine?'mine':b.claimable?'claim':'public';
+ return '<button type="button" class="tc-site-tile '+tone+'" data-tc-site="'+esc(b.id)+'" aria-label="'+esc(b.name+' — '+tcClaimText(b))+'"><span>'+esc(b.emoji)+'</span><b>'+esc(b.name)+'</b><small>'+esc(status)+'</small></button>';
+}
+function tcShowSites(filter=TC.siteFilter){
+ const s=TC.state;if(!s)return;TC.siteFilter=['all','claim','mine','battle'].includes(filter)?filter:'all';
+ const tabs=[['all','Все'],['claim','Захват'],['mine','Наши'],['battle','Битвы']].map(([id,label])=>'<button class="tc-tab '+(TC.siteFilter===id?'active':'')+'" data-tc-action="site-filter" data-filter="'+id+'">'+label+'</button>').join('');
+ const list=s.buildings.filter(b=>TC.siteFilter==='all'||TC.siteFilter==='claim'&&b.claimable||TC.siteFilter==='mine'&&b.control?.mine||TC.siteFilter==='battle'&&b.operation).map(tcSiteTile).join('');
+ tcShow({kind:'sites'},tcDialogHtml('Все здания','КАРТА / ЛОКАЦИИ','<nav class="tc-tabs">'+tabs+'</nav><div class="tc-site-grid">'+(list||'<p class="mu">Пока нет таких зданий.</p>')+'</div>',false));
 }
 function tcRoles(site,kind){
  const b=tcSite(site),s=TC.state;if(!b||!s)return;
@@ -201,7 +215,7 @@ function tcBaseArtwork(b){
 function tcBaseView(){
  const b=TC.base;if(!b)return tcMap();
  const stations=b.stations.map(s=>'<button type="button" class="tc-station" data-tc-station="'+esc(s.id)+'" style="left:'+Number(s.x)+'%;top:'+Number(s.y)+'%" aria-label="'+esc(s.label)+'">'+tcIcon(s.icon)+'</button>').join('');
- const actors=(b.actors||[]).map(a=>'<span data-actor-id="'+esc(a.id)+'" class="tc-actor '+(a.me?'mine':'')+'" style="left:'+Number(a.x)+'%;top:'+Number(a.y)+'%"><i>'+esc((a.name||'У')[0])+'</i><small>'+esc(a.me?'Ты':a.name)+'</small></span>').join('');
+ const actors=(b.actors||[]).map(a=>'<span data-actor-id="'+esc(a.id)+'" class="tc-actor '+(a.me?'mine':'')+'" style="left:'+Number(a.x)+'%;top:'+Number(a.y)+'%"><i>'+esc((a.name||'У')[0])+'</i><small>'+esc((b.clan?.badge?.emoji||'🏴')+' '+(a.me?'Ты':a.name))+'</small></span>').join('');
  return '<div class="tc-base-head"><div class="grow"><small class="live-eyebrow">ПРИВАТНЫЙ ШТАБ · '+esc(b.clan.name)+'</small><h2>'+esc(b.title)+'</h2></div>'+tcBtn('Выйти','exit-base','','secondary sm')+'</div><div class="tc-base-scene" id="tc-base-scene">'+tcBaseArtwork(b)+stations+'<div id="tc-base-actors">'+actors+'</div></div><div class="tc-base-caption">Коснись пола, чтобы переместиться. Значки — станции.</div><div class="tc-base-status"><b>Внутри: '+fmt(b.actors?.length||1)+'</b><span>Только участники бригады</span></div><div class="tc-base-actions">'+tcBtn('Доска операций','station','data-station="board"','secondary')+tcBtn('Казна','station','data-station="vault"','secondary')+tcBtn('Трофеи','station','data-station="trophies"','secondary')+tcBtn('Состав','station','data-station="table"','secondary')+'</div>';
 }
 async function tcEnterBase(){
@@ -225,7 +239,7 @@ function tcUpdateBaseActors(){
    if(!el){el=document.createElement('span');el.dataset.actorId=id;el.append(document.createElement('i'),document.createElement('small'));wrap.append(el)}
    existing.delete(id);el.className='tc-actor '+(a.me?'mine':'');
    const pos=a.me&&TC.baseMove?TC.baseMove:a;el.style.left=Number(pos.x)+'%';el.style.top=Number(pos.y)+'%';
-   el.children[0].textContent=(a.name||'У')[0];el.children[1].textContent=a.me?'Ты':a.name;
+   el.children[0].textContent=(a.name||'У')[0];el.children[1].textContent=(TC.base?.clan?.badge?.emoji||'🏴')+' '+(a.me?'Ты':a.name);
  }
  for(const el of existing.values())el.remove();
  const status=$('.tc-base-status b');if(status)status.textContent='Внутри: '+fmt(TC.base.actors?.length||1);
@@ -260,7 +274,17 @@ function tcAction(action,d){
  if(action==='zoom-in')return window.KumarCity?.zoom?.(1.3);
  if(action==='zoom-out')return window.KumarCity?.zoom?.(1/1.3);
  if(action==='brief')return tcShowBrief();
- if(action==='sites')return tcShowSites();
+ if(action==='sites')return tcShowSites('all');
+ if(action==='site-filter')return tcShowSites(d.filter);
+ if(action==='rank-tab'){TC.rankTab=d.rankTab;TC.rankPage=0;render();return}
+ if(action==='rank-page'){TC.rankPage=Math.max(0,Number(d.page)||0);render();return}
+ if(action==='hq-detail'){if(d.detail==='directory')TC.directoryPage=0;return liveHQDetail(d.detail)}
+ if(action==='directory-search')return tcDirectorySearch();
+ if(action==='directory-page'){TC.directoryPage=Math.max(0,Number(d.page)||0);return liveHQDetail('directory')}
+ if(action==='clan-detail')return tcClanDetail(d.clanId);
+ if(action==='brand-edit')return tcBrandEdit(true);
+ if(action==='brand-pick')return tcBrandEdit(false,d.emblem);
+ if(action==='brand-save')return tcBrandSave();
  if(action==='site')return tcShowSite(d.site);
  if(action==='close')return tcCloseDialog();
  if(action==='hq'){tcCloseDialog();return tcCurrent()?tcEnterPanel('hq'):tcOpen('hq')}

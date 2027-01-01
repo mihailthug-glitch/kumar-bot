@@ -69,8 +69,44 @@ class TerritoryRules(unittest.TestCase):
         self.assertTrue(T.set_base(self.root,1,self.b.get_user_economy(1),end,"restaurant",True))
         self.assertEqual(self.state()["bases"][CID]["site"],"restaurant")
         self.assertEqual(self.root["evolution"],before)
-        self.assertEqual(self.root["economy"],econ)
+        self.assertEqual(sum(self.root["economy"][str(i)]["balance"]-econ[str(i)]["balance"] for i in (1,2,3)),8*T.hourly_income("restaurant"))
+        for i in (4,5,6,7):self.assertEqual(self.root["economy"][str(i)],econ[str(i)])
         self.assertFalse(T.set_base(self.root,1,self.b.get_user_economy(1),end,"restaurant",True))
+    def test_hourly_income_exact_division_offline_and_no_duplicate(self):
+        end=self.claim()
+        original=[self.root["economy"][str(i)]["balance"] for i in (1,2,3)]
+        self.assertFalse(T.settle(self.root,end+3599))
+        self.assertTrue(T.settle(self.root,end+3600))
+        got=[self.root["economy"][str(i)]["balance"]-original[i-1] for i in (1,2,3)]
+        self.assertEqual(sum(got),200)
+        self.assertLessEqual(max(got)-min(got),1)
+        self.assertFalse(T.settle(self.root,end+3600))
+        T.settle(self.root,end+10800)
+        self.assertEqual([self.root["economy"][str(i)]["balance"]-original[i-1] for i in (1,2,3)],[200]*3)
+        self.assertEqual(self.root["economy"]["4"]["balance"],12345)
+
+    def test_migration_no_retroactive_income_and_departed_member_excluded(self):
+        st=T._state(self.root)
+        st["controls"]["bakery"]={"clan":CID,"kind":"protected","since":NOW-100000,"locked_until":0}
+        T.settle(self.root,NOW)
+        self.assertEqual(self.root["economy"]["1"]["balance"],12345)
+        self.root["clans"][CID]["members"].remove(3)
+        self.root["economy"]["3"]["clan_id"]=None
+        T.settle(self.root,NOW+3600)
+        self.assertEqual([self.root["economy"][str(i)]["balance"] for i in (1,2,3)],[12395,12395,12345])
+        self.assertEqual(T.hourly_income("stadium"),1000)
+        self.assertEqual(T.hourly_income("bank"),0)
+
+    def test_capture_income_stops_at_deadline_and_new_controller_waits(self):
+        end=self.claim();start=end+T.PEACE_SECONDS
+        op=self.open(4,now=start);self.votes(op,[4,5])
+        T.settle(self.root,op["ends_at"]+7200)
+        self.assertEqual(sum(self.root["economy"][str(i)]["balance"]-12345 for i in (1,2,3)),8*200)
+        self.assertEqual(self.root["economy"]["4"]["balance"],12345)
+        T.settle(self.root,op["ends_at"]+10800)
+        self.assertEqual(sum(self.root["economy"][str(i)]["balance"]-12345 for i in (4,5,6)),200)
+        self.assertEqual(sum(self.root["economy"][str(i)]["balance"]-12345 for i in (1,2,3)),8*200)
+
     def test_tied_battle_defender_keeps_site(self):
         end=self.claim()
         op=self.open(4,now=end+T.PEACE_SECONDS)
@@ -219,6 +255,20 @@ class TerritoryEngine(unittest.IsolatedAsyncioTestCase):
         st["controls"]["restaurant"]={"clan":OTHER,"kind":"protected","since":self.now,"locked_until":0}
         with self.assertRaises(T.CityError):await self.call(1,"base_sync",x=50,y=50)
         self.assertNotIn(CID,st["bases"])
+    async def test_hourly_credit_fenced_retry_and_restart_exact_once(self):
+        st=T._state(self.b.root)
+        st["controls"]["bakery"]={"clan":CID,"kind":"protected","since":NOW,"locked_until":0,"income_next":NOW+3600,"income_ticks":0}
+        self.now=NOW+3600
+        self.b.save_memory_to_storage=AsyncMock(side_effect=[RuntimeError("down"),True])
+        with self.assertRaises(RuntimeError):await self.e.view(self.b,1,self.b.get_user_economy(1),self.now)
+        await self.e.view(self.b,1,self.b.get_user_economy(1),self.now)
+        self.assertEqual(self.b.save_memory_to_storage.await_count,2)
+        self.assertEqual(sum(self.b.get_user_economy(i)["balance"]-12345 for i in (1,2,3)),100)
+        fresh=T.CityEngine()
+        await fresh.view(self.b,1,self.b.get_user_economy(1),self.now)
+        self.assertEqual(self.b.save_memory_to_storage.await_count,2)
+        self.assertEqual(sum(self.b.get_user_economy(i)["balance"]-12345 for i in (1,2,3)),100)
+
     async def test_failed_save_retries_without_duplicate_operation_or_weekly_vote(self):
         await self.call(1,"start",site="restaurant",confirm=True)
         q=(await self.call(1,"challenge",role="architect",kind="battle",site="restaurant"))["challenge"]
@@ -273,7 +323,7 @@ class TerritoryEngine(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(T.briefing(self.b.root,DAY)["source"],"ai")
         self.assertEqual(self.b.root["live_director_2027"][DAY.isoformat()]["scene"],"old")
         self.assertEqual(L.health(self.b,NOW)["chapter"]["source"],"ai")
-        self.assertEqual(L.health(self.b,NOW)["territory"],"territory-2027.1")
+        self.assertEqual(L.health(self.b,NOW)["territory"],"territory-2027.2")
 
     async def test_api_authenticated_dispatch_and_ephemeral_base_no_generic_save(self):
         # Actual route /api/live_city dispatch with signed initData.
