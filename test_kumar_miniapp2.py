@@ -79,5 +79,73 @@ class MiniAppProfileTests(unittest.TestCase):
         self.assertNotIn('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/', html)
 
 
+class WorkspaceRetirementTests(unittest.IsolatedAsyncioTestCase):
+    async def test_old_world_routes_retired_before_player_state_access(self):
+        class B:
+            BOT_TOKEN = "fixture"
+            def get_user_economy(self, uid):
+                raise AssertionError("retired route touched player data")
+            def accrue_kebab_shops(self):
+                raise AssertionError("retired route accrued money")
+        api = webapp.KumarWebApi(B())
+        with patch("kumar_webapp.validate_init_data", return_value={"id": 9}):
+            for name in ("world", "admin_world"):
+                for method, body in (("GET", {}), ("POST", {"action": "buy"}), ("POST", {"_view": True})):
+                    status, res = await webapp.dispatch(api, webapp.RateLimiter(), method, name, "tma fixture", body)
+                    self.assertEqual(status, 410)
+                    self.assertFalse(res["ok"])
+
+    async def test_old_world_ws_retired(self):
+        from aiohttp import web, ClientSession
+        from aiohttp.test_utils import TestServer
+        from test_kumar_world_api import FakeBot as WorldBot, make_init
+        app = web.Application()
+        webapp.register(app, WorldBot())
+        async with TestServer(app) as server, ClientSession() as session:
+            origin = str(server.make_url("/").origin())
+            async with session.post(server.make_url("/ws-ticket"), headers={"Origin": origin, "Authorization": "tma "+make_init(1, "Тест")}) as response:
+                self.assertEqual(response.status, 410)
+            async with session.get(server.make_url("/ws")) as response:
+                self.assertEqual(response.status, 410)
+
+    async def test_personal_campaign_deduplicates_and_respects_private_optouts(self):
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from copy import deepcopy
+        from kumar_workspace_notice import players, message, run, END, Ledger
+        memory={"_global":{"economy":{
+            "1":{"name":"Игрок","last_active_ts":1},
+            "2":{"name":"Нет ЛС"},
+            "3":{"last_active_ts":1,"notify_prefs":{"system":False}},
+            "4":{"last_active_ts":1,"os_settings":{"notify_os":False}},
+            "5":{"name":"<игрок>","welcomed_v1":True},
+        }},"1":{"chat_meta":{"type":"private","title":"Игрок (@tester01)"}},
+        "99":{"chat_meta":{"type":"private","title":"Не игрок"}},
+        "-100":{"chat_meta":{"type":"group"}}}
+        original=deepcopy(memory)
+        self.assertEqual(players(memory),[1,5])
+        self.assertIn('tg://user?id=1">@tester01</a>',message(memory,1))
+        self.assertIn("&lt;игрок&gt;",message(memory,5))
+        self.assertNotIn("<игрок>",message(memory,5))
+        app=SimpleNamespace(LONG_TERM_MEMORY=memory, WEBAPP_URL="https://example.invalid")
+        sent=[]
+        async def deliver(uid, text, url):
+            sent.append(uid)
+            self.assertEqual(url,"https://example.invalid/app?workspace=31")
+        async def sleep(_):
+            pass
+        with TemporaryDirectory() as d:
+            path=Path(d)/"private"/"release.sqlite3"
+            for _ in range(2):
+                await run(app,path=path,clock=lambda:END-100,sleep=sleep,deliver=deliver,report_owner=False)
+            self.assertEqual(sent,[1,5])
+            ledger=Ledger(path)
+            try:
+                self.assertEqual(ledger.counts(),{"sent":2})
+            finally:
+                ledger.close()
+        self.assertEqual(memory,original)
+
+
 if __name__ == '__main__':
     unittest.main()
